@@ -2681,3 +2681,23 @@ never gets it.
   devices". Audited: `two_factor_device_trusted` / `_skipped` / `_devices_revoked`.
 - Not covered: query-builder updates of `users` skip the model hook.
 Tests: `tests/Feature/Auth/TrustedDeviceTest.php`.
+
+### Rotation and hardening finished (2026-11-24)
+- DB password and `APP_KEY` rotated in production; the Postgres public TCP proxy
+  is deleted. The old key stays in `APP_PREVIOUS_KEYS` on app + scheduler until
+  everyone has signed in again (delete it after ~1–2 weeks). `users.two_factor_secret`
+  is the only encrypted column and was re-encrypted under the new key.
+- **Production commands now go through `railway ssh --service smart_inventory "<cmd>"`**
+  (key `railway-cli` registered; no local DB access any more).
+- `SUPPORT_REQUIRE_2FA=true` in production.
+- `CheckPasswordChange` skips `two-factor.*`: a new account first sets up two-step,
+  then changes its password (they used to redirect to each other forever).
+- Scanner API (`/api/scanner/*`): `ThrottleScannerGuessing` locks an address out for
+  10 min after 15 unknown codes, plus `throttle:240,1`.
+- `SecurityHeaders` (global): nosniff, SAMEORIGIN, Referrer-Policy, HSTS, Permissions-Policy
+  (camera for the scanner), CSP limited to `frame-ancestors/object-src/base-uri`. No
+  `script-src` yet: inline scripts and Alpine need a nonce rollout first.
+- `/qr-test` and `routes/test-transporters.php` removed.
+- Dependencies: 65 → 5 advisories, all `laravel/framework` 11.x (fixed only in 12/13,
+  low/medium). `composer update` needs `--no-security-blocking` for that reason.
+  Use `php ~/AppData/Local/ComposerPhar/composer.phar` (composer isn't on the Git Bash PATH).
