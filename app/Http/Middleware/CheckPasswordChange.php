@@ -19,7 +19,9 @@ class CheckPasswordChange
             // Two-step comes first: RequireTwoFactor holds an account at these pages until it
             // passes, and it blocks /change-password, so redirecting from here made a loop
             !$request->routeIs('two-factor.*') &&
-            !$request->routeIs('livewire.*')
+            // The page's own submit. Livewire names its update route "default.livewire.update"
+            // (3.7: "livewire.update"), so match the ending, as Livewire itself does
+            !$request->routeIs('livewire.*', '*.livewire.update')
         ) {
             return redirect()->route('password.change');
         }

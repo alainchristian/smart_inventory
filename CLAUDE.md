@@ -2701,3 +2701,17 @@ Tests: `tests/Feature/Auth/TrustedDeviceTest.php`.
 - Dependencies: 65 → 5 advisories, all `laravel/framework` 11.x (fixed only in 12/13,
   low/medium). `composer update` needs `--no-security-blocking` for that reason.
   Use `php ~/AppData/Local/ComposerPhar/composer.phar` (composer isn't on the Git Bash PATH).
+
+---
+
+## New users couldn't set their password (2026-12-02)
+
+`/change-password` reloaded with empty fields and no message. The Livewire
+3.7 → 3.8 update (`4f9714f`) renamed the update route to
+`default.livewire.update`, so `CheckPasswordChange`'s `routeIs('livewire.*')`
+exemption stopped matching and redirected the page's own submit (302).
+It now also matches `*.livewire.update`.
+- Match Livewire's update route by its ending, never `livewire.*` alone.
+- `Livewire::test()` skips web middleware. After a framework / Livewire
+  upgrade, submit forms over real HTTP.
+  `tests/Feature/Auth/ForcedPasswordChangeTest.php` does this for this page.
