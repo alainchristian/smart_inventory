@@ -199,7 +199,8 @@ main { background-color: var(--surface) !important; }
 .db-txn-icon.return { background:var(--red-dim);    color:var(--red);    }
 .db-txn-info  { flex:1; min-width:0; overflow:hidden; }
 .db-txn-title { font-size:13px; font-weight:500; color:var(--text); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.db-txn-date  { font-size:11px; color:var(--text-dim); margin-top:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.db-txn-meta  { display:flex; align-items:baseline; justify-content:space-between; gap:8px; margin-top:1px; }
+.db-txn-date  { flex:1; min-width:0; font-size:11px; color:var(--text-dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .db-txn-products { color:var(--text-dim); font-style:italic; }
 .db-txn-amount { font-size:13px; font-weight:700; font-family:var(--mono); white-space:nowrap; flex-shrink:0; }
 .db-txn-amount.credit { color:var(--green); }
@@ -544,6 +545,7 @@ $txnList = collect();
 foreach ($recentSales as $sale) {
     $productNames = $sale->items->pluck('product.name')->filter()->join(', ');
     $txnList->push([
+        'key'      => 'sale-'.$sale->id,
         'type'     => 'sale',
         'title'    => 'Sale #'.$sale->sale_number,
         'date'     => $sale->sale_date,
@@ -554,6 +556,7 @@ foreach ($recentSales as $sale) {
 }
 foreach ($recentReturns as $ret) {
     $txnList->push([
+        'key'      => 'return-'.$ret->id,
         'type'     => 'return',
         'title'    => 'Return #'.($ret->return_number ?? $ret->id),
         'date'     => $ret->created_at,
@@ -573,7 +576,8 @@ $txnList = $txnList->sortByDesc('date')->values();
     <input type="text" x-model="txnSearch" placeholder="Search sale # or product…" class="db-txn-search">
     <div class="db-card-scroll-body">
     @forelse($txnList as $txn)
-    <div class="db-txn-row"
+    {{-- wire:key here and on the empty state: without it Livewire reuses the empty box as the first row --}}
+    <div class="db-txn-row" wire:key="txn-{{ $txn['key'] }}"
          x-show="txnSearch === '' ||
                  '{{ addslashes(strtolower($txn['title'])) }}'.includes(txnSearch.toLowerCase()) ||
                  '{{ addslashes(strtolower($txn['products'])) }}'.includes(txnSearch.toLowerCase())">
@@ -584,21 +588,24 @@ $txnList = $txnList->sortByDesc('date')->values();
             <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 15v-1a4 4 0 00-4-4H8m0 0l3 3m-3-3l3-3m9 14V5a2 2 0 00-2-2H6a2 2 0 00-2 2v16l4-2 4 2 4-2 4 2z"/></svg>
             @endif
         </div>
+        @php $txnAt = local_time($txn['date']); @endphp
         <div class="db-txn-info">
-            <div class="db-txn-title">{{ $txn['title'] }}</div>
-            <div class="db-txn-date">
-                {{ \Carbon\Carbon::parse($txn['date'])->format('M j, Y g:i A') }}
-                @if($txn['products'])
-                <span class="db-txn-products">· {{ Str::limit($txn['products'], 40) }}</span>
-                @endif
+            <div class="db-txn-title" title="{{ $txn['title'] }}">{{ $txn['title'] }}</div>
+            <div class="db-txn-meta">
+                <div class="db-txn-date" title="{{ $txn['products'] }}">
+                    {{ $txnAt->format($txnAt->isCurrentYear() ? 'M j, g:i A' : 'M j, Y g:i A') }}
+                    @if($txn['products'])
+                    <span class="db-txn-products">· {{ Str::limit($txn['products'], 40) }}</span>
+                    @endif
+                </div>
+                <span class="db-txn-amount {{ $txn['credit'] ? 'credit' : 'debit' }}">
+                    {{ $txn['credit'] ? '+' : '-' }}{{ number_format($txn['amount']) }} RWF
+                </span>
             </div>
         </div>
-        <span class="db-txn-amount {{ $txn['credit'] ? 'credit' : 'debit' }}">
-            {{ $txn['credit'] ? '+' : '-' }}{{ number_format($txn['amount']) }} RWF
-        </span>
     </div>
     @empty
-    <div style="padding:30px 0;text-align:center;color:var(--text-dim);font-size:13px;">No transactions in this period</div>
+    <div wire:key="txn-empty" style="padding:30px 0;text-align:center;color:var(--text-dim);font-size:13px;">No transactions in this period</div>
     @endforelse
     </div>{{-- /db-card-scroll-body --}}
 </div>
