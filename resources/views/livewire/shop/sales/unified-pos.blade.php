@@ -94,17 +94,20 @@
 
 /* ── Stock grid ─────────────────────────────────────────────────────────── */
 .upos-stock-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(162px,1fr)); gap:10px }
-.upos-tile { background:var(--surface); border:none; box-shadow:var(--shadow-card); border-radius:var(--r); padding:12px; display:flex; flex-direction:column; gap:8px; cursor:pointer; transition:all var(--tr) }
+.upos-tile { background:var(--surface); border:none; box-shadow:var(--shadow-card); border-radius:var(--r); padding:12px; display:flex; flex-direction:column; align-items:stretch; gap:8px; cursor:pointer; transition:all var(--tr); font:inherit; color:inherit; text-align:left; min-width:0; touch-action:manipulation }
 .upos-tile:hover { box-shadow:var(--shadow-card-hover); transform:translateY(-2px) }
+.upos-tile:active { transform:scale(.97) }
+.upos-tile:focus-visible { outline:2px solid var(--accent); outline-offset:2px }
+.upos-tile:disabled { opacity:.65; cursor:wait }
 .upos-tile-top { display:flex; align-items:center; justify-content:space-between; gap:6px }
 .upos-stock-count { font-size:10px; font-weight:700; font-family:var(--mono); color:var(--text-dim); background:var(--bg); padding:2px 7px; border-radius:10px }
 .upos-tile-name { font-size:13px; font-weight:700; color:var(--text); line-height:1.3; flex:1 }
 .upos-tile-cat { font-size:11px; color:var(--text-dim) }
 .upos-tile-price { font-size:15px; font-weight:800; font-family:var(--mono); color:var(--accent) }
 .upos-tile-bar-wrap { height:3px; background:var(--border); border-radius:2px; overflow:hidden }
-.upos-tile-bar { height:3px; border-radius:2px; background:var(--green); transition:width .3s }
-.upos-tile-add { width:100%; padding:7px 0; border-radius:var(--rsm); border:none; background:var(--accent-dim); color:var(--accent); font-size:12px; font-weight:700; font-family:var(--font); cursor:pointer; transition:all var(--tr) }
-.upos-tile-add:hover { background:var(--accent-glow); transform:scale(1.02) }
+.upos-tile-bar { display:block; height:3px; border-radius:2px; background:var(--green); transition:width .3s }
+.upos-tile-add { display:block; text-align:center; padding:7px 0; border-radius:var(--rsm); background:var(--accent-dim); color:var(--accent); font-size:12px; font-weight:700; font-family:var(--font); transition:background var(--tr) }
+.upos-tile:hover .upos-tile-add { background:var(--accent-glow) }
 .upos-empty-state { text-align:center; padding:40px 20px; color:var(--text-dim) }
 .upos-empty-icon { width:48px; height:48px; margin:0 auto 12px; opacity:.4 }
 
@@ -494,21 +497,25 @@
                 ? min(100, round((($product['stock']['total_items'] ?? 0) / $maxStock) * 100))
                 : min(100, round((($product['stock']['total_boxes'] ?? 0) / max(1, $product['stock']['total_boxes'] ?? 1)) * 100));
         @endphp
-        <div class="upos-tile" wire:key="tile-{{ $product['source'] }}-{{ $product['id'] }}">
-            <div class="upos-tile-top">
+        {{-- The whole card is the Add button; disabled while its own request runs. --}}
+        <button class="upos-tile" type="button" wire:key="tile-{{ $product['source'] }}-{{ $product['id'] }}"
+                wire:click="selectProduct({{ $product['id'] }}, '{{ $product['source'] }}')"
+                wire:loading.attr="disabled"
+                wire:target="selectProduct({{ $product['id'] }}, '{{ $product['source'] }}')">
+            <span class="upos-tile-top">
                 <span class="upos-badge {{ $product['source'] }}">{{ $isShop ? __('Shop') : __('WH') }}</span>
                 <span class="upos-stock-count">{{ $stockCount }}</span>
-            </div>
-            <div class="upos-tile-name">{{ $product['name'] }}</div>
+            </span>
+            <span class="upos-tile-name">{{ $product['name'] }}</span>
             @if($product['category'])
-                <div class="upos-tile-cat">{{ $product['category'] }}</div>
+                <span class="upos-tile-cat">{{ $product['category'] }}</span>
             @endif
-            <div class="upos-tile-price">{{ number_format($product['box_price']) }} RWF</div>
-            <div class="upos-tile-bar-wrap">
-                <div class="upos-tile-bar" style="width:{{ $barWidth }}%;background:{{ $isShop ? 'var(--green)' : 'var(--accent)' }}"></div>
-            </div>
-            <button class="upos-tile-add" type="button" wire:click="selectProduct({{ $product['id'] }}, '{{ $product['source'] }}')">+ Add</button>
-        </div>
+            <span class="upos-tile-price">{{ number_format($product['box_price']) }} RWF</span>
+            <span class="upos-tile-bar-wrap">
+                <span class="upos-tile-bar" style="width:{{ $barWidth }}%;background:{{ $isShop ? 'var(--green)' : 'var(--accent)' }}"></span>
+            </span>
+            <span class="upos-tile-add">+ Add</span>
+        </button>
         @endforeach
     </div>
     @else
