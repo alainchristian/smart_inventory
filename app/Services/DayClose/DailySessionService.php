@@ -2,6 +2,7 @@
 
 namespace App\Services\DayClose;
 
+use App\Support\RowLock;
 use App\Enums\AlertSeverity;
 use App\Models\ActivityLog;
 use App\Models\Alert;
@@ -1227,6 +1228,11 @@ class DailySessionService
         $cashRetained = $actualCash - $cashToOwnerMomo;
 
         return DB::transaction(function () use ($session, $data, $user, $actualCash, $cashToOwnerMomo, $cashRetained) {
+            RowLock::fresh($session);
+            if (! $session->isOpen()) {
+                throw new \Exception('Session is not open.');
+            }
+
             $summary  = $this->computeLiveSummary($session);
             $variance = $actualCash - $summary['expected_cash'];
 
@@ -1382,6 +1388,11 @@ class DailySessionService
         }
 
         return DB::transaction(function () use ($session, $user, $reason) {
+            RowLock::fresh($session);
+            if (! $session->isClosed()) {
+                throw new \Exception('This session can no longer be reopened.');
+            }
+
             $previous = [
                 'actual_cash_counted' => $session->actual_cash_counted,
                 'cash_variance'       => $session->cash_variance,

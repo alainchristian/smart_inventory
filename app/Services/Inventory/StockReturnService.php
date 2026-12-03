@@ -2,6 +2,7 @@
 
 namespace App\Services\Inventory;
 
+use App\Support\RowLock;
 use App\Enums\BoxStatus;
 use App\Enums\LocationType;
 use App\Models\ActivityLog;
@@ -116,6 +117,11 @@ class StockReturnService
         }
 
         return DB::transaction(function () use ($return, $outcomes, $notes, $user) {
+            RowLock::fresh($return);
+            if (! $return->isInTransit()) {
+                throw new \DomainException("{$return->return_number} is already {$return->status}.");
+            }
+
             $discrepancy = false;
 
             foreach ($return->boxes()->with('box')->get() as $line) {
@@ -193,6 +199,7 @@ class StockReturnService
         }
 
         return DB::transaction(function () use ($return, $shop) {
+            RowLock::fresh($return);   // one forward at a time
             $boxes = $this->forwardableBoxes($return)->filter(fn (Box $b) => $shop->sellsProduct($b->product));
             if ($boxes->isEmpty()) {
                 throw new \DomainException("No box from {$return->return_number} can be sent to {$shop->name}.");
@@ -237,6 +244,11 @@ class StockReturnService
         }
 
         return DB::transaction(function () use ($return, $reason, $user) {
+            RowLock::fresh($return);
+            if (! $return->isInTransit()) {
+                throw new \DomainException("{$return->return_number} is already {$return->status}.");
+            }
+
             foreach ($return->boxes()->with('box')->get() as $line) {
                 $line->box->update(['status' => BoxStatus::from($line->previous_status)]);
                 $this->movement($line->box, $return, $user, 'return_cancelled', 'Return cancelled — back on sale', null);

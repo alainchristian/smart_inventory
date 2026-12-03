@@ -2,6 +2,7 @@
 
 namespace App\Services\Inventory;
 
+use App\Support\RowLock;
 use App\Enums\BoxStatus;
 use App\Enums\LocationType;
 use App\Enums\TransferStatus;
@@ -104,6 +105,17 @@ class TransferService
         'Transfer Overdue in Transit', 'Transfer Not Received',
     ];
 
+    /**
+     * Inside the step's transaction: lock the transfer and check the step again
+     * against what is in the database now, so two devices (or two people) can't
+     * both take it.
+     */
+    private function lockFor(string $step, Transfer $transfer): void
+    {
+        RowLock::fresh($transfer);
+        $this->assertCan($step, $transfer);
+    }
+
     /** Append one step to the transfer's history. */
     public function record(Transfer $transfer, string $action, ?TransferStatus $from = null, ?TransferStatus $to = null, ?string $note = null, array $meta = []): TransferEvent
     {
@@ -150,8 +162,11 @@ class TransferService
 
     public function generateTransferNumber(): string
     {
+        // Two requests at the same moment must not count to the same number.
+        RowLock::named('transfer_number');
+
         $yearMonth = now()->format('Y-m');
-        $count = Transfer::whereYear('created_at', now()->year)
+        $count = Transfer::withTrashed()->whereYear('created_at', now()->year)
             ->whereMonth('created_at', now()->month)
             ->count() + 1;
 
@@ -233,6 +248,7 @@ class TransferService
         }
 
         return DB::transaction(function () use ($transfer, $notes, $quantities) {
+            $this->lockFor('approve', $transfer);
             foreach ($transfer->items as $item) {
                 $item->update(['quantity_approved' => $quantities[$item->id]]);
             }
@@ -289,6 +305,7 @@ class TransferService
         $this->assertCan('reject', $transfer);
 
         return DB::transaction(function () use ($transfer, $reason) {
+            $this->lockFor('reject', $transfer);
             $transfer->update([
                 'status' => TransferStatus::REJECTED,
                 'reviewed_by' => auth()->id(),
@@ -335,6 +352,7 @@ class TransferService
         $this->assertCan('pack', $transfer);
 
         return DB::transaction(function () use ($transfer, $boxAssignments) {
+            $this->lockFor('pack', $transfer);
             // Validate boxes exist and are available
             foreach ($boxAssignments as $assignment) {
                 $box = Box::findOrFail($assignment['box_id']);
@@ -427,36 +445,40 @@ class TransferService
     {
         $this->assertCan('finish_packing', $transfer);
 
-        if (! $transfer->boxes()->exists()) {
-            throw new \DomainException('Pack at least one box first.');
-        }
+        return DB::transaction(function () use ($transfer, $shortReasons) {
+            $this->lockFor('finish_packing', $transfer);
 
-        $short = $transfer->items->map(fn ($item) => [
-            'item' => $item, 'packed' => $this->packedCount($transfer, $item->product_id), 'approved' => $item->boxesToSend(),
-        ])->filter(fn ($r) => $r['packed'] < $r['approved']);
-
-        foreach ($short as $r) {
-            if (trim((string) ($shortReasons[$r['item']->id] ?? '')) === '') {
-                throw new \DomainException("Say why {$r['item']->product?->name} is short ({$r['packed']} of {$r['approved']} boxes).");
+            if (! $transfer->boxes()->exists()) {
+                throw new \DomainException('Pack at least one box first.');
             }
-        }
 
-        return DB::transaction(function () use ($transfer, $short, $shortReasons) {
+            $short = $transfer->items->map(fn ($item) => [
+                'item' => $item, 'packed' => $this->packedCount($transfer, $item->product_id), 'approved' => $item->boxesToSend(),
+            ])->filter(fn ($r) => $r['packed'] < $r['approved']);
+
             foreach ($short as $r) {
-                $r['item']->update(['short_reason' => trim($shortReasons[$r['item']->id])]);
+                if (trim((string) ($shortReasons[$r['item']->id] ?? '')) === '') {
+                    throw new \DomainException("Say why {$r['item']->product?->name} is short ({$r['packed']} of {$r['approved']} boxes).");
+                }
             }
-            $transfer->update([
-                'status'          => TransferStatus::READY,
-                'packing_done_at' => now(),
-                'packing_done_by' => auth()->id(),
-            ]);
-            $this->record($transfer, 'packing_done', TransferStatus::APPROVED, TransferStatus::READY, null, array_filter([
-                'boxes' => $transfer->boxes()->count(),
-                'short' => $short->map(fn ($r) => ['product_id' => $r['item']->product_id, 'packed' => $r['packed'],
-                    'approved' => $r['approved'], 'reason' => trim($shortReasons[$r['item']->id])])->values()->all(),
-            ]));
 
-            return $transfer;
+            return DB::transaction(function () use ($transfer, $short, $shortReasons) {
+                foreach ($short as $r) {
+                    $r['item']->update(['short_reason' => trim($shortReasons[$r['item']->id])]);
+                }
+                $transfer->update([
+                    'status'          => TransferStatus::READY,
+                    'packing_done_at' => now(),
+                    'packing_done_by' => auth()->id(),
+                ]);
+                $this->record($transfer, 'packing_done', TransferStatus::APPROVED, TransferStatus::READY, null, array_filter([
+                    'boxes' => $transfer->boxes()->count(),
+                    'short' => $short->map(fn ($r) => ['product_id' => $r['item']->product_id, 'packed' => $r['packed'],
+                        'approved' => $r['approved'], 'reason' => trim($shortReasons[$r['item']->id])])->values()->all(),
+                ]));
+
+                return $transfer;
+            });
         });
     }
 
@@ -465,11 +487,15 @@ class TransferService
     {
         $this->assertCan('reopen_packing', $transfer);
 
-        $transfer->update(['status' => TransferStatus::APPROVED, 'packing_done_at' => null, 'packing_done_by' => null]);
-        $transfer->items()->update(['short_reason' => null]);
-        $this->record($transfer, 'packing_reopened', TransferStatus::READY, TransferStatus::APPROVED, $reason);
+        return DB::transaction(function () use ($transfer, $reason) {
+            $this->lockFor('reopen_packing', $transfer);
 
-        return $transfer;
+            $transfer->update(['status' => TransferStatus::APPROVED, 'packing_done_at' => null, 'packing_done_by' => null]);
+            $transfer->items()->update(['short_reason' => null]);
+            $this->record($transfer, 'packing_reopened', TransferStatus::READY, TransferStatus::APPROVED, $reason);
+
+            return $transfer;
+        });
     }
 
     /**
@@ -483,42 +509,46 @@ class TransferService
     {
         $this->assertCan('dispatch', $transfer);
 
-        if ($transfer->status === TransferStatus::APPROVED) {
-            // One-step flow (pack → ship): finish packing on the way, recording
-            // any short product as "not packed" unless a reason is given.
-            $reasons = $handover['short_reasons'] ?? [];
-            foreach ($transfer->items as $item) {
-                $reasons[$item->id] ??= 'Not packed before dispatch';
-            }
-            $this->finishPacking($transfer, $reasons);
-            $transfer->refresh();
-        }
-
-        $unscanned = $transfer->boxes()->whereNull('scanned_out_at')->count();
-        if ($unscanned > 0) {
-            throw new \DomainException("{$unscanned} boxes have not been scanned out");
-        }
-
         return DB::transaction(function () use ($transfer, $transporterId, $handover) {
-            $transfer->update([
-                'status'                   => TransferStatus::IN_TRANSIT,
-                'transporter_id'           => $transporterId,
-                'shipped_at'               => now(),
-                'shipped_by'               => auth()->id(),
-                'handed_to_name'           => $handover['handed_to_name'] ?? null,
-                'handover_signature'       => $handover['handover_signature'] ?? null,
-                'transporter_instructions' => $handover['transporter_instructions'] ?? null,
-                'expected_arrival_at'      => $handover['expected_arrival_at'] ?? null,
-            ]);
-            $this->record($transfer, 'dispatched', TransferStatus::READY, TransferStatus::IN_TRANSIT, $transfer->transporter_instructions, array_filter([
-                'transporter_id'      => $transporterId,
-                'handed_to'           => $transfer->handed_to_name,
-                'signed'              => $transfer->handover_signature ? true : null,
-                'expected_arrival_at' => $transfer->expected_arrival_at?->toIso8601String(),
-                'boxes'               => $transfer->boxes()->count(),
-            ]));
+            $this->lockFor('dispatch', $transfer);
 
-            return $transfer;
+            if ($transfer->status === TransferStatus::APPROVED) {
+                // One-step flow (pack → ship): finish packing on the way, recording
+                // any short product as "not packed" unless a reason is given.
+                $reasons = $handover['short_reasons'] ?? [];
+                foreach ($transfer->items as $item) {
+                    $reasons[$item->id] ??= 'Not packed before dispatch';
+                }
+                $this->finishPacking($transfer, $reasons);
+                $transfer->refresh();
+            }
+
+            $unscanned = $transfer->boxes()->whereNull('scanned_out_at')->count();
+            if ($unscanned > 0) {
+                throw new \DomainException("{$unscanned} boxes have not been scanned out");
+            }
+
+            return DB::transaction(function () use ($transfer, $transporterId, $handover) {
+                $transfer->update([
+                    'status'                   => TransferStatus::IN_TRANSIT,
+                    'transporter_id'           => $transporterId,
+                    'shipped_at'               => now(),
+                    'shipped_by'               => auth()->id(),
+                    'handed_to_name'           => $handover['handed_to_name'] ?? null,
+                    'handover_signature'       => $handover['handover_signature'] ?? null,
+                    'transporter_instructions' => $handover['transporter_instructions'] ?? null,
+                    'expected_arrival_at'      => $handover['expected_arrival_at'] ?? null,
+                ]);
+                $this->record($transfer, 'dispatched', TransferStatus::READY, TransferStatus::IN_TRANSIT, $transfer->transporter_instructions, array_filter([
+                    'transporter_id'      => $transporterId,
+                    'handed_to'           => $transfer->handed_to_name,
+                    'signed'              => $transfer->handover_signature ? true : null,
+                    'expected_arrival_at' => $transfer->expected_arrival_at?->toIso8601String(),
+                    'boxes'               => $transfer->boxes()->count(),
+                ]));
+
+                return $transfer;
+            });
         });
     }
 
@@ -533,14 +563,18 @@ class TransferService
     {
         $this->assertCan('arrive', $transfer);
 
-        $transfer->update([
-            'status'       => TransferStatus::DELIVERED,
-            'delivered_at' => now(),
-            'delivered_by' => auth()->id(),
-        ]);
-        $this->record($transfer, 'arrived', TransferStatus::IN_TRANSIT, TransferStatus::DELIVERED);
+        return DB::transaction(function () use ($transfer) {
+            $this->lockFor('arrive', $transfer);
 
-        return $transfer;
+            $transfer->update([
+                'status'       => TransferStatus::DELIVERED,
+                'delivered_at' => now(),
+                'delivered_by' => auth()->id(),
+            ]);
+            $this->record($transfer, 'arrived', TransferStatus::IN_TRANSIT, TransferStatus::DELIVERED);
+
+            return $transfer;
+        });
     }
 
     /**
@@ -550,11 +584,12 @@ class TransferService
     public function receiveTransfer(Transfer $transfer, array $receivedBoxes, array $receipt = []): Transfer
     {
         $this->assertCan('receive', $transfer);
-        if ($transfer->status === TransferStatus::IN_TRANSIT) {
-            $this->markAsDelivered($transfer);
-        }
 
         return DB::transaction(function () use ($transfer, $receivedBoxes, $receipt) {
+            $this->lockFor('receive', $transfer);
+            if ($transfer->status === TransferStatus::IN_TRANSIT) {
+                $this->markAsDelivered($transfer);
+            }
             $hasDiscrepancy = false;
 
             foreach ($receivedBoxes as $received) {
@@ -744,6 +779,7 @@ class TransferService
         $this->assertCan('pack', $transfer);
 
         return DB::transaction(function () use ($transfer, $productId, $quantity) {
+            $this->lockFor('pack', $transfer);
             $product = Product::findOrFail($productId);
 
             // Verify this product is actually in the transfer request
@@ -820,6 +856,7 @@ class TransferService
         }
 
         return DB::transaction(function () use ($transfer, $boxId, $resolution, $note) {
+            $this->lockFor('resolve', $transfer);
             $tb = TransferBox::where('transfer_id', $transfer->id)->where('box_id', $boxId)
                 ->where('is_received', false)->whereNull('resolution')->lockForUpdate()->firstOrFail();
             $box = Box::lockForUpdate()->findOrFail($boxId);
@@ -941,6 +978,7 @@ class TransferService
         $this->assertCan('pack', $transfer);
 
         DB::transaction(function () use ($transfer, $boxId) {
+            $this->lockFor('pack', $transfer);
             $tb = TransferBox::where('transfer_id', $transfer->id)->where('box_id', $boxId)->lockForUpdate()->firstOrFail();
             $box = Box::lockForUpdate()->findOrFail($boxId);
 
@@ -983,12 +1021,14 @@ class TransferService
         $this->assertCan('pack', $transfer);
 
         return DB::transaction(function () use ($transfer, $boxCode, $quantity) {
+            $this->lockFor('pack', $transfer);
             // Find the box by code
             $box = Box::where('box_code', $boxCode)
                 ->where('location_type', LocationType::WAREHOUSE)
                 ->where('location_id', $transfer->from_warehouse_id)
                 ->whereIn('status', [BoxStatus::FULL, BoxStatus::PARTIAL])
                 ->where('items_remaining', '>', 0)
+                ->lockForUpdate()
                 ->first();
 
             if (!$box) {
@@ -1047,6 +1087,7 @@ class TransferService
         $this->assertCan('receive', $transfer);
 
         return DB::transaction(function () use ($transfer, $barcode, $quantity) {
+            $this->lockFor('receive', $transfer);
             $product = $this->resolveProductByBarcode($barcode);
             if (!$product) {
                 throw new \Exception("No product found with barcode: {$barcode}");
@@ -1100,9 +1141,10 @@ class TransferService
     public function cancelTransfer(Transfer $transfer, string $reason): Transfer
     {
         $this->assertCan('cancel', $transfer);
-        $from = $transfer->status;
 
-        return DB::transaction(function () use ($transfer, $reason, $from) {
+        return DB::transaction(function () use ($transfer, $reason) {
+            $this->lockFor('cancel', $transfer);
+            $from = $transfer->status;
             $transfer->update([
                 'status' => TransferStatus::CANCELLED,
                 'review_notes' => $reason,

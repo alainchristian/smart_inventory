@@ -2,6 +2,7 @@
 
 namespace App\Services\Returns;
 
+use App\Support\RowLock;
 use App\Enums\BoxStatus;
 use App\Enums\DispositionType;
 use App\Enums\LocationType;
@@ -221,6 +222,11 @@ class ReturnService
         }
 
         return DB::transaction(function () use ($return, $approvedBy) {
+            RowLock::fresh($return);
+            if ($return->approved_at) {
+                throw new \Exception('Return is already approved');
+            }
+
             $return->update([
                 'approved_by' => $approvedBy->id,
                 'approved_at' => now(),

@@ -2,6 +2,7 @@
 
 namespace App\Services\Sales;
 
+use App\Support\RowLock;
 use App\Enums\BoxStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\SaleType;
@@ -27,9 +28,12 @@ class SaleService
 
     public function generateSaleNumber(): string
     {
+        // Held until the sale commits, so two tills can't count to the same number.
+        RowLock::named('sale_number');
+
         $businessDay = business_today();
         $date  = $businessDay->format('Ymd');
-        $count = Sale::whereBetween('created_at', [$businessDay->copy()->utc(), $businessDay->copy()->endOfDay()->utc()])->count() + 1;
+        $count = Sale::withTrashed()->whereBetween('created_at', [$businessDay->copy()->utc(), $businessDay->copy()->endOfDay()->utc()])->count() + 1;
         $sequence = str_pad($count, 5, '0', STR_PAD_LEFT);
 
         return "SALE-{$date}-{$sequence}";
@@ -375,6 +379,7 @@ class SaleService
                     ->orderBy('received_at', 'asc')
                     ->orderBy('id', 'asc')
                     ->limit($boxesNeeded)
+                    ->lockForUpdate()   // two tills must not take the same box
                     ->get();
 
                 if ($boxes->count() < $boxesNeeded) {
@@ -707,6 +712,7 @@ class SaleService
                     ->orderBy('received_at', 'asc')
                     ->orderBy('id', 'asc')
                     ->limit($boxesNeeded)
+                    ->lockForUpdate()   // two tills must not take the same box
                     ->get();
 
                 if ($boxes->count() < $boxesNeeded) {

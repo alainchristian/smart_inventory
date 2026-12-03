@@ -1339,6 +1339,17 @@ class UnifiedPos extends Component
         $this->completeSale();
     }
 
+    /** The held sale in the cart was completed or discarded somewhere else. */
+    private function dropGoneHeldSale(): void
+    {
+        $this->resumingFromHeld  = null;
+        $this->showCheckoutModal = false;
+        $this->clearCart();
+        $this->loadHeldSales();
+        $this->loadStock();
+        $this->dispatch('notification', ['type' => 'error', 'message' => __('This held sale was already completed or discarded on another device. Nothing was sold.')]);
+    }
+
     public function completeSale(): void
     {
         $this->validate(['notes' => 'nullable|string']);
@@ -1350,6 +1361,11 @@ class UnifiedPos extends Component
 
         if (!$this->selectedCustomerId) {
             $this->dispatch('notification', ['type' => 'error', 'message' => __('Please select or register a customer before completing the sale')]);
+            return;
+        }
+
+        if ($this->resumingFromHeld !== null && ! HeldSale::whereKey($this->resumingFromHeld)->exists()) {
+            $this->dropGoneHeldSale();
             return;
         }
 
@@ -1415,6 +1431,17 @@ class UnifiedPos extends Component
                 ];
             })->toArray();
 
+            // The held sale stays locked until this sale is saved and it is removed,
+            // so a second device completing it waits and then finds it gone.
+            $sale = DB::transaction(function () use ($payments, $items) {
+            $held = null;
+            if ($this->resumingFromHeld !== null) {
+                $held = HeldSale::lockForUpdate()->find($this->resumingFromHeld);
+                if (! $held) {
+                    return null;
+                }
+            }
+
             $sale = (new SaleService())->createMixedSale([
                 'shop_id'                    => $this->shopId,
                 'payments'                   => $payments,
@@ -1430,23 +1457,28 @@ class UnifiedPos extends Component
                 'fulfillment_notes'          => $this->hasWarehouseItems ? ($this->fulfillmentNotes ?: null) : null,
             ]);
 
+            // Clean up held sale
+            if ($held) {
+                if ($held->isApproved()) {
+                    $sale->update([
+                        'price_override_approved_at' => $held->override_approved_at,
+                        'price_override_approved_by' => $held->override_approved_by,
+                    ]);
+                }
+                $held->delete();
+            }
+
+            return $sale;
+            });
+
+            if (! $sale) {
+                $this->dropGoneHeldSale();
+                return;
+            }
+            $this->resumingFromHeld = null;
+
             $this->completedSale = Sale::with(['items.product', 'items.box', 'soldBy', 'shop', 'payments', 'fulfillmentTransporter'])
                 ->find($sale->id);
-
-            // Clean up held sale
-            if ($this->resumingFromHeld) {
-                $heldRecord = HeldSale::find($this->resumingFromHeld);
-                if ($heldRecord) {
-                    if ($heldRecord->isApproved()) {
-                        $sale->update([
-                            'price_override_approved_at' => $heldRecord->override_approved_at,
-                            'price_override_approved_by' => $heldRecord->override_approved_by,
-                        ]);
-                    }
-                    $heldRecord->delete();
-                }
-                $this->resumingFromHeld = null;
-            }
 
             // Reload stock so sold-out products disappear
             $this->loadStock();

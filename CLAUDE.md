@@ -2736,3 +2736,22 @@ them (there is no shop-to-shop transfer).
 User request: no box manifest, box codes, per-box status or item counts on the
 delivery note; one Product / Boxes table. Per-box detail stays on the transfer
 page, picking list and goods received note.
+
+---
+
+## Two devices / two people at once (2026-12-03)
+
+One account may be signed in on several devices (allowed). What protects the
+data is locking, because two different people can collide the same way.
+- **Rule: any "check a status, then change it" must re-check under a lock.**
+  Use `App\Support\RowLock::fresh($model)` as the first line inside the
+  `DB::transaction()`, then check. `RowLock::named()` serialises
+  "next number = count + 1".
+- Applied to: every `TransferService` step (`lockFor()`), stock returns,
+  customer return approval, expense request pay / reject, register close /
+  reopen, held sales in the POS (a held sale gone from the database refuses to
+  sell), warehouse full-box picking, sale and transfer numbers.
+- Tests: `tests/Feature/Security/TwoDevicesTest.php`.
+- Not done yet (proposed to the user): sign out other devices on password
+  change, a signed-in devices list, optional one-device limit.
+

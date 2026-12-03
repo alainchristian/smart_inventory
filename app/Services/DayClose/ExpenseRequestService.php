@@ -2,6 +2,7 @@
 
 namespace App\Services\DayClose;
 
+use App\Support\RowLock;
 use App\Models\DailySession;
 use App\Models\Expense;
 use App\Models\ExpenseCategory;
@@ -73,6 +74,12 @@ class ExpenseRequestService
         }
 
         return DB::transaction(function () use ($request, $user, $session) {
+            // Paying takes cash out of the drawer: never twice.
+            RowLock::fresh($request);
+            if ($request->status !== 'pending') {
+                throw new \Exception('Request is not pending.');
+            }
+
             // Find the "Warehouse Support" category
             $category = ExpenseCategory::where('name', 'Warehouse Support')->first();
             $categoryId = $category ? $category->id : ExpenseCategory::where('sort_order', 9)->value('id');
@@ -113,6 +120,12 @@ class ExpenseRequestService
             throw new \Exception('Request is not pending.');
         }
 
+        return DB::transaction(function () use ($request, $reason, $user) {
+        RowLock::fresh($request);
+        if ($request->status !== 'pending') {
+            throw new \Exception('Request is not pending.');
+        }
+
         $request->update([
             'status'           => 'rejected',
             'approved_by'      => $user->id,
@@ -121,5 +134,6 @@ class ExpenseRequestService
         ]);
 
         return $request->fresh();
+        });
     }
 }
