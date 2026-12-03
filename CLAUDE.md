@@ -2752,6 +2752,10 @@ data is locking, because two different people can collide the same way.
   reopen, held sales in the POS (a held sale gone from the database refuses to
   sell), warehouse full-box picking, sale and transfer numbers.
 - Tests: `tests/Feature/Security/TwoDevicesTest.php`.
-- Not done yet (proposed to the user): sign out other devices on password
-  change, a signed-in devices list, optional one-device limit.
+- A changed password ends every other signed-in device, remember-me included
+  (`EndSessionsOnPasswordChange`, web group, before view-as; the changing
+  device stays in). Query-builder updates of `users.password` skip the model
+  hook. Tests: `tests/Feature/Auth/PasswordChangeSignsOutTest.php`.
+- Not done yet (proposed to the user): a signed-in devices list, optional
+  one-device limit.
 

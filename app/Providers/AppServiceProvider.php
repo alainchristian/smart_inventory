@@ -70,6 +70,11 @@ class AppServiceProvider extends ServiceProvider
         }
 
         Event::listen(Login::class, function (Login $event) {
+            // Remember which password this session signed in with (EndSessionsOnPasswordChange)
+            if (request()->hasSession()) {
+                request()->session()->put(\App\Http\Middleware\EndSessionsOnPasswordChange::sessionKey($event->user->getAuthIdentifier()), (string) $event->user->getAuthPassword());
+            }
+
             AuditLogger::log([
                 'actor'             => $event->user,
                 'action'            => 'signed_in',

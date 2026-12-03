@@ -30,6 +30,9 @@ return Application::configure(basePath: dirname(__DIR__))
         // A deactivated account is signed out on its next request (incl. Livewire updates)
         $middleware->appendToGroup('web', \App\Http\Middleware\EnsureUserIsActive::class);
 
+        // A changed password signs every other device out (before view-as: real account only)
+        $middleware->appendToGroup('web', \App\Http\Middleware\EndSessionsOnPasswordChange::class);
+
         // Platform support must pass its second sign-in step before anything else
         $middleware->appendToGroup('web', \App\Http\Middleware\RequireTwoFactor::class);
 

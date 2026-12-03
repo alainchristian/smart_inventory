@@ -182,6 +182,11 @@ class User extends Authenticatable
     protected static function booted(): void
     {
         static::updated(function (User $user) {
+            // Changing your own password keeps this device signed in; every other one is ended
+            if ($user->wasChanged('password') && auth()->id() === $user->id && request()->hasSession()) {
+                request()->session()->put(\App\Http\Middleware\EndSessionsOnPasswordChange::sessionKey($user->id), (string) $user->password);
+            }
+
             if ($user->wasChanged('password') || $user->wasChanged('two_factor_secret')
                 || ($user->wasChanged('is_active') && ! $user->is_active)) {
                 $user->trustedDevices()->delete();
