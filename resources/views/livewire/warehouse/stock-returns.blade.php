@@ -93,7 +93,7 @@
     @else
         <div style="overflow-x:auto;-webkit-overflow-scrolling:touch">
             <table class="wr-table" style="min-width:max(100%, 620px)">
-                <thead><tr><th>Return</th><th>From</th><th style="text-align:right">Boxes</th><th>Outcome</th></tr></thead>
+                <thead><tr><th>Return</th><th>From</th><th style="text-align:right">Boxes</th><th>Outcome</th><th></th></tr></thead>
                 <tbody>
                     @foreach($history as $r)
                         <tr wire:key="h-{{ $r->id }}">
@@ -107,6 +107,11 @@
                                 @else
                                     <span class="wr-badge" style="background:var(--surface2);color:var(--text-dim)">Cancelled by shop</span>
                                     <div class="wr-meta">{{ local_time($r->cancelled_at)?->format('d M, H:i') }} · {{ $r->cancelledBy?->name }}</div>
+                                @endif
+                            </td>
+                            <td style="text-align:right">
+                                @if($forwardable->has($r->id))
+                                    <button type="button" class="wr-btn wr-btn-sm" wire:click="openForward({{ $r->id }})">Send to shop</button>
                                 @endif
                             </td>
                         </tr>
@@ -152,13 +157,57 @@
                     <input id="wr-notes" type="text" class="wr-input" wire:model="notes" placeholder="e.g. Box crushed in transport">
                     @error('notes') <div class="wr-error">{{ $message }}</div> @enderror
                 </div>
+                @if($choices)
+                    <div style="padding:14px 22px 0">
+                        <label class="wr-label" for="wr-forward">Then send on to <span style="font-weight:500;color:var(--text-dim)">(optional)</span></label>
+                        <select id="wr-forward" class="wr-input" wire:model.live="forwardShop">
+                            <option value="">Keep in the warehouse</option>
+                            @foreach($choices as $id => $label)<option value="{{ $id }}">{{ $label }}</option>@endforeach
+                        </select>
+                        <div class="wr-meta">Creates a transfer already packed with the boxes marked Received. Boxes the shop doesn't sell stay here.</div>
+                    </div>
+                @endif
             </div>
             <div class="wr-modal-foot">
                 <button type="button" class="wr-btn" wire:click="closeReceive">Cancel</button>
                 <button type="button" class="wr-btn wr-btn-primary" wire:click="confirmReceive" wire:loading.attr="disabled" wire:target="confirmReceive">
-                    <span wire:loading.remove wire:target="confirmReceive">Confirm receipt</span>
+                    <span wire:loading.remove wire:target="confirmReceive">{{ $forwardShop ? 'Receive and send on' : 'Confirm receipt' }}</span>
                     <span wire:loading wire:target="confirmReceive">Saving…</span>
                 </button>
+            </div>
+        </div>
+    </div>
+@endif
+
+@if($forwarding)
+    <div class="wr-overlay" wire:key="wr-forward-{{ $forwarding->id }}" x-data @keydown.escape.window="$wire.closeForward()" @click.self="$wire.closeForward()">
+        <div class="wr-modal" role="dialog" aria-modal="true" aria-labelledby="wr-f-title">
+            <div class="wr-modal-head">
+                <h2 class="wr-modal-title" id="wr-f-title">Send {{ $forwarding->return_number }} to a shop</h2>
+                <p class="wr-modal-sub">Creates a transfer already packed with the returned boxes still in the warehouse. Boxes the shop doesn't sell stay here.</p>
+            </div>
+            <div class="wr-modal-body">
+                <div style="padding:0 22px">
+                    @if($choices)
+                        <label class="wr-label" for="wr-forward-to">Shop</label>
+                        <select id="wr-forward-to" class="wr-input" wire:model="forwardShop">
+                            <option value="">Choose a shop…</option>
+                            @foreach($choices as $id => $label)<option value="{{ $id }}">{{ $label }}</option>@endforeach
+                        </select>
+                        @error('forwardShop') <div class="wr-error">{{ $message }}</div> @enderror
+                    @else
+                        <div class="wr-meta">No other shop sells these products.</div>
+                    @endif
+                </div>
+            </div>
+            <div class="wr-modal-foot">
+                <button type="button" class="wr-btn" wire:click="closeForward">Cancel</button>
+                @if($choices)
+                    <button type="button" class="wr-btn wr-btn-primary" wire:click="confirmForward" wire:loading.attr="disabled" wire:target="confirmForward">
+                        <span wire:loading.remove wire:target="confirmForward">Create transfer</span>
+                        <span wire:loading wire:target="confirmForward">Creating…</span>
+                    </button>
+                @endif
             </div>
         </div>
     </div>

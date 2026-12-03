@@ -10,7 +10,9 @@ use App\Models\BoxMovement;
 use App\Models\Shop;
 use App\Models\StockReturn;
 use App\Models\StockReturnBox;
+use App\Models\Transfer;
 use App\Models\User;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -108,9 +110,7 @@ class StockReturnService
      */
     public function receive(StockReturn $return, array $outcomes, ?string $notes, User $user): StockReturn
     {
-        if (! $user->isOwner() && ! ($user->isWarehouseManager() && (int) $user->location_id === (int) $return->warehouse_id)) {
-            throw new \DomainException('Only the receiving warehouse or the owner can receive this return.');
-        }
+        $this->assertWarehouse($return, $user, 'receive this return');
         if (! $return->isInTransit()) {
             throw new \DomainException("{$return->return_number} is already {$return->status}.");
         }
@@ -159,6 +159,71 @@ class StockReturnService
 
             return $return;
         });
+    }
+
+    /**
+     * Returned boxes still free in the warehouse: received in good shape, on
+     * sale, and not already packed on a transfer or sold.
+     */
+    public function forwardableBoxes(StockReturn $return): Collection
+    {
+        return Box::with('product:id,name,category_id')
+            ->whereIn('id', $return->boxes()->where('outcome', StockReturnBox::RECEIVED)->pluck('box_id'))
+            ->where('location_type', LocationType::WAREHOUSE)
+            ->where('location_id', $return->warehouse_id)
+            ->whereIn('status', [BoxStatus::FULL, BoxStatus::PARTIAL])
+            ->where('items_remaining', '>', 0)
+            ->orderBy('id')
+            ->get();
+    }
+
+    /**
+     * Send returned boxes straight on to another shop. It is a normal transfer,
+     * already approved and packed with exactly those boxes, so only dispatch and
+     * the shop's receipt are left. Boxes the shop doesn't sell stay in the warehouse.
+     */
+    public function forward(StockReturn $return, Shop $shop, User $user): Transfer
+    {
+        $this->assertWarehouse($return, $user, 'send it on');
+        if ($return->status !== StockReturn::RECEIVED) {
+            throw new \DomainException("Receive {$return->return_number} before sending it on.");
+        }
+        if (! $shop->is_active || $shop->id === (int) $return->shop_id) {
+            throw new \DomainException('Choose another active shop.');
+        }
+
+        return DB::transaction(function () use ($return, $shop) {
+            $boxes = $this->forwardableBoxes($return)->filter(fn (Box $b) => $shop->sellsProduct($b->product));
+            if ($boxes->isEmpty()) {
+                throw new \DomainException("No box from {$return->return_number} can be sent to {$shop->name}.");
+            }
+
+            $transfers = app(TransferService::class);
+            $note      = "Sent on from return {$return->return_number}";
+
+            $transfer = $transfers->createTransferRequest([
+                'from_warehouse_id' => $return->warehouse_id,
+                'to_shop_id'        => $shop->id,
+                'notes'             => $note,
+                'items'             => $boxes->groupBy('product_id')
+                    ->map(fn ($group, $productId) => ['product_id' => $productId, 'quantity' => $group->count()])
+                    ->values()->all(),
+            ]);
+            $transfers->approveTransfer($transfer, $note);
+            foreach ($boxes as $box) {
+                $transfers->packBoxByBoxCode($transfer, $box->box_code);
+            }
+            $transfers->finishPacking($transfer);
+
+            return $transfer;
+        });
+    }
+
+    private function assertWarehouse(StockReturn $return, User $user, string $what): void
+    {
+        if (! $user->isOwner() && ! ($user->isWarehouseManager() && (int) $user->location_id === (int) $return->warehouse_id)) {
+            throw new \DomainException("Only the receiving warehouse or the owner can {$what}.");
+        }
     }
 
     /** Called off before it reaches the warehouse: boxes go back on sale at the shop. */

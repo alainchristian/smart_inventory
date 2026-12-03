@@ -243,6 +243,53 @@ class ShopSpecialisationTest extends TestCase
         $this->assertSame('cancelled', $return->fresh()->status);
     }
 
+    public function test_receiving_can_send_the_good_boxes_straight_to_another_shop(): void
+    {
+        $a = $this->box($this->soap, 'shop', $this->shoeShop->id);
+        $b = $this->box($this->soap, 'shop', $this->shoeShop->id);
+        $return = app(StockReturnService::class)->send($this->shoeShop, [$this->soap => 2], null, $this->shoeMgr);
+
+        Livewire::actingAs($this->whMgr)->test(WarehouseStockReturns::class)
+            ->call('openReceive', $return->id)
+            ->assertSee('Then send on to')
+            ->set("outcomes.{$b}", 'damaged')
+            ->set('notes', 'crushed')
+            ->set('forwardShop', (string) $this->homeShop->id)
+            ->call('confirmReceive')
+            ->assertRedirect();
+
+        $transfer = \App\Models\Transfer::where('to_shop_id', $this->homeShop->id)->firstOrFail();
+        $this->assertSame('ready', $transfer->status->value);
+        $this->assertSame([$a], $transfer->boxes()->pluck('box_id')->map(fn ($i) => (int) $i)->all(), 'only the good box');
+        $this->assertSame('in_transit', DB::table('boxes')->where('id', $a)->value('status'));
+        $this->assertCount(0, app(StockReturnService::class)->forwardableBoxes($return->fresh()), 'cannot be sent twice');
+    }
+
+    public function test_a_received_return_can_be_sent_on_later_but_only_to_a_shop_that_sells_it(): void
+    {
+        $this->box($this->soap, 'shop', $this->shoeShop->id);
+        $return = app(StockReturnService::class)->send($this->shoeShop, [$this->soap => 1], null, $this->shoeMgr);
+        $this->actingAs($this->whMgr);
+        app(StockReturnService::class)->receive($return, [], null, $this->whMgr);
+
+        $shoesOnly = Shop::forceCreate(['name' => 'Shoes 2', 'code' => 'S2' . substr(uniqid(), -7), 'is_active' => true, 'sells_all_categories' => false]);
+        $shoesOnly->categories()->sync([$this->catFootwear]);
+        try {
+            app(StockReturnService::class)->forward($return->fresh(), $shoesOnly, $this->whMgr);
+            $this->fail('sent to a shop that does not sell it');
+        } catch (\DomainException) {
+        }
+
+        Livewire::actingAs($this->whMgr)->test(WarehouseStockReturns::class)
+            ->assertSee('Send to shop')
+            ->call('openForward', $return->id)
+            ->set('forwardShop', (string) $this->homeShop->id)
+            ->call('confirmForward')
+            ->assertRedirect();
+
+        $this->assertSame(1, \App\Models\Transfer::where('to_shop_id', $this->homeShop->id)->where('status', 'ready')->count());
+    }
+
     public function test_shop_and_warehouse_pages_end_to_end(): void
     {
         $this->box($this->soap, 'shop', $this->shoeShop->id, 'full', 10);

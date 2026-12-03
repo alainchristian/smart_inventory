@@ -4,6 +4,10 @@
 --}}
 @use('App\Enums\TransferStatus', 'S')
 <div class="tfd-page" style="font-family:var(--font)">
+@if(session('success'))
+    {{-- Message from the page that sent us here (e.g. a return sent on to a shop) --}}
+    <div x-data x-init="$nextTick(() => $dispatch('notification', { type: 'success', message: @js(session('success')) }))"></div>
+@endif
 <style>
 .tfd-page { padding:0 0 80px }
 .tfd-meta { display:flex;align-items:center;gap:10px;flex-wrap:wrap }

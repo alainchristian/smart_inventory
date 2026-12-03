@@ -2715,3 +2715,20 @@ It now also matches `*.livewire.update`.
 - `Livewire::test()` skips web middleware. After a framework / Livewire
   upgrade, submit forms over real HTTP.
   `tests/Feature/Auth/ForcedPasswordChangeTest.php` does this for this page.
+
+---
+
+## Return → straight to another shop (2026-12-03)
+
+Asked for after two shops swapped categories and stock had to move between
+them (there is no shop-to-shop transfer).
+- `StockReturnService::forward($return, $shop, $user)` (owner / that
+  warehouse) creates a **normal transfer**, approved and packed with exactly
+  the returned boxes (status `ready`), so only dispatch and the shop's receipt
+  remain. Never move boxes between shops any other way.
+- Only boxes received in good shape and still free in the warehouse
+  (`forwardableBoxes()`); boxes the shop doesn't sell stay behind.
+- UI (Returns from shops): "Then send on to" when receiving (receipt and
+  transfer succeed or fail together), and "Send to shop" on received returns.
+- Tests: `tests/Feature/Inventory/ShopSpecialisationTest.php`.
+
