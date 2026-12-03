@@ -169,10 +169,13 @@ class TransferFixesTest extends TestCase
 
         $html = $this->actingAs($this->whMgr)->get(route('warehouse.transfers.delivery-note', $t))->assertOk()->getContent();
 
-        $this->assertStringContainsString('Boxes shipped', $html);
-        $this->assertStringContainsString('Items shipped', $html);
         $this->assertStringContainsString(local_time($t->shipped_at)->format('d M Y, H:i'), $html);
-        // Boxes requested 3, boxes shipped 3, items shipped 30.
-        $this->assertMatchesRegularExpression('/>3<\/td>\s*<td[^>]*>3<\/td>\s*<td[^>]*>30<\/td>/', $html);
+        // One line per product with its boxes; no box codes or item counts.
+        $this->assertMatchesRegularExpression('/<td[^>]*>3<\/td>\s*<\/tr>/', $html);
+        $this->assertStringContainsString('3 boxes', $html);
+        foreach (TransferBox::where('transfer_id', $t->id)->with('box')->get() as $tb) {
+            $this->assertStringNotContainsString($tb->box->box_code, $html);
+        }
+        $this->assertStringNotContainsString('Items shipped', $html);
     }
 }

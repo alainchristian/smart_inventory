@@ -20,13 +20,9 @@
         'deliveredBy',
         'receivedBy',
         'boxes.box.product',
-        'items.product',
     ]);
     $totalBoxes = $transfer->boxes->count();
-    // Damaged boxes arrived but aren't delivered stock.
-    $totalItems = $transfer->boxes->reject(fn ($tb) => $tb->is_damaged)->sum(fn ($tb) => $tb->box?->items_remaining ?? 0);
-    $damagedBoxes = $transfer->boxes->where('is_damaged', true)->count();
-    // Shipped per product, counted in boxes from the manifest (quantity_shipped is in items).
+    // Counted in boxes from what was packed (quantity_shipped is in items).
     $boxesByProduct = $transfer->boxes->groupBy(fn ($tb) => $tb->box?->product_id);
 @endphp
 
@@ -66,8 +62,8 @@
             </div>
         @endforeach
         <div class="meta-item">
-            <div class="meta-label">Boxes · items</div>
-            <div class="meta-value">{{ $totalBoxes }} · {{ number_format($totalItems) }}</div>
+            <div class="meta-label">Boxes</div>
+            <div class="meta-value">{{ $totalBoxes }}</div>
         </div>
     </div>
 
@@ -153,83 +149,36 @@
     </div>
     @endif
 
-    {{-- ── Box list ── --}}
-    <div class="section-heading">Box Manifest ({{ $totalBoxes }} {{ Str::plural('box', $totalBoxes) }})</div>
-    <div class="table-scroll"><table>
+    {{-- ── Goods: product and number of boxes only (box codes are on the picking list) ── --}}
+    <div class="section-heading">Products</div>
+    <table>
         <thead>
             <tr>
-                <th style="width:28px">#</th>
-                <th>Box Code</th>
                 <th>Product</th>
-                <th>Status</th>
-                <th>Items</th>
+                <th style="text-align:right">Boxes</th>
             </tr>
         </thead>
         <tbody>
-            @forelse ($transfer->boxes as $i => $tb)
-            @php $box = $tb->box; @endphp
+            @forelse ($boxesByProduct as $productBoxes)
             <tr>
-                <td style="color:#7a81a0">{{ $i + 1 }}</td>
-                <td style="font-family:monospace;font-weight:600;">{{ $box?->box_code ?? '—' }}</td>
-                <td>{{ $box?->product?->name ?? '—' }}</td>
-                <td>
-                    {{-- The box's state on this transfer, not its current stock status --}}
-                    @if ($tb->is_damaged)
-                        <span class="status-damaged">Damaged</span>
-                        @if ($tb->damage_notes)<div style="font-size:12px;color:#666;margin-top:2px">{{ $tb->damage_notes }}</div>@endif
-                    @elseif ($tb->is_received)
-                        <span class="status-full">Received</span>
-                    @elseif ($transfer->shipped_at)
-                        <span class="status-partial">In transit</span>
-                    @else
-                        <span>Packed</span>
-                    @endif
-                </td>
-                <td>{{ $box ? number_format($box->items_remaining) : '—' }}</td>
+                <td>{{ $productBoxes->first()->box?->product?->name ?? '—' }}</td>
+                <td style="text-align:right;font-family:monospace">{{ number_format($productBoxes->count()) }}</td>
             </tr>
             @empty
             <tr>
-                <td colspan="5" style="text-align:center;color:#999;font-style:italic;padding:16px">No boxes recorded</td>
+                <td colspan="2" style="text-align:center;color:#999;font-style:italic;padding:16px">No boxes recorded</td>
             </tr>
             @endforelse
         </tbody>
         @if ($totalBoxes > 0)
         <tfoot>
             <tr>
-                <td colspan="4">Total{{ $damagedBoxes ? ' (excluding ' . $damagedBoxes . ' damaged ' . Str::plural('box', $damagedBoxes) . ')' : '' }}</td>
-                <td>{{ number_format($totalItems) }} items</td>
+                <td>Total</td>
+                <td style="text-align:right">{{ number_format($totalBoxes) }} {{ Str::plural('box', $totalBoxes) }}</td>
             </tr>
         </tfoot>
         @endif
-    </table></div>
-
-    {{-- ── Product summary ── --}}
-    @if ($transfer->items->isNotEmpty())
-    <div class="section-heading">Product Summary</div>
-    <table>
-        <thead>
-            <tr>
-                <th>Product</th>
-                <th style="text-align:right">Requested</th>
-                <th style="text-align:right">Approved</th>
-                <th style="text-align:right">Boxes shipped</th>
-                <th style="text-align:right">Items shipped</th>
-            </tr>
-        </thead>
-        <tbody>
-            @foreach ($transfer->items as $item)
-            <tr>
-                <td>{{ $item->product?->name ?? '—' }}</td>
-                @php $shippedBoxes = ($boxesByProduct[$item->product_id] ?? collect())->count(); @endphp
-                <td style="text-align:right;font-family:monospace">{{ number_format($item->quantity_requested) }}</td>
-                <td style="text-align:right;font-family:monospace">{{ $item->quantity_approved !== null ? number_format($item->quantity_approved) : '—' }}</td>
-                <td style="text-align:right;font-family:monospace">{{ $shippedBoxes ?: '—' }}</td>
-                <td style="text-align:right;font-family:monospace">{{ $item->quantity_shipped !== null ? number_format($item->quantity_shipped) : '—' }}</td>
-            </tr>
-            @endforeach
-        </tbody>
     </table>
-    @endif
 
     {{-- ── Notes ── --}}
     <div class="section-heading">Notes</div>

@@ -2732,3 +2732,7 @@ them (there is no shop-to-shop transfer).
   transfer succeed or fail together), and "Send to shop" on received returns.
 - Tests: `tests/Feature/Inventory/ShopSpecialisationTest.php`.
 
+### Delivery note shows products and box counts only (2026-12-03)
+User request: no box manifest, box codes, per-box status or item counts on the
+delivery note; one Product / Boxes table. Per-box detail stays on the transfer
+page, picking list and goods received note.
