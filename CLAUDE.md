@@ -2778,6 +2778,5 @@ data is locking, because two different people can collide the same way.
   `bank_available`. "Reduce debt" refunds move no money.
 - Goods received note lists damaged / missing by product, no box codes (the
   picking list keeps them).
-- Known, not from this change: `TransferNotificationTest::
-  test_the_warehouse_hears_about_cancellations_and_discrepancies` fails.
-
+- Flaky, not from this change: `TransferNotificationTest::
+  test_the_warehouse_hears_about_cancellations_and_discrepancies` failed twice and then passed.
