@@ -58,7 +58,7 @@
 
 /* Detail drawer */
 .sh-overlay { position:fixed;inset:0;z-index:400;background:rgba(26,31,54,.45);backdrop-filter:blur(2px); }
-.sh-drawer  { position:fixed;top:0;right:0;bottom:0;z-index:401;width:520px;max-width:100vw;background:var(--surface);border-left:1px solid var(--border);
+.sh-drawer  { position:fixed;top:0;right:0;bottom:0;z-index:401;width:640px;max-width:100vw;background:var(--surface);border-left:1px solid var(--border);
               box-shadow:-8px 0 40px rgba(26,31,54,.14);display:flex;flex-direction:column;animation:sh-in .22s cubic-bezier(.4,0,.2,1); }
 @keyframes sh-in { from { transform:translateX(100%) } to { transform:translateX(0) } }
 .sh-d-head  { display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:18px 22px;border-bottom:1px solid var(--border);flex-shrink:0; }
@@ -86,6 +86,23 @@
 .sh-row.total .sh-row-v { font-size:15px;font-weight:800; }
 .sh-none    { padding:8px 22px;font-size:12px;color:var(--text-dim); }
 .sh-note    { margin:6px 22px 0;padding:10px 12px;border-left:3px solid var(--accent);font-size:13px;color:var(--text-sub);line-height:1.5; }
+.sh-tbl-wrap { overflow-x:auto;-webkit-overflow-scrolling:touch; }
+.sh-tbl      { width:100%;border-collapse:collapse;font-size:13px; }
+.sh-tbl th   { padding:6px 10px;text-align:right;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:var(--text-dim);
+               border-bottom:2px solid var(--border);white-space:nowrap; }
+.sh-tbl td   { padding:8px 10px;text-align:right;border-bottom:1px solid var(--border);white-space:nowrap;font-family:var(--mono);font-weight:600;color:var(--text); }
+.sh-tbl th:first-child, .sh-tbl td:first-child { text-align:left;padding-left:22px;position:sticky;left:0;background:var(--surface); }
+.sh-tbl th:last-child, .sh-tbl td:last-child   { padding-right:22px; }
+.sh-tbl td:first-child, .sh-tbl td.ref { font-family:var(--font);font-weight:500;color:var(--text-sub); }
+.sh-tbl tfoot td { border-top:2px solid var(--border);border-bottom:none;font-weight:800; }
+.sh-tbl tfoot td:first-child { color:var(--text);font-weight:700; }
+.sh-hint    { padding:6px 22px 0;font-size:11px;color:var(--text-dim);line-height:1.5; }
+.sh-ch      { display:inline-block;min-width:44px;text-align:center;font-size:10px;font-weight:700;padding:1px 6px;border-radius:5px;margin-right:8px; }
+.sh-ch-cash { background:var(--green-dim);color:var(--green); }
+.sh-ch-momo { background:var(--accent-dim);color:var(--accent); }
+.sh-ch-bank { background:var(--surface2);color:var(--violet); }
+.sh-ch-other { background:var(--surface2);color:var(--text-sub); }
+.sh-meta    { display:block;margin-top:2px;overflow:hidden;text-overflow:ellipsis;font-size:11px;color:var(--text-dim); }
 .sh-tag     { font-size:10px;font-weight:700;padding:1px 6px;border-radius:5px;background:var(--amber-dim);color:var(--amber);margin-right:4px; }
 .sh-btn     { padding:9px 16px;border-radius:var(--rsm);font-size:13px;font-weight:600;cursor:pointer;font-family:var(--font);transition:all var(--tr);
               display:inline-flex;align-items:center;gap:6px;white-space:nowrap;text-decoration:none;border:1px solid var(--border);background:var(--surface);color:var(--text-sub); }
@@ -105,6 +122,9 @@
     .sh-card-head { padding:12px 14px; }
     .sh-row, .sh-sec, .sh-none { padding-left:16px;padding-right:16px; }
     .sh-verdict, .sh-note { margin-left:16px;margin-right:16px; }
+    .sh-hint { padding-left:16px;padding-right:16px; }
+    .sh-tbl th:first-child, .sh-tbl td:first-child { padding-left:16px; }
+    .sh-tbl th:last-child, .sh-tbl td:last-child   { padding-right:16px; }
 }
 </style>
 
@@ -274,7 +294,7 @@
                                     <span class="sh-var" style="{{ $varStyle($v) }}">{{ $fmtVar($v) }}</span>
                                 @endif
                             </td>
-                            <td class="num" wire:click.stop>
+                            <td class="num" x-data x-on:click.stop>
                                 @if ($session->isOpen())
                                     <a href="{{ route('shop.session.close', ['session' => $session->id]) }}" class="sh-action">Close</a>
                                 @else
@@ -298,7 +318,21 @@
     $sess   = $expandedSession;
     $sv     = (int) ($sess->cash_variance ?? 0);
     [$dLabel, $dBg, $dColor] = $statusBadge($sess);
-    $expenses    = $sess->expenses->whereNull('deleted_at');
+    // The shortage booked at closing is listed apart, so this total matches the table
+    $expenses    = $sess->expenses->whereNull('deleted_at')->where('is_system_generated', false);
+    $shortages   = $sess->expenses->whereNull('deleted_at')->where('is_system_generated', true);
+    $channelTag  = fn ($m) => match ((string) ($m instanceof \BackedEnum ? $m->value : $m)) {
+        'cash'          => ['Cash', 'cash'],
+        'mobile_money'  => ['MoMo', 'momo'],
+        'bank_transfer', 'card' => ['Bank', 'bank'],
+        default         => ['Other', 'other'],
+    };
+    $signed = fn ($v) => ($v > 0 ? '+' : ($v < 0 ? '−' : '')) . number_format(abs((int) $v));
+    $tone   = fn ($v) => $v > 0 ? 'var(--green)' : ($v < 0 ? 'var(--red)' : 'var(--text-dim)');
+    // Non-cash channels whose settlement didn't match, in words
+    $unsettled = collect($detail['check'] ?? [])->slice(1)->filter(fn ($c) => $c['diff'] !== 0)
+        ->map(fn ($c) => $c['label'] . ': ' . number_format(abs($c['diff'])) . ($c['diff'] < 0 ? ' less' : ' more') . ' settled than sold.')
+        ->implode(' ');
     $withdrawals = $sess->ownerWithdrawals->whereNull('deleted_at');
     $deposits    = $sess->bankDeposits->whereNull('deleted_at');
     $channels = array_filter([
@@ -343,20 +377,21 @@
                 <div class="sh-verdict" style="border-left-color:var(--green)">
                     <div><div class="sh-verdict-t" style="color:var(--green)">Still open</div><div class="sh-verdict-s">Sales and cash totals are recorded when the register closes.@if ($sess->session_date->isSameDay(business_today()) && ! $isOwner) <a href="{{ route('shop.day-close.index') }}" style="color:var(--accent);font-weight:600;text-decoration:none">See live figures →</a>@endif</div></div>
                 </div>
-            @elseif ($sv === 0)
-                <div class="sh-verdict" style="border-left-color:var(--green)">
-                    <div><div class="sh-verdict-t" style="color:var(--green)">Balanced</div><div class="sh-verdict-s">The counted cash matched the expected cash.</div></div>
-                    <div class="sh-verdict-v" style="color:var(--green)">0</div>
-                </div>
-            @elseif ($sv < 0)
-                <div class="sh-verdict" style="border-left-color:var(--red)">
-                    <div><div class="sh-verdict-t" style="color:var(--red)">Short</div><div class="sh-verdict-s">Counted less than expected — recorded as a cash-shortage expense.</div></div>
-                    <div class="sh-verdict-v" style="color:var(--red)">{{ $fmtVar($sv) }}</div>
-                </div>
             @else
-                <div class="sh-verdict" style="border-left-color:var(--amber)">
-                    <div><div class="sh-verdict-t" style="color:var(--amber)">Over</div><div class="sh-verdict-s">Counted more than expected — the extra stayed in the drawer.</div></div>
-                    <div class="sh-verdict-v" style="color:var(--amber)">{{ $fmtVar($sv) }}</div>
+                @php
+                    [$vTitle, $vText, $vColor] = match (true) {
+                        $sv < 0           => ['Cash short', 'Counted less than expected — recorded as a cash shortage.', 'var(--red)'],
+                        $sv > 0           => ['Cash over', 'Counted more than expected — the extra stayed in the drawer.', 'var(--amber)'],
+                        $unsettled !== '' => ['Cash balanced, settlement differs', '', 'var(--amber)'],
+                        default           => ['Balanced', count($detail['check']) > 1 ? 'Cash and non-cash payments matched.' : 'The counted cash matched the expected cash.', 'var(--green)'],
+                    };
+                @endphp
+                <div class="sh-verdict" style="border-left-color:{{ $vColor }}">
+                    <div>
+                        <div class="sh-verdict-t" style="color:{{ $vColor }}">{{ $vTitle }}</div>
+                        <div class="sh-verdict-s">{{ trim($vText . ' ' . $unsettled) }}</div>
+                    </div>
+                    <div class="sh-verdict-v" style="color:{{ $vColor }}">{{ $fmtVar($sv) }}</div>
                 </div>
             @endif
 
@@ -365,6 +400,64 @@
             @endif
 
             @unless ($sess->isOpen())
+                <div class="sh-sec">Closing check</div>
+                <div class="sh-tbl-wrap">
+                    <table class="sh-tbl">
+                        <thead><tr><th>Channel</th><th>Expected</th><th>Counted / settled</th><th>Difference</th><th>Reference</th></tr></thead>
+                        <tbody>
+                            @foreach ($detail['check'] as $c)
+                                <tr>
+                                    <td>{{ $c['label'] }}</td>
+                                    <td>{{ number_format($c['expected']) }}</td>
+                                    <td>{{ number_format($c['actual']) }}</td>
+                                    <td style="color:{{ $c['diff'] === 0 ? 'var(--green)' : ($c['diff'] < 0 ? 'var(--red)' : 'var(--amber)') }}">{{ $signed($c['diff']) }}</td>
+                                    <td class="ref">{{ $c['ref'] ?: '—' }}</td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+                <div class="sh-hint">Non-cash is compared with the sales taken that way, as at closing.</div>
+
+                <div class="sh-sec">Money by channel</div>
+                <div class="sh-tbl-wrap">
+                    <table class="sh-tbl">
+                        <thead>
+                            <tr>
+                                <th></th>
+                                @foreach ($detail['flows']['columns'] as $label)<th>{{ $label }}</th>@endforeach
+                                <th>Total</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach ($detail['flows']['rows'] as $rowLabel => $row)
+                                <tr>
+                                    <td>{{ $rowLabel }}</td>
+                                    @foreach ($detail['flows']['columns'] as $key => $label)
+                                        <td style="color:{{ $tone($row[$key]) }}">{{ $signed($row[$key]) }}</td>
+                                    @endforeach
+                                    <td style="color:{{ $tone(array_sum($row)) }}">{{ $signed(array_sum($row)) }}</td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                        <tfoot>
+                            <tr>
+                                <td>Net for the day</td>
+                                @foreach ($detail['flows']['columns'] as $key => $label)
+                                    <td style="{{ $detail['flows']['net'][$key] < 0 ? 'color:var(--red)' : '' }}">{{ $signed($detail['flows']['net'][$key]) }}</td>
+                                @endforeach
+                                <td style="{{ array_sum($detail['flows']['net']) < 0 ? 'color:var(--red)' : '' }}">{{ $signed(array_sum($detail['flows']['net'])) }}</td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+                <div class="sh-hint">
+                    Net leaves out the opening balance, the cash sent to the owner at closing and credit given ({{ number_format($detail['flows']['credit']) }}).
+                    @if ($detail['changed'])
+                        <br><span style="color:var(--amber);font-weight:600">Records changed after this day was closed: this table shows them as they are now, the figures above and below as closed.</span>
+                    @endif
+                </div>
+
                 <div class="sh-sec">Cash drawer</div>
                 <div class="sh-row"><span class="sh-row-l">Opening balance</span><span class="sh-row-v">{{ number_format($sess->opening_balance ?? 0) }}</span></div>
                 @foreach ($ledger as $__l)
@@ -390,16 +483,21 @@
             @if (count($channels))
                 <div class="sh-row total"><span class="sh-row-l">Total sales</span><span class="sh-row-v">{{ number_format($sess->total_sales ?? 0) }} <small style="font-size:11px;font-weight:500;color:var(--text-dim)">RWF</small></span></div>
             @endif
-            @if (($sess->total_repayments ?? 0) > 0)
-                <div class="sh-row"><span class="sh-row-l">Credit repayments received</span><span class="sh-row-v" style="color:var(--green)">+{{ number_format($sess->total_repayments) }}</span></div>
-            @endif
+            @foreach (['cash' => ['Cash', 'total_repayments_cash'], 'momo' => ['MoMo', 'total_repayments_momo'], 'bank' => ['Bank', 'total_repayments_bank']] as $__k => $__r)
+                @php [$__label, $__field] = $__r; @endphp
+                @if ($detail['summary'][$__field] > 0)
+                    <div class="sh-row"><span class="sh-row-l"><span class="sh-ch sh-ch-{{ $__k }}">{{ $__label }}</span>Credit repayments received</span><span class="sh-row-v" style="color:var(--green)">+{{ number_format($detail['summary'][$__field]) }}</span></div>
+                @endif
+            @endforeach
             @endunless
 
             <div class="sh-sec">Expenses <span>{{ $expenses->count() }} · {{ number_format($expenses->sum('amount')) }} RWF</span></div>
             @forelse ($expenses as $exp)
+                @php [$__label, $__k] = $channelTag($exp->payment_method); @endphp
                 <div class="sh-row">
                     <span class="sh-row-l" title="{{ $exp->description }}">
-                        @if ($exp->is_system_generated)<span class="sh-tag">Auto</span>@endif{{ $exp->category->name ?? 'Expense' }}@if ($exp->description) <small>— {{ $exp->description }}</small>@endif
+                        <span class="sh-ch sh-ch-{{ $__k }}">{{ $__label }}</span>{{ $exp->category->name ?? 'Expense' }}@if ($exp->description && $exp->description !== ($exp->category->name ?? null)) <small>— {{ $exp->description }}</small>@endif
+                        @if ($exp->receipt_reference)<span class="sh-meta">Receipt {{ $exp->receipt_reference }}</span>@endif
                     </span>
                     <span class="sh-row-v">{{ number_format($exp->amount) }}</span>
                 </div>
@@ -407,10 +505,24 @@
                 <div class="sh-none">None recorded.</div>
             @endforelse
 
+            @if ($shortages->isNotEmpty())
+                <div class="sh-sec">Cash shortage <span>Added at closing, not paid out</span></div>
+                @foreach ($shortages as $exp)
+                    <div class="sh-row">
+                        <span class="sh-row-l"><span class="sh-tag">Auto</span>Missing from the drawer</span>
+                        <span class="sh-row-v" style="color:var(--red)">{{ number_format($exp->amount) }}</span>
+                    </div>
+                @endforeach
+            @endif
+
             <div class="sh-sec">Owner withdrawals <span>{{ $withdrawals->count() }} · {{ number_format($withdrawals->sum('amount')) }} RWF</span></div>
             @forelse ($withdrawals as $wd)
+                @php [$__label, $__k] = $channelTag($wd->method); @endphp
                 <div class="sh-row">
-                    <span class="sh-row-l" title="{{ $wd->reason }}">{{ $wd->reason ?: 'Owner withdrawal' }} <small>· {{ $wd->isCash() ? 'Cash' : 'MoMo' }}</small></span>
+                    <span class="sh-row-l" title="{{ $wd->reason }}">
+                        <span class="sh-ch sh-ch-{{ $__k }}">{{ $__label }}</span>{{ $wd->reason ?: 'Owner withdrawal' }}
+                        @if ($wd->momo_reference)<span class="sh-meta">Reference {{ $wd->momo_reference }}</span>@endif
+                    </span>
                     <span class="sh-row-v">{{ number_format($wd->amount) }}</span>
                 </div>
             @empty
@@ -420,8 +532,12 @@
             @if ($deposits->isNotEmpty())
                 <div class="sh-sec">Bank deposits <span>{{ $deposits->count() }} · {{ number_format($deposits->sum('amount')) }} RWF</span></div>
                 @foreach ($deposits as $dep)
+                    @php [$__label, $__k] = $channelTag($dep->source ?? 'cash'); @endphp
                     <div class="sh-row">
-                        <span class="sh-row-l">{{ local_time($dep->deposited_at)?->format('H:i') }} <small>· {{ ($dep->source ?? 'cash') === 'mobile_money' ? 'MoMo' : 'Cash' }}@if ($dep->bank_reference) · {{ $dep->bank_reference }}@endif</small></span>
+                        <span class="sh-row-l" title="{{ $dep->notes }}">
+                            <span class="sh-ch sh-ch-{{ $__k }}">{{ $__label }}</span>To bank at {{ local_time($dep->deposited_at)?->format('H:i') }}
+                            @if ($dep->bank_reference || $dep->notes)<span class="sh-meta">{{ implode(' · ', array_filter([$dep->bank_reference ? 'Slip ' . $dep->bank_reference : null, $dep->notes])) }}</span>@endif
+                        </span>
                         <span class="sh-row-v">{{ number_format($dep->amount) }}</span>
                     </div>
                 @endforeach

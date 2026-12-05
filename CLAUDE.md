@@ -2796,6 +2796,12 @@ data is locking, because two different people can collide the same way.
 - `computeLiveSummary()` takes MoMo and card / bank refunds off those
   balances (`total_refunds_momo`, `total_refunds_bank`), and card sales are in
   `bank_available`. "Reduce debt" refunds move no money.
+- **Session History drawer (2026-12-05):** verdict (cash and non-cash), Closing
+  check per channel (non-cash = settled vs sales by that method, the close
+  wizard's rule), Money by channel (`DailySessionService::moneyFlows`, shared
+  with the register; recomputed from records, with a note if they changed after
+  closing), cash drawer, then entries tagged Cash / MoMo / Bank with references.
+  The auto cash shortage is listed apart from expenses and left out of flows.
 - Goods received note lists damaged / missing by product, no box codes (the
   picking list keeps them).
 - Flaky, not from this change: `TransferNotificationTest::

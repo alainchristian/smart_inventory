@@ -91,6 +91,56 @@ class SessionHistory extends Component
         return $query;
     }
 
+    /**
+     * What the detail drawer shows for a closed day beyond the stored totals:
+     * the closing check per channel and where the day's money went.
+     */
+    private function closedDetail(DailySession $session): array
+    {
+        $service = app(DailySessionService::class);
+        $summary = $service->computeLiveSummary($session);
+
+        // The cash shortage is booked at closing from the count; it is not money
+        // paid out during the day
+        $shortage = (int) $session->expenses->where('is_system_generated', true)->sum('amount');
+        $summary['total_expenses']      -= $shortage;
+        $summary['total_expenses_cash'] -= $shortage;
+        $summary['expected_cash']       += $shortage;
+
+        $check = [[
+            'label'    => 'Cash',
+            'expected' => (int) $session->expected_cash,
+            'actual'   => (int) $session->actual_cash_counted,
+            'diff'     => (int) $session->cash_variance,
+            'ref'      => null,
+        ]];
+        // Non-cash, by the closing screen's rule: what was settled against the
+        // sales collected that way
+        $channels = [
+            ['Mobile money', 'total_sales_momo', 'momo_settled', 'momo_settled_ref'],
+            ['Card', 'total_sales_card', 'card_settled', 'card_settled_ref'],
+            ['Bank transfer', 'total_sales_bank_transfer', 'bank_transfer_settled', 'bank_transfer_settled_ref'],
+            ['Other', 'total_sales_other', 'other_settled', 'other_settled_ref'],
+        ];
+        foreach ($channels as $channel) {
+            [$label, $sales, $settled, $ref] = $channel;
+            $collected = (int) $session->{$sales};
+            $passedOn  = (int) $session->{$settled};
+            if ($collected || $passedOn) {
+                $check[] = ['label' => $label, 'expected' => $collected, 'actual' => $passedOn,
+                            'diff' => $passedOn - $collected, 'ref' => $session->{$ref}];
+            }
+        }
+
+        return [
+            'check'   => $check,
+            'flows'   => $service->moneyFlows($summary),
+            'summary' => $summary,
+            // Something was added or removed since closing
+            'changed' => $summary['expected_cash'] !== (int) $session->expected_cash,
+        ];
+    }
+
     public function render()
     {
         $base = $this->baseQuery();
@@ -132,6 +182,7 @@ class SessionHistory extends Component
         $user = auth()->user();
 
         return view('livewire.shop.day-close.session-history', [
+            'detail'          => $expandedSession && ! $expandedSession->isOpen() ? $this->closedDetail($expandedSession) : null,
             'sessions'        => $sessions,
             'expandedSession' => $expandedSession,
             'stats'           => $stats,
