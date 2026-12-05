@@ -225,7 +225,9 @@
         $s          = $summary;
         $cashIn     = $s['total_sales_cash'] + ($s['total_repayments_cash'] ?? 0);
         $cashOut    = ($s['total_expenses_cash'] ?? 0) + ($s['total_withdrawals_cash'] ?? 0) + ($s['cash_deposits'] ?? 0) + ($s['total_refunds_cash'] ?? 0);
-        $moneyOut   = $s['total_expenses'] + $s['total_withdrawals'] + $s['total_bank_deposits'];
+        // Money that left the business. A bank deposit only moves it, so it isn't here.
+        $refunded   = $s['total_refunds_cash'] + $s['total_refunds_momo'] + $s['total_refunds_bank'];
+        $moneyOut   = $s['total_expenses'] + $s['total_withdrawals'] + $refunded;
     @endphp
 
     {{-- ── KPIs ── --}}
@@ -267,7 +269,7 @@
             <div class="ui-kpi-divider"></div>
             <div class="ui-kpi-footer">
                 <div class="ui-kpi-stat"><span class="ui-kpi-stat-v">{{ number_format($s['total_sales_momo'] + ($s['total_repayments_momo'] ?? 0)) }}</span><span class="ui-kpi-stat-l">MoMo in</span></div>
-                <div class="ui-kpi-stat"><span class="ui-kpi-stat-v">{{ number_format(($s['total_expenses_momo'] ?? 0) + ($s['total_withdrawals_momo'] ?? 0) + ($s['momo_deposits'] ?? 0)) }}</span><span class="ui-kpi-stat-l">MoMo out</span></div>
+                <div class="ui-kpi-stat"><span class="ui-kpi-stat-v">{{ number_format($s['total_refunds_momo'] + ($s['total_expenses_momo'] ?? 0) + ($s['total_withdrawals_momo'] ?? 0) + ($s['momo_deposits'] ?? 0)) }}</span><span class="ui-kpi-stat-l">MoMo out</span></div>
                 @if ($allowBank)
                     <div class="ui-kpi-stat"><span class="ui-kpi-stat-v" style="color:var(--violet)">{{ number_format($s['bank_available']) }}</span><span class="ui-kpi-stat-l">Bank available</span></div>
                 @else
@@ -286,7 +288,7 @@
             <div class="ui-kpi-footer">
                 <div class="ui-kpi-stat"><span class="ui-kpi-stat-v">{{ number_format($s['total_expenses']) }}</span><span class="ui-kpi-stat-l">Expenses · {{ $s['expense_count'] }}</span></div>
                 <div class="ui-kpi-stat"><span class="ui-kpi-stat-v">{{ number_format($s['total_withdrawals']) }}</span><span class="ui-kpi-stat-l">Withdrawals · {{ $s['withdrawal_count'] }}</span></div>
-                <div class="ui-kpi-stat"><span class="ui-kpi-stat-v">{{ number_format($s['total_bank_deposits']) }}</span><span class="ui-kpi-stat-l">Bank deposits · {{ $s['bank_deposit_count'] }}</span></div>
+                <div class="ui-kpi-stat"><span class="ui-kpi-stat-v">{{ number_format($refunded) }}</span><span class="ui-kpi-stat-l">Refunds</span></div>
             </div>
         </div>
     </div>

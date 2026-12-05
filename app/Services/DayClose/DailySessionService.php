@@ -26,7 +26,7 @@ class DailySessionService
      * are UTC-stored timestamps, so a plain whereDate() would compare against the
      * UTC calendar day instead of the business (Kigali) calendar day.
      */
-    private function businessDayRangeUtc(string $date): array
+    public function businessDayRangeUtc(string $date): array
     {
         $start = \Carbon\Carbon::parse($date, config('tenant.timezone'))->startOfDay();
 
@@ -116,13 +116,15 @@ class DailySessionService
                 COUNT(DISTINCT sales.id) as transaction_count
             ")->first();
 
-        // Cash refunds (cash returns only, no exchanges)
-        $cashRefunds = ReturnModel::where('shop_id', $shopId)
+        // Money paid back, by where it left from (no exchanges). "Reduce debt"
+        // and store credit hand no money over, so they're in neither figure.
+        $refunds = ReturnModel::where('shop_id', $shopId)
             ->whereBetween('processed_at', $range)
             ->whereNull('deleted_at')
-            ->where('refund_method', 'cash')
-            ->where('is_exchange', false)
-            ->sum('refund_amount');
+            ->where('is_exchange', false);
+        $cashRefunds = (int) (clone $refunds)->where('refund_method', 'cash')->sum('refund_amount');
+        $momoRefunds = (int) (clone $refunds)->where('refund_method', 'mobile_money')->sum('refund_amount');
+        $bankRefunds = (int) (clone $refunds)->whereIn('refund_method', ['card', 'bank_transfer'])->sum('refund_amount');
 
         // Expenses in this session
         // payment_method is a PG native enum — use ::text cast to avoid PDO binding type mismatch
@@ -168,14 +170,17 @@ class DailySessionService
         // MoMo available balance
         $momoAvailable = (int) ($saleTotals->momo ?? 0)
             + $momoRepayments
+            - $momoRefunds
             - $momoExpenses
             - $momoWithdrawals
             - $momoDeposits;
 
         // Bank available balance = bank transfer sales + card sales + bank/card repayments + deposits - bank expenses
         $bankAvailable = (int) ($saleTotals->bank_transfer ?? 0)
+            + (int) ($saleTotals->card ?? 0)
             + $bankRepayments
             + $totalDeposits
+            - $bankRefunds
             - $bankExpenses;
 
         return [
@@ -188,7 +193,9 @@ class DailySessionService
             'total_sales_other'            => (int) ($saleTotals->other         ?? 0),
             'total_sales'                  => (int) ($saleTotals->total         ?? 0),
             'transaction_count'     => (int) ($saleTotals->transaction_count ?? 0),
-            'total_refunds_cash'    => (int) $cashRefunds,
+            'total_refunds_cash'    => $cashRefunds,
+            'total_refunds_momo'    => $momoRefunds,
+            'total_refunds_bank'    => $bankRefunds,
             'total_expenses'        => $totalExpenses,
             'total_expenses_cash'   => $cashExpenses,
             'total_expenses_momo'   => $momoExpenses,

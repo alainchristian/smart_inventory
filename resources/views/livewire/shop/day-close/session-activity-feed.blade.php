@@ -31,11 +31,17 @@
 .af-action.yes   { background:var(--red);border-color:var(--red);color:#fff; }
 .af-action.yes:hover { opacity:.9;color:#fff; }
 
-.af-foot  { display:grid;grid-template-columns:repeat(3,1fr);border-top:2px solid var(--border); }
-.af-foot > div { padding:12px 20px;border-right:1px solid var(--border); }
-.af-foot > div:last-child { border-right:none; }
-.af-foot-l { font-size:11px;color:var(--text-dim);margin-bottom:3px; }
-.af-foot-v { font-size:14px;font-weight:800;font-family:var(--mono);white-space:nowrap; }
+.af-flow-wrap { border-top:2px solid var(--border); }
+.af-flow { width:100%;border-collapse:collapse; }
+.af-flow th, .af-flow td { padding:8px 16px;text-align:right;white-space:nowrap; }
+.af-flow th:first-child, .af-flow td:first-child { text-align:left; }
+.af-flow th { font-size:11px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:var(--text-dim);border-bottom:1px solid var(--border); }
+.af-flow td { font-size:13px;color:var(--text-sub); }
+.af-flow td.af-num { font-family:var(--mono);font-weight:700; }
+.af-flow tfoot td { border-top:2px solid var(--border);color:var(--text);font-weight:800; }
+.af-flow .af-total { border-left:1px solid var(--border); }
+.af-credit { display:flex;justify-content:space-between;gap:12px;padding:10px 16px;border-top:1px solid var(--border);font-size:12px;color:var(--text-dim); }
+.af-credit b { font-family:var(--mono);color:var(--amber);white-space:nowrap; }
 
 .af-empty       { padding:48px 20px;text-align:center; }
 .af-empty-title { font-size:14px;font-weight:700;color:var(--text-sub);margin-bottom:4px; }
@@ -46,7 +52,7 @@
     .af-action { min-height:30px !important;min-width:0 !important;padding:4px 10px !important; }
     .af-pill { min-height:30px !important;min-width:0 !important;padding:5px 10px !important; }
     .af-head { padding:12px 14px; }
-    .af-foot > div { padding:10px 14px; }
+    .af-flow th, .af-flow td { padding:7px 10px; }
 }
 
 /* Phones: keep every column — the table scrolls sideways inside its card */
@@ -74,7 +80,8 @@
         'bank_deposit' => ['Deposits', ['bank_deposit']],
         'return'   => ['Refunds',    ['return']],
     ];
-    $net = $totalIn - $totalOut;
+    $signed = fn (int $v) => $v === 0 ? '0' : ($v > 0 ? '+' : '−') . number_format(abs($v));
+    $tone   = fn (int $v) => $v === 0 ? 'var(--text-dim)' : ($v > 0 ? 'var(--green)' : 'var(--red)');
 @endphp
 
 <div class="af-head">
@@ -160,11 +167,46 @@
             </tbody>
         </table>
     </div>
+@endif
 
-    <div class="af-foot">
-        <div><div class="af-foot-l">Money in</div><div class="af-foot-v" style="color:var(--green)">+{{ number_format($totalIn) }}</div></div>
-        <div><div class="af-foot-l">Money out</div><div class="af-foot-v" style="color:var(--red)">−{{ number_format($totalOut) }}</div></div>
-        <div><div class="af-foot-l">Net</div><div class="af-foot-v" style="color:{{ $net >= 0 ? 'var(--text)' : 'var(--red)' }}">{{ $net >= 0 ? '+' : '−' }}{{ number_format(abs($net)) }}</div></div>
+{{-- Where today's money is --}}
+@if (! $activities->isEmpty())
+    <div class="af-scroll af-flow-wrap">
+        <table class="af-flow">
+            <thead>
+                <tr>
+                    <th>Today</th>
+                    @foreach ($flows['columns'] as $label)<th>{{ $label }}</th>@endforeach
+                    <th class="af-total">Total</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach ($flows['rows'] as $rowLabel => $row)
+                    <tr>
+                        <td>{{ $rowLabel }}</td>
+                        @foreach ($flows['columns'] as $key => $label)
+                            <td class="af-num" style="color:{{ $tone($row[$key]) }}">{{ $signed($row[$key]) }}</td>
+                        @endforeach
+                        @php $rowTotal = array_sum($row); @endphp
+                        <td class="af-num af-total" style="color:{{ $tone($rowTotal) }}">{{ $signed($rowTotal) }}</td>
+                    </tr>
+                @endforeach
+            </tbody>
+            <tfoot>
+                <tr>
+                    <td>Net today</td>
+                    @foreach ($flows['columns'] as $key => $label)
+                        <td class="af-num" style="{{ $flows['net'][$key] < 0 ? 'color:var(--red)' : '' }}">{{ $signed($flows['net'][$key]) }}</td>
+                    @endforeach
+                    @php $netTotal = array_sum($flows['net']); @endphp
+                    <td class="af-num af-total" style="{{ $netTotal < 0 ? 'color:var(--red)' : '' }}">{{ $signed($netTotal) }}</td>
+                </tr>
+            </tfoot>
+        </table>
+    </div>
+    <div class="af-credit">
+        <span>Net does not include the opening balance, or credit given today (not yet received)</span>
+        <b>{{ number_format($flows['credit']) }}</b>
     </div>
 @endif
 </div>

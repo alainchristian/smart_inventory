@@ -180,6 +180,16 @@ class FinanceOverview extends Component
         }
         $sessData = (array) $sessQ->first();
 
+        // Sessions only store cash refunds; MoMo and bank ones come from the returns
+        $service = app(DailySessionService::class);
+        $refunds = DB::table('returns')
+            ->whereNull('deleted_at')
+            ->where('is_exchange', false)
+            ->whereBetween('processed_at', [$service->businessDayRangeUtc($from)[0], $service->businessDayRangeUtc($to)[1]])
+            ->when($shopId, fn ($q) => $q->where('shop_id', $shopId));
+        $sessData['total_refunds_momo'] = (int) (clone $refunds)->where('refund_method', 'mobile_money')->sum('refund_amount');
+        $sessData['total_refunds_bank'] = (int) (clone $refunds)->whereIn('refund_method', ['card', 'bank_transfer'])->sum('refund_amount');
+
         // Expenses grouped by category
         $expQ = DB::table('expenses')
             ->join('daily_sessions', 'expenses.daily_session_id', '=', 'daily_sessions.id')

@@ -1382,13 +1382,19 @@
                         <td class="r" style="color:var(--text-dim);">{{ ($sm['total_repayments'] ?? 0) > 0 ? '-' . number_format($sm['total_repayments']) : 0 }}</td>
                         <td class="r" style="border-left:1px solid var(--border);color:var(--text-dim);">0 <span style="font-size:9px;font-weight:500;">(Transfer)</span></td>
                     </tr>
+                    @php
+                        $rfCash = (int) ($sm['total_refunds_cash'] ?? 0);
+                        $rfMomo = (int) ($sm['total_refunds_momo'] ?? 0);
+                        $rfBank = (int) ($sm['total_refunds_bank'] ?? 0);
+                        $rfAll  = $rfCash + $rfMomo + $rfBank;
+                    @endphp
                     <tr>
                         <td style="color:var(--text-dim);font-weight:600;">Refunds</td>
-                        <td class="r" style="color:var(--red);">{{ ($sm['total_refunds_cash'] ?? 0) > 0 ? '-' . number_format($sm['total_refunds_cash']) : 0 }}</td>
+                        <td class="r" style="color:var(--red);">{{ $rfCash > 0 ? '-' . number_format($rfCash) : 0 }}</td>
+                        <td class="r" style="color:var(--red);">{{ $rfMomo > 0 ? '-' . number_format($rfMomo) : 0 }}</td>
+                        <td class="r" style="color:var(--red);">{{ $rfBank > 0 ? '-' . number_format($rfBank) : 0 }}</td>
                         <td class="r" style="color:var(--text-dim);">—</td>
-                        <td class="r" style="color:var(--text-dim);">—</td>
-                        <td class="r" style="color:var(--text-dim);">—</td>
-                        <td class="r" style="border-left:1px solid var(--border);color:var(--red);">{{ ($sm['total_refunds_cash'] ?? 0) > 0 ? '-' . number_format($sm['total_refunds_cash']) : 0 }}</td>
+                        <td class="r" style="border-left:1px solid var(--border);color:var(--red);">{{ $rfAll > 0 ? '-' . number_format($rfAll) : 0 }}</td>
                     </tr>
                     <tr>
                         <td style="color:var(--text-dim);font-weight:600;">Expenses</td>
@@ -1423,13 +1429,13 @@
                 <tfoot>
                     @php
                         $expectedMomo = ($sm['total_sales_momo'] ?? 0) + ($sm['total_repayments_momo'] ?? 0)
-                                      - ($sm['total_expenses_momo'] ?? 0) - ($sm['total_withdrawals_momo'] ?? 0) - $momoOut;
+                                      - ($sm['total_expenses_momo'] ?? 0) - ($sm['total_withdrawals_momo'] ?? 0) - $rfMomo - $momoOut;
                         
-                        $expectedBank = ($sm['total_sales_card'] ?? 0) + ($sm['total_sales_bank_transfer'] ?? 0) + $bankIn;
+                        $expectedBank = ($sm['total_sales_card'] ?? 0) + ($sm['total_sales_bank_transfer'] ?? 0) + $bankIn - $rfBank;
                         
                         $expectedCredit = ($sm['total_sales_credit'] ?? 0) - ($sm['total_repayments'] ?? 0);
                         
-                        $totalExpected = ($sm['opening_balance'] ?? 0) + ($sm['total_sales'] ?? 0) - ($sm['total_refunds_cash'] ?? 0) - ($sm['total_expenses'] ?? 0) - ($sm['total_withdrawals'] ?? 0);
+                        $totalExpected = ($sm['opening_balance'] ?? 0) + ($sm['total_sales'] ?? 0) - $rfAll - ($sm['total_expenses'] ?? 0) - ($sm['total_withdrawals'] ?? 0);
                     @endphp
                     <tr>
                         <td style="color:var(--text);">EXPECTED RETAINED</td>
