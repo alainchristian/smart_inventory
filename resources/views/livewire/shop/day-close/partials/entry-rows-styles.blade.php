@@ -1,21 +1,56 @@
-{{-- Several entries per form (add expense / withdrawal / deposit). Prefix rw- --}}
+{{--
+    Several entries per form (add expense / withdrawal / deposit), one record
+    per line. Prefix rw-. The columns come from --rw-cols on the form. Layout
+    follows the form's own width (drawer, page card or phone), so it is a
+    container query: below 700px each record wraps onto two columns.
+--}}
 @once
 <style>
-.rw-row    { border:1px solid var(--border);border-radius:var(--r);padding:14px 14px 2px;margin-bottom:12px; }
-.rw-head   { display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px; }
-.rw-title  { font-size:12px;font-weight:800;color:var(--text);letter-spacing:.3px; }
-.rw-remove { border:none;background:transparent;color:var(--text-dim);font-size:12px;font-weight:600;cursor:pointer;font-family:var(--font);padding:2px 4px; }
-.rw-remove:hover { color:var(--red); }
-.rw-add    { width:100%;padding:10px;border:1.5px dashed var(--border-hi);border-radius:var(--r);background:transparent;color:var(--accent);
-             font-size:13px;font-weight:700;cursor:pointer;font-family:var(--font);margin-bottom:14px; }
-.rw-add:hover { background:var(--accent-dim);border-color:var(--accent); }
+.rw-form   { container-type:inline-size;font-family:var(--font); }
+.rw-labels, .rw-line { display:grid;grid-template-columns:var(--rw-cols);gap:8px;align-items:center; }
+.rw-labels { margin-bottom:6px;font-size:11px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;color:var(--text-dim); }
+.rw-record { margin-bottom:8px; }
+.rw-field  { min-width:0; }
+.rw-input  { width:100%;height:38px;padding:0 10px;border:1.5px solid var(--border);border-radius:var(--rsm);font-size:13px;background:var(--surface);
+             color:var(--text);outline:none;box-sizing:border-box;font-family:var(--font);transition:border-color var(--tr); }
+.rw-input:focus    { border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-dim); }
+.rw-input:disabled { color:var(--text-dim);cursor:not-allowed;opacity:.5; }
+.rw-input.bad      { border-color:var(--red); }
+.rw-x      { width:32px;height:32px;border:none;border-radius:var(--rsm);background:transparent;color:var(--text-dim);cursor:pointer;
+             display:flex;align-items:center;justify-content:center; }
+.rw-x:hover { background:var(--red-dim);color:var(--red); }
+.rw-error  { font-size:12px;color:var(--red);margin-top:4px; }
+.rw-new    { display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border:1.5px solid var(--border);border-radius:var(--rsm);background:var(--surface);
+             color:var(--accent);font-size:13px;font-weight:700;cursor:pointer;font-family:var(--font);margin:2px 0 14px; }
+.rw-new:hover { background:var(--accent-dim);border-color:var(--accent); }
 .rw-foot   { background:var(--surface); }
 .rw-foot.stick { position:sticky;bottom:-22px;margin:0 -22px -22px;padding:0 22px 18px;z-index:2; }
 .rw-sum    { display:flex;flex-direction:column;gap:4px;padding:10px 0 12px;border-top:1px solid var(--border); }
 .rw-sum > div { display:flex;justify-content:space-between;gap:12px;font-size:12px;color:var(--text-dim); }
 .rw-sum b  { font-family:var(--mono);color:var(--text);white-space:nowrap; }
+.rw-actions { display:flex;justify-content:flex-end;gap:8px;padding-top:12px;border-top:1px solid var(--border); }
+.rw-btn    { padding:10px 18px;border-radius:var(--rsm);font-size:13px;font-weight:600;cursor:pointer;font-family:var(--font);transition:all var(--tr);
+             display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap; }
+.rw-btn-ghost { background:var(--surface);color:var(--text-sub);border:1px solid var(--border); }
+.rw-btn-ghost:hover { background:var(--surface2);color:var(--text); }
+.rw-btn-primary { background:var(--accent);color:#fff;border:1px solid var(--accent);box-shadow:0 3px 10px var(--accent-glow); }
+.rw-btn-primary:hover { opacity:.88; }
+.rw-btn-primary:disabled { opacity:.5;cursor:not-allowed; }
+@keyframes rw-spin { to { transform:rotate(360deg) } }
+
+@container (max-width:700px) {
+    .rw-labels { display:none; }
+    .rw-record { position:relative;border:1px solid var(--border);border-radius:var(--r);padding:10px 40px 10px 10px; }
+    .rw-line   { grid-template-columns:1fr 1fr; }
+    .rw-wide   { grid-column:1 / -1; }
+    .rw-xcell  { position:absolute;top:13px;right:4px; }
+    .rw-input  { font-size:16px; } /* smaller makes iOS zoom in on focus */
+}
 @media (max-width:768px) {
     .rw-foot.stick { bottom:-16px;margin:0 -16px -16px;padding:0 16px 14px; }
+}
+@media (max-width:480px) {
+    .rw-actions .rw-btn { flex:1; }
 }
 </style>
 @endonce

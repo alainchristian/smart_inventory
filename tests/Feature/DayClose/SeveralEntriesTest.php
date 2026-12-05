@@ -107,10 +107,10 @@ class SeveralEntriesTest extends TestCase
         $this->assertSame(0, Expense::where('daily_session_id', $this->session->id)->count());
 
         $form = $this->form(AddWithdrawal::class, [
-            ['cashAmount' => 30000, 'reason' => 'A'], ['cashAmount' => 30000, 'reason' => 'B'],
+            ['amount' => 30000, 'reason' => 'A'], ['amount' => 30000, 'reason' => 'B'],
         ]);
         $second = array_key_last($form->get('rows'));
-        $form->call('saveWithdrawals')->assertHasErrors("rows.$second.cashAmount");
+        $form->call('saveWithdrawals')->assertHasErrors("rows.$second.amount");
         $this->assertSame(0, OwnerWithdrawal::where('daily_session_id', $this->session->id)->count());
 
         $form = $this->form(AddBankDeposit::class, [['amount' => 30000], ['amount' => 30000]]);
@@ -121,7 +121,7 @@ class SeveralEntriesTest extends TestCase
 
     public function test_several_withdrawals_and_deposits(): void
     {
-        $this->form(AddWithdrawal::class, [['cashAmount' => 10000, 'reason' => 'School'], ['cashAmount' => 5000, 'reason' => 'Food']])
+        $this->form(AddWithdrawal::class, [['amount' => 10000, 'reason' => 'School'], ['amount' => 5000, 'reason' => 'Food']])
             ->call('saveWithdrawals')->assertHasNoErrors()->assertDispatched('withdrawal-added');
 
         $this->form(AddBankDeposit::class, [['amount' => 20000, 'bankReference' => 'S1'], ['amount' => 15000, 'bankReference' => 'S2']])

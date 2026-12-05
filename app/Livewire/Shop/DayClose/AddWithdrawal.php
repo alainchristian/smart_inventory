@@ -38,33 +38,26 @@ class AddWithdrawal extends Component
 
     protected function blankRow(): array
     {
-        return ['cashAmount' => '', 'momoAmount' => '', 'momoReference' => '', 'reason' => ''];
+        return ['method' => 'cash', 'amount' => '', 'momoReference' => '', 'reason' => ''];
     }
 
     protected function rowIsFilled(array $row): bool
     {
-        return implode('', array_map('trim', $row)) !== '';
+        return trim($row['amount'] . $row['momoReference'] . $row['reason']) !== '';
     }
 
     public function saveWithdrawals(): void
     {
         $this->validateRows([
-            'cashAmount'    => 'nullable|integer|min:0',
-            'momoAmount'    => 'nullable|integer|min:0',
+            'method'        => 'required|in:cash,mobile_money',
+            'amount'        => 'required|integer|min:1',
             'momoReference' => 'nullable|string|max:100',
             'reason'        => 'required|string|max:500',
         ], [
+            'amount.required' => 'Enter an amount.',
+            'amount.min'      => 'Enter an amount.',
             'reason.required' => 'Give a reason.',
         ]);
-
-        foreach ($this->rows as $key => $row) {
-            if ((int) $row['cashAmount'] === 0 && (int) $row['momoAmount'] === 0) {
-                $this->addError("rows.$key.cashAmount", 'Enter at least one amount (cash or MoMo).');
-                $this->dispatch('rows-invalid');
-
-                return;
-            }
-        }
 
         $user = auth()->user();
 
@@ -74,29 +67,19 @@ class AddWithdrawal extends Component
                 RowLock::fresh($session);
 
                 $summary = app(DailySessionService::class)->computeLiveSummary($session);
-                if ($this->overdraws('cashAmount', $summary['expected_cash'], 'cash in the drawer')
-                    || $this->overdraws('momoAmount', $summary['momo_available'], 'MoMo balance')) {
+                if ($this->overdraws('amount', $summary['expected_cash'], 'cash in the drawer', fn ($row) => $row['method'] === 'cash')
+                    || $this->overdraws('amount', $summary['momo_available'], 'MoMo balance', fn ($row) => $row['method'] === 'mobile_money')) {
                     return 0;
                 }
 
                 $svc = app(OwnerWithdrawalService::class);
                 foreach ($this->rows as $row) {
-                    if ((int) $row['cashAmount'] > 0) {
-                        $svc->recordWithdrawal($session, [
-                            'amount' => (int) $row['cashAmount'],
-                            'reason' => $row['reason'],
-                            'method' => 'cash',
-                        ], $user);
-                    }
-
-                    if ((int) $row['momoAmount'] > 0) {
-                        $svc->recordWithdrawal($session, [
-                            'amount'         => (int) $row['momoAmount'],
-                            'reason'         => $row['reason'],
-                            'method'         => 'mobile_money',
-                            'momo_reference' => $row['momoReference'] ?: null,
-                        ], $user);
-                    }
+                    $svc->recordWithdrawal($session, [
+                        'amount'         => (int) $row['amount'],
+                        'reason'         => $row['reason'],
+                        'method'         => $row['method'],
+                        'momo_reference' => $row['momoReference'] ?: null,
+                    ], $user);
                 }
 
                 return count($this->rows);

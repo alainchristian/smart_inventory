@@ -2769,6 +2769,11 @@ data is locking, because two different people can collide the same way.
   session, and balances are checked on the rows' combined total
   (`overdraws()`). Untouched rows are ignored. Old Credit, warehouse expense
   requests and damaged goods stay single-entry (user decision).
+- **One record per line** (type, amount, ..., ×) with a "+ New" button, in a
+  940px drawer. Layout and buttons are shared (`partials/entry-rows-styles`,
+  `entry-rows-footer`, prefix `rw-`); a container query wraps each record onto
+  two columns when the form is under 700px. A withdrawal line is Cash or MoMo,
+  one amount.
 - **Activity card footer = where today's money is** (Cash / MoMo / Bank-card,
   `SessionActivityFeed::moneyFlows()`, from `computeLiveSummary()`). Credit
   sales are never money in; a bank deposit is "Moved to bank", not money out.

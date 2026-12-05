@@ -16,7 +16,7 @@
      style="font-family:var(--font)">
 <style>
 .rd-overlay { position:fixed;inset:0;z-index:400;background:rgba(26,31,54,.45);backdrop-filter:blur(2px); }
-.rd-drawer  { position:fixed;top:0;right:0;bottom:0;z-index:401;width:480px;max-width:100vw;background:var(--surface);
+.rd-drawer  { position:fixed;top:0;right:0;bottom:0;z-index:401;width:940px;max-width:100vw;background:var(--surface);
               border-left:1px solid var(--border);box-shadow:-8px 0 40px rgba(26,31,54,.14);display:flex;flex-direction:column;
               transform:translateX(100%);transition:transform .22s cubic-bezier(.4,0,.2,1);visibility:hidden; }
 .rd-drawer.open { transform:translateX(0);visibility:visible; }
