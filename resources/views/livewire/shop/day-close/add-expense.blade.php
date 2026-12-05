@@ -3,16 +3,16 @@
 
 @php
     $cols = implode(' ', array_filter([
-        $showDescription ? '150px' : 'minmax(112px,1fr)', '104px', '84px',
+        $showDescription ? '150px' : 'minmax(96px,1fr)', '100px', '78px',
         $showDescription ? 'minmax(160px,1fr)' : null,
         $showReceipt ? '100px' : null,
-        '32px',
+        '64px',
     ]));
-    $min = 356 + ($showDescription ? 168 : 0) + ($showReceipt ? 108 : 0);
+    $min = 356 + ($showDescription ? 166 : 0) + ($showReceipt ? 106 : 0);
 @endphp
 <form wire:submit="saveExpenses" novalidate class="rw-form {{ $inDrawer ? 'rw-in-drawer' : '' }} {{ $showDescription || $showReceipt ? 'rw-extra' : '' }}"
       style="--rw-cols:{{ $cols }};--rw-min:{{ $min }}px"
-      x-on:row-added.window="setTimeout(() => { const m = $el.querySelector('.rw-main'); m.scrollTop = m.scrollHeight }, 60)"
+      x-on:row-added.window="setTimeout(() => { const m = $el.querySelector('.rw-main'); m.scrollTop = m.scrollHeight; m.querySelector('.rw-scroll').scrollLeft = 0 }, 60)"
       x-on:rows-invalid.window="setTimeout(() => $el.querySelector('[data-error]')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 60)">
 
     <div class="rw-main">
@@ -30,13 +30,14 @@
         <span></span>
     </div>
 
+    @php $canAdd = $this->canAddRow(); @endphp
     @foreach ($rows as $key => $row)
         <div class="rw-record" wire:key="row-{{ $key }}">
             <div class="rw-line">
                 <div class="rw-field">
                     <select wire:model.live="rows.{{ $key }}.categoryId" aria-label="Type"
                             class="rw-input {{ $errors->has("rows.$key.categoryId") ? 'bad' : '' }}">
-                        <option value="0">Select type…</option>
+                        <option value="0">Type…</option>
                         @foreach ($categories as $cat)
                             <option value="{{ $cat->id }}">{{ $cat->name }}</option>
                         @endforeach
@@ -65,13 +66,10 @@
                         <input type="text" wire:model="rows.{{ $key }}.receiptReference" placeholder="Receipt no." aria-label="Receipt number" class="rw-input">
                     </div>
                 @endif
-                <div class="rw-xcell">
-                    @if (count($rows) > 1)
-                        <button type="button" class="rw-x" wire:click="removeRow('{{ $key }}')" aria-label="Remove expense {{ $loop->iteration }}" title="Remove">
-                            <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M6 18L18 6M6 6l12 12"/></svg>
-                        </button>
-                    @endif
-                </div>
+                @include('livewire.shop.day-close.partials.entry-rows-actions', [
+                    'key' => $key, 'label' => 'expense ' . $loop->iteration, 'count' => count($rows),
+                    'last' => $loop->last, 'canAdd' => $canAdd,
+                ])
             </div>
             @foreach ($showDescription ? ['categoryId', 'amount', 'description'] : ['categoryId', 'amount'] as $field)
                 @error("rows.$key.$field") <div class="rw-error" data-error>{{ $message }}</div> @enderror
@@ -90,7 +88,6 @@
         $used     = collect($rows)->pluck('paymentMethod')->unique();
     @endphp
     <div class="rw-foot">
-        @include('livewire.shop.day-close.partials.entry-rows-add', ['canAdd' => $this->canAddRow(), 'count' => count($rows)])
         <div class="rw-sum">
             @if ($this->filledCount() > 1)
                 <div><span>Total of {{ $this->filledCount() }} expenses</span><b>{{ number_format($entered->sum()) }} RWF</b></div>

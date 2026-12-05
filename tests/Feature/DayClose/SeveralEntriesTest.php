@@ -124,6 +124,31 @@ class SeveralEntriesTest extends TestCase
         );
     }
 
+    /** The view puts a default into the reason when an amount is focused. */
+    public function test_a_prefilled_withdrawal_reason_is_restamped_and_alone_adds_nothing(): void
+    {
+        $this->travelTo(now()->startOfMinute());
+        $shown = 'Owner withdrawal 01 Jan 2026 00:00';   // what the browser showed
+        $prefill = ['reason' => $shown, 'autoReason' => $shown];
+
+        $form = $this->form(AddWithdrawal::class, [['amount' => 1000] + $prefill])
+            ->toggle('showReason')
+            ->call('addRow');
+        $second = array_key_last($form->get('rows'));
+
+        // A second line with only the default in it is not something to save
+        $form->set("rows.$second.reason", $shown)
+            ->set("rows.$second.autoReason", $shown)
+            ->assertDontSee('Save 2 withdrawals')
+            ->call('saveWithdrawals')
+            ->assertHasNoErrors();
+
+        $this->assertSame(
+            ['Owner withdrawal ' . business_now()->format('d M Y H:i')],
+            OwnerWithdrawal::where('daily_session_id', $this->session->id)->pluck('reason')->all(),
+        );
+    }
+
     public function test_deposit_slip_and_notes_are_hidden_but_open_when_invalid(): void
     {
         $this->form(AddBankDeposit::class, [['amount' => 1000, 'notes' => str_repeat('a', 501)]])
@@ -146,7 +171,7 @@ class SeveralEntriesTest extends TestCase
             // Nothing, or only part of a line: no second line
             $form = $this->form($component, [$partly])->call('addRow');
             $this->assertCount(1, $form->get('rows'), $component);
-            $form->assertSee('Fill in the line above to add another.');
+            $form->assertSeeHtml('title="Fill in this line first"');
 
             $key = array_key_first($form->get('rows'));
             foreach ($rest as $field => $value) {

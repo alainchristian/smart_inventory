@@ -6,13 +6,26 @@
         $showReason ? '100px' : 'minmax(100px,1fr)', '120px',
         $showReason ? 'minmax(160px,1fr)' : null,
         $showReference ? '150px' : null,
-        '32px',
+        '64px',
     ]));
-    $min = 268 + ($showReason ? 168 : 0) + ($showReference ? 158 : 0);
+    $min = 296 + ($showReason ? 166 : 0) + ($showReference ? 156 : 0);
 @endphp
 <form wire:submit="saveWithdrawals" novalidate class="rw-form {{ $inDrawer ? 'rw-in-drawer' : '' }} {{ $showReason || $showReference ? 'rw-extra' : '' }}"
       style="--rw-cols:{{ $cols }};--rw-min:{{ $min }}px"
-      x-on:row-added.window="setTimeout(() => { const m = $el.querySelector('.rw-main'); m.scrollTop = m.scrollHeight }, 60)"
+      x-data="{
+          // Done here, not on the server: a request on focus would swallow the
+          // digits typed while it was on its way
+          fillReason(key) {
+              const row = $wire.rows[key];
+              if (! row || (row.reason || '').trim() !== '') return;
+              const part = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+                  timeZone: {{ \Illuminate\Support\Js::from(config('tenant.timezone')) }}, year: 'numeric', month: 'short',
+                  day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+              }).formatToParts(new Date()).map(p => [p.type, p.value]));
+              row.reason = row.autoReason = `{{ $this::DEFAULT_REASON }} ${part.day} ${part.month} ${part.year} ${part.hour}:${part.minute}`;
+          },
+      }"
+      x-on:row-added.window="setTimeout(() => { const m = $el.querySelector('.rw-main'); m.scrollTop = m.scrollHeight; m.querySelector('.rw-scroll').scrollLeft = 0 }, 60)"
       x-on:rows-invalid.window="setTimeout(() => $el.querySelector('[data-error]')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 60)">
 
     <div class="rw-main">
@@ -30,6 +43,7 @@
         <span></span>
     </div>
 
+    @php $canAdd = $this->canAddRow(); @endphp
     @foreach ($rows as $key => $row)
         <div class="rw-record" wire:key="row-{{ $key }}">
             <div class="rw-line">
@@ -41,11 +55,12 @@
                 </div>
                 <div class="rw-field">
                     <x-money-input wire:model.live.debounce.400ms="rows.{{ $key }}.amount" placeholder="Amount" aria-label="Amount"
+                                   x-on:focus="fillReason('{{ $key }}')"
                                    class="rw-input {{ $errors->has('rows.'.$key.'.amount') ? 'bad' : '' }}" />
                 </div>
                 @if ($showReason)
                     <div class="rw-field" wire:key="reason-{{ $key }}">
-                        <input type="text" wire:model.live.debounce.400ms="rows.{{ $key }}.reason" placeholder="Reason, e.g. school fees" aria-label="Reason"
+                        <input type="text" wire:model.live.debounce.400ms="rows.{{ $key }}.reason" placeholder="Reason, e.g. school fees" aria-label="Reason" x-on:focus="$el.select()"
                                class="rw-input {{ $errors->has("rows.$key.reason") ? 'bad' : '' }}">
                     </div>
                 @endif
@@ -56,13 +71,10 @@
                                @disabled($row['method'] !== 'mobile_money')>
                     </div>
                 @endif
-                <div class="rw-xcell">
-                    @if (count($rows) > 1)
-                        <button type="button" class="rw-x" wire:click="removeRow('{{ $key }}')" aria-label="Remove withdrawal {{ $loop->iteration }}" title="Remove">
-                            <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M6 18L18 6M6 6l12 12"/></svg>
-                        </button>
-                    @endif
-                </div>
+                @include('livewire.shop.day-close.partials.entry-rows-actions', [
+                    'key' => $key, 'label' => 'withdrawal ' . $loop->iteration, 'count' => count($rows),
+                    'last' => $loop->last, 'canAdd' => $canAdd,
+                ])
             </div>
             @foreach (['amount', 'reason', 'momoReference'] as $field)
                 @error("rows.$key.$field") <div class="rw-error" data-error>{{ $message }}</div> @enderror
@@ -82,7 +94,6 @@
         $momoLeft = $summary['momo_available'] - $momo;
     @endphp
     <div class="rw-foot">
-        @include('livewire.shop.day-close.partials.entry-rows-add', ['canAdd' => $this->canAddRow(), 'count' => count($rows)])
         <div class="rw-sum">
             @if ($this->filledCount() > 1)
                 <div><span>Total of {{ $this->filledCount() }} withdrawals</span><b>{{ number_format($cash + $momo) }} RWF</b></div>

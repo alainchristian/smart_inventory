@@ -18,7 +18,7 @@
                   transition:opacity var(--tr); }
 .rw-icon:focus-visible::after { opacity:1; }
 @media (hover:hover) { .rw-icon:hover::after { opacity:1; } }
-.rw-labels, .rw-line { display:grid;grid-template-columns:var(--rw-cols);gap:8px;align-items:center; }
+.rw-labels, .rw-line { display:grid;grid-template-columns:var(--rw-cols);gap:6px;align-items:center; }
 .rw-labels { margin-bottom:6px;font-size:11px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;color:var(--text-dim); }
 /* The padding keeps the focus ring from being clipped by the scroll box */
 .rw-scroll { overflow-x:auto;-webkit-overflow-scrolling:touch;margin:0 -4px;padding:4px 4px 0; }
@@ -30,22 +30,24 @@
 .rw-input:focus    { border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-dim); }
 .rw-input:disabled { color:var(--text-dim);cursor:not-allowed;opacity:.5; }
 .rw-input.bad      { border-color:var(--red); }
-.rw-x      { width:32px;height:32px;border:none;border-radius:var(--rsm);background:transparent;color:var(--text-dim);cursor:pointer;
+.rw-x      { width:30px;padding:0;height:32px;border:none;border-radius:var(--rsm);background:transparent;color:var(--text-dim);cursor:pointer;
              display:flex;align-items:center;justify-content:center; }
 .rw-x:hover { background:var(--red-dim);color:var(--red); }
 /* Messages stay in view while the line is scrolled */
 .rw-error  { position:sticky;left:0;max-width:100cqi;font-size:12px;color:var(--red);margin-top:4px; }
-.rw-new    { display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border:1.5px solid var(--border);border-radius:var(--rsm);background:var(--surface);
-             color:var(--accent);font-size:13px;font-weight:700;cursor:pointer;font-family:var(--font);flex-shrink:0; }
-.rw-new:hover:not(:disabled) { background:var(--accent-dim);border-color:var(--accent); }
-.rw-new:disabled { color:var(--text-dim);opacity:.55;cursor:not-allowed; }
-.rw-add    { display:flex;align-items:center;gap:10px;padding:2px 0 12px; }
-.rw-hint   { font-size:12px;color:var(--text-dim); }
+/* End of a line: × and + stay in view while the line scrolls sideways */
+.rw-xcell  { position:sticky;right:0;z-index:1;display:flex;align-items:center;align-self:stretch;min-height:38px;gap:4px;
+             background:var(--surface);box-shadow:-6px 0 6px -1px var(--surface); }
+.rw-slot   { width:30px;height:32px;display:flex;align-items:center;justify-content:center; }
+.rw-new    { width:30px;height:32px;padding:0;display:flex;align-items:center;justify-content:center;border:1.5px solid var(--accent);
+             border-radius:var(--rsm);background:var(--accent-dim);color:var(--accent);cursor:pointer; }
+.rw-new:hover:not(:disabled) { background:var(--accent);color:#fff; }
+.rw-new:disabled { border-color:var(--border);background:var(--surface);color:var(--text-dim);opacity:.55;cursor:not-allowed; }
 .rw-foot   { background:var(--surface); }
-/* In the drawer only the lines scroll; + New, balances and buttons stay at the bottom */
+/* In the drawer only the lines scroll; balances and buttons stay at the bottom */
 .rw-in-drawer { flex:1;min-height:0;display:flex;flex-direction:column; }
 .rw-in-drawer .rw-main { flex:1;min-height:0;overflow-y:auto;padding:22px 22px 8px; }
-.rw-in-drawer .rw-foot { flex-shrink:0;padding:10px 22px 18px;border-top:1px solid var(--border); }
+.rw-in-drawer .rw-foot { flex-shrink:0;padding:0 22px 18px; }
 .rw-sum    { display:flex;flex-direction:column;gap:4px;padding:10px 0 12px;border-top:1px solid var(--border); }
 .rw-sum > div { display:flex;justify-content:space-between;gap:12px;font-size:12px;color:var(--text-dim); }
 .rw-sum b  { font-family:var(--mono);color:var(--text);white-space:nowrap; }
@@ -61,7 +63,7 @@
 
 @media (max-width:768px) {
     .rw-in-drawer .rw-main { padding:16px 16px 8px; }
-    .rw-in-drawer .rw-foot { padding:10px 16px 14px; }
+    .rw-in-drawer .rw-foot { padding:0 16px 14px; }
     .rw-input      { font-size:16px; } /* smaller makes iOS zoom in on focus */
 }
 @media (max-width:480px) {

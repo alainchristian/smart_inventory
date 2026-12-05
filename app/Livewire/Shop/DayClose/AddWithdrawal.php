@@ -25,8 +25,9 @@ class AddWithdrawal extends Component
     public bool $showReason    = false;
     public bool $showReference = false;
 
-    // Recorded, followed by the time of saving, when the reason column is hidden
-    // and nothing was typed
+    // The view fills this, with the time, into a line's empty reason when its
+    // amount is focused. Saving stamps the server's time on an untouched one,
+    // and on a reason left empty while the column is hidden.
     public const DEFAULT_REASON = 'Owner withdrawal';
 
     public function mount(int $dailySessionId): void
@@ -47,7 +48,9 @@ class AddWithdrawal extends Component
 
     protected function blankRow(): array
     {
-        return ['method' => 'cash', 'amount' => '', 'momoReference' => '', 'reason' => ''];
+        // autoReason: the default put in the reason, so it alone doesn't count as
+        // something the user entered
+        return ['method' => 'cash', 'amount' => '', 'momoReference' => '', 'reason' => '', 'autoReason' => ''];
     }
 
     protected function rowIsComplete(array $row): bool
@@ -58,7 +61,14 @@ class AddWithdrawal extends Component
 
     protected function rowIsFilled(array $row): bool
     {
-        return trim($row['amount'] . $row['momoReference'] . $row['reason']) !== '';
+        $typedReason = $row['reason'] === ($row['autoReason'] ?? '') ? '' : $row['reason'];
+
+        return trim($row['amount'] . $row['momoReference'] . $typedReason) !== '';
+    }
+
+    private function defaultReason(): string
+    {
+        return self::DEFAULT_REASON . ' ' . business_now()->format('d M Y H:i');
     }
 
     public function saveWithdrawals(): void
@@ -95,11 +105,11 @@ class AddWithdrawal extends Component
                 }
 
                 $svc = app(OwnerWithdrawalService::class);
-                $defaultReason = self::DEFAULT_REASON . ' ' . business_now()->format('d M Y H:i');
+                $defaultReason = $this->defaultReason();
                 foreach ($this->rows as $row) {
                     $svc->recordWithdrawal($session, [
                         'amount'         => (int) $row['amount'],
-                        'reason'         => trim($row['reason']) ?: $defaultReason,
+                        'reason'         => in_array(trim($row['reason']), ['', $row['autoReason']], true) ? $defaultReason : trim($row['reason']),
                         'method'         => $row['method'],
                         'momo_reference' => $row['momoReference'] ?: null,
                     ], $user);
