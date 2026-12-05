@@ -135,6 +135,31 @@ class SeveralEntriesTest extends TestCase
             ->assertSeeHtml('aria-label="Notes"');
     }
 
+    public function test_a_new_line_needs_the_ones_above_filled_in(): void
+    {
+        $cases = [
+            [AddExpense::class, ['categoryId' => $this->categoryId], ['amount' => 1000]],
+            [AddWithdrawal::class, [], ['amount' => 1000]],
+            [AddBankDeposit::class, [], ['amount' => 1000]],
+        ];
+        foreach ($cases as [$component, $partly, $rest]) {
+            // Nothing, or only part of a line: no second line
+            $form = $this->form($component, [$partly])->call('addRow');
+            $this->assertCount(1, $form->get('rows'), $component);
+            $form->assertSee('Fill in the line above to add another.');
+
+            $key = array_key_first($form->get('rows'));
+            foreach ($rest as $field => $value) {
+                $form->set("rows.$key.$field", (string) $value);
+            }
+            $form->call('addRow')
+                ->assertDispatched('row-added')
+                // The new, empty line is not counted as something to save
+                ->assertDontSee('Save 2');
+            $this->assertCount(2, $form->get('rows'), $component);
+        }
+    }
+
     public function test_one_bad_row_saves_nothing(): void
     {
         $form = $this->form(AddExpense::class, [$this->expense(10000), ['amount' => 2000]]);

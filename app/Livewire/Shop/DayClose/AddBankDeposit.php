@@ -46,6 +46,11 @@ class AddBankDeposit extends Component
         return ['source' => 'cash', 'amount' => '', 'bankReference' => '', 'notes' => ''];
     }
 
+    protected function rowIsComplete(array $row): bool
+    {
+        return (int) $row['amount'] > 0;
+    }
+
     protected function rowIsFilled(array $row): bool
     {
         return trim($row['amount'] . $row['bankReference'] . $row['notes']) !== '';

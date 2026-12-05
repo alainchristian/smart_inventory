@@ -31,13 +31,14 @@
 .rd-close { width:32px;height:32px;border-radius:8px;border:none;background:var(--surface2);color:var(--text-sub);cursor:pointer;
             display:flex;align-items:center;justify-content:center;flex-shrink:0;transition:background var(--tr); }
 .rd-close:hover { background:var(--surface3); }
-.rd-body  { flex:1;overflow-y:auto;padding:22px; }
+/* The open form fills the drawer and scrolls its own lines */
+.rd-body  { flex:1;min-height:0;display:flex;flex-direction:column; }
+.rd-body [data-pane], .rd-body [data-pane] > div { flex:1;min-height:0;display:flex;flex-direction:column; }
 @media (max-width:640px) {
     .rd-close { padding:0 !important;min-height:32px !important;min-width:32px !important; }
 }
 @media (max-width:768px) {
     .rd-drawer, .rd-drawer[data-type] { left:0;width:auto; }
-    .rd-body   { padding:16px; }
 }
 </style>
 

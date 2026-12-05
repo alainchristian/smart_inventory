@@ -22,11 +22,44 @@ trait EntersSeveralRows
     /** Has the user put anything in this row? */
     abstract protected function rowIsFilled(array $row): bool;
 
+    /** Does this row have everything needed to be saved? */
+    abstract protected function rowIsComplete(array $row): bool;
+
+    /** Another line may only be added once every line is filled in. */
+    public function canAddRow(): bool
+    {
+        if (count($this->rows) >= self::MAX_ROWS) {
+            return false;
+        }
+
+        foreach ($this->rows as $row) {
+            if (! $this->rowIsComplete(array_merge($this->blankRow(), (array) $row))) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /** Lines the user has put something in, i.e. what a save would record. */
+    public function filledCount(): int
+    {
+        return count(array_filter($this->rows, fn ($row) => $this->rowIsFilled(array_merge($this->blankRow(), (array) $row))));
+    }
+
     public function addRow(): void
     {
-        if (count($this->rows) < self::MAX_ROWS) {
-            $this->rows['r' . Str::lower(Str::random(8))] = $this->blankRow();
+        if (! $this->canAddRow()) {
+            return;
         }
+
+        $this->appendRow();
+        $this->dispatch('row-added');
+    }
+
+    private function appendRow(): void
+    {
+        $this->rows['r' . Str::lower(Str::random(8))] = $this->blankRow();
     }
 
     public function removeRow(string $key): void
@@ -35,14 +68,14 @@ trait EntersSeveralRows
         $this->resetErrorBag();
 
         if ($this->rows === []) {
-            $this->addRow();
+            $this->appendRow();
         }
     }
 
     protected function resetRows(): void
     {
         $this->rows = [];
-        $this->addRow();
+        $this->appendRow();
     }
 
     /**
@@ -65,7 +98,7 @@ trait EntersSeveralRows
         if ($filled !== []) {
             $this->rows = $filled;
         } elseif ($this->rows === []) {
-            $this->addRow();
+            $this->appendRow();
         }
 
         $prefixed = [];

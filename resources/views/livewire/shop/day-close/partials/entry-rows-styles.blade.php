@@ -36,10 +36,16 @@
 /* Messages stay in view while the line is scrolled */
 .rw-error  { position:sticky;left:0;max-width:100cqi;font-size:12px;color:var(--red);margin-top:4px; }
 .rw-new    { display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border:1.5px solid var(--border);border-radius:var(--rsm);background:var(--surface);
-             color:var(--accent);font-size:13px;font-weight:700;cursor:pointer;font-family:var(--font);margin:2px 0 14px; }
-.rw-new:hover { background:var(--accent-dim);border-color:var(--accent); }
+             color:var(--accent);font-size:13px;font-weight:700;cursor:pointer;font-family:var(--font);flex-shrink:0; }
+.rw-new:hover:not(:disabled) { background:var(--accent-dim);border-color:var(--accent); }
+.rw-new:disabled { color:var(--text-dim);opacity:.55;cursor:not-allowed; }
+.rw-add    { display:flex;align-items:center;gap:10px;padding:2px 0 12px; }
+.rw-hint   { font-size:12px;color:var(--text-dim); }
 .rw-foot   { background:var(--surface); }
-.rw-foot.stick { position:sticky;bottom:-22px;margin:0 -22px -22px;padding:0 22px 18px;z-index:2; }
+/* In the drawer only the lines scroll; + New, balances and buttons stay at the bottom */
+.rw-in-drawer { flex:1;min-height:0;display:flex;flex-direction:column; }
+.rw-in-drawer .rw-main { flex:1;min-height:0;overflow-y:auto;padding:22px 22px 8px; }
+.rw-in-drawer .rw-foot { flex-shrink:0;padding:10px 22px 18px;border-top:1px solid var(--border); }
 .rw-sum    { display:flex;flex-direction:column;gap:4px;padding:10px 0 12px;border-top:1px solid var(--border); }
 .rw-sum > div { display:flex;justify-content:space-between;gap:12px;font-size:12px;color:var(--text-dim); }
 .rw-sum b  { font-family:var(--mono);color:var(--text);white-space:nowrap; }
@@ -54,11 +60,17 @@
 @keyframes rw-spin { to { transform:rotate(360deg) } }
 
 @media (max-width:768px) {
-    .rw-foot.stick { bottom:-16px;margin:0 -16px -16px;padding:0 16px 14px; }
+    .rw-in-drawer .rw-main { padding:16px 16px 8px; }
+    .rw-in-drawer .rw-foot { padding:10px 16px 14px; }
     .rw-input      { font-size:16px; } /* smaller makes iOS zoom in on focus */
 }
 @media (max-width:480px) {
     .rw-actions .rw-btn { flex:1; }
+}
+/* Too short to pin the controls (phone on its side): scroll the lot */
+@media (max-height:520px) {
+    .rw-in-drawer { overflow-y:auto; }
+    .rw-in-drawer .rw-main { flex:none;overflow:visible; }
 }
 </style>
 @endonce

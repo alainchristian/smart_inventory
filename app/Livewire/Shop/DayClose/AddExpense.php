@@ -53,6 +53,12 @@ class AddExpense extends Component
         ];
     }
 
+    protected function rowIsComplete(array $row): bool
+    {
+        return (int) $row['categoryId'] > 0 && (int) $row['amount'] > 0
+            && (! $this->showDescription || trim((string) $row['description']) !== '');
+    }
+
     protected function rowIsFilled(array $row): bool
     {
         return (int) $row['categoryId'] > 0 || $row['amount'] !== ''

@@ -50,6 +50,12 @@ class AddWithdrawal extends Component
         return ['method' => 'cash', 'amount' => '', 'momoReference' => '', 'reason' => ''];
     }
 
+    protected function rowIsComplete(array $row): bool
+    {
+        return (int) $row['amount'] > 0
+            && (! $this->showReason || trim((string) $row['reason']) !== '');
+    }
+
     protected function rowIsFilled(array $row): bool
     {
         return trim($row['amount'] . $row['momoReference'] . $row['reason']) !== '';

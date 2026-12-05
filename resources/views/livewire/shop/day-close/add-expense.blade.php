@@ -10,10 +10,12 @@
     ]));
     $min = 356 + ($showDescription ? 168 : 0) + ($showReceipt ? 108 : 0);
 @endphp
-<form wire:submit="saveExpenses" novalidate class="rw-form {{ $showDescription || $showReceipt ? 'rw-extra' : '' }}"
+<form wire:submit="saveExpenses" novalidate class="rw-form {{ $inDrawer ? 'rw-in-drawer' : '' }} {{ $showDescription || $showReceipt ? 'rw-extra' : '' }}"
       style="--rw-cols:{{ $cols }};--rw-min:{{ $min }}px"
+      x-on:row-added.window="setTimeout(() => { const m = $el.querySelector('.rw-main'); m.scrollTop = m.scrollHeight }, 60)"
       x-on:rows-invalid.window="setTimeout(() => $el.querySelector('[data-error]')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 60)">
 
+    <div class="rw-main">
     @include('livewire.shop.day-close.partials.entry-rows-columns', ['toggles' => [
         ['showDescription', $showDescription, 'description', 'text'],
         ['showReceipt', $showReceipt, 'receipt no.', 'receipt'],
@@ -54,7 +56,7 @@
                 </div>
                 @if ($showDescription)
                     <div class="rw-field" wire:key="desc-{{ $key }}">
-                        <input type="text" wire:model="rows.{{ $key }}.description" placeholder="What was it for?" aria-label="Description"
+                        <input type="text" wire:model.live.debounce.400ms="rows.{{ $key }}.description" placeholder="What was it for?" aria-label="Description"
                                class="rw-input {{ $errors->has("rows.$key.description") ? 'bad' : '' }}">
                     </div>
                 @endif
@@ -80,19 +82,18 @@
     </div>
     </div>
 
-    @if (count($rows) < $this::MAX_ROWS)
-        <button type="button" class="rw-new" wire:click="addRow" wire:loading.attr="disabled" wire:target="addRow">+ New</button>
-    @endif
+    </div>
 
     @php
         $channels = ['cash' => ['Cash left in drawer', 'expected_cash'], 'mobile_money' => ['MoMo left', 'momo_available'], 'bank_transfer' => ['Bank left', 'bank_available']];
         $entered  = collect($rows)->groupBy('paymentMethod')->map(fn ($g) => $g->sum(fn ($r) => (int) $r['amount']));
         $used     = collect($rows)->pluck('paymentMethod')->unique();
     @endphp
-    <div class="rw-foot {{ $inDrawer ? 'stick' : '' }}">
+    <div class="rw-foot">
+        @include('livewire.shop.day-close.partials.entry-rows-add', ['canAdd' => $this->canAddRow(), 'count' => count($rows)])
         <div class="rw-sum">
-            @if (count($rows) > 1)
-                <div><span>Total of {{ count($rows) }} expenses</span><b>{{ number_format($entered->sum()) }} RWF</b></div>
+            @if ($this->filledCount() > 1)
+                <div><span>Total of {{ $this->filledCount() }} expenses</span><b>{{ number_format($entered->sum()) }} RWF</b></div>
             @endif
             @foreach ($channels as $method => $channel)
                 @php
@@ -104,7 +105,7 @@
                 @endif
             @endforeach
         </div>
-        @include('livewire.shop.day-close.partials.entry-rows-footer', ['save' => 'saveExpenses', 'one' => 'expense', 'many' => 'expenses', 'count' => count($rows)])
+        @include('livewire.shop.day-close.partials.entry-rows-footer', ['save' => 'saveExpenses', 'one' => 'expense', 'many' => 'expenses', 'count' => $this->filledCount()])
     </div>
 </form>
 </div>

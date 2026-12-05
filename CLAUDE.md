@@ -2780,6 +2780,9 @@ data is locking, because two different people can collide the same way.
   A hidden description keeps the category name; a withdrawal with Reason
   hidden and empty is recorded as "Owner withdrawal 05 Dec 2026 14:30"
   (Kigali time; shown = required).
+- **+ New works only when every line is complete** (`canAddRow()` /
+  `rowIsComplete()`, enforced in `addRow`). In the drawer only the lines
+  scroll (`.rw-main`); + New, balances and buttons are pinned at the bottom.
 - **Activity card footer = where today's money is** (Cash / MoMo / Bank-card,
   `SessionActivityFeed::moneyFlows()`, from `computeLiveSummary()`). Credit
   sales are never money in; a bank deposit is "Moved to bank", not money out.
