@@ -63,32 +63,36 @@
         </tbody>
     </table></div>
 
-    <div class="section-heading">Every box</div>
-    <div class="table-scroll"><table>
-        <thead><tr><th style="width:28px">#</th><th>Box</th><th>Product</th><th>Outcome</th><th>Items</th></tr></thead>
-        <tbody>
-            @foreach ($boxes->sortBy(fn ($tb) => [$tb->is_received && ! $tb->is_damaged ? 1 : 0, $tb->id])->values() as $i => $tb)
-                <tr>
-                    <td style="color:#7a81a0">{{ $i + 1 }}</td>
-                    <td style="font-family:Consolas, monospace;font-weight:600">{{ $tb->box?->box_code }}</td>
-                    <td>{{ $tb->box?->product?->name }}</td>
-                    <td>
-                        @if ($tb->is_damaged)
-                            <span class="status-damaged">Damaged</span>@if ($tb->damage_notes)<div style="font-size:11px;color:#4a5372">{{ $tb->damage_notes }}</div>@endif
-                        @elseif (! $tb->is_received)
-                            <span class="status-damaged">Missing</span>
-                        @else
-                            <span class="status-full">Received</span>
-                        @endif
-                        @if ($tb->resolution)
-                            <div style="font-size:11px;color:#4a5372">Resolved: {{ ['found' => 'found at the warehouse', 'lost' => 'written off as lost', 'received_late' => 'arrived late'][$tb->resolution] ?? $tb->resolution }}</div>
-                        @endif
-                    </td>
-                    <td>{{ number_format($tb->box?->items_remaining ?? 0) }}</td>
-                </tr>
-            @endforeach
-        </tbody>
-    </table></div>
+    {{-- Damaged / missing boxes by product, with why and how they were resolved. No box codes. --}}
+    @php
+        $resolved = ['found' => 'Found at the warehouse', 'lost' => 'Written off as lost', 'received_late' => 'Arrived late'];
+        $issues = $boxes->filter(fn ($tb) => $tb->is_damaged || ! $tb->is_received)
+            ->groupBy(fn ($tb) => implode('|', [$tb->box?->product_id, (int) $tb->is_damaged, $tb->damage_notes, $tb->resolution]));
+    @endphp
+    @if ($issues->isNotEmpty())
+        <div class="section-heading">Damaged and missing</div>
+        <div class="table-scroll"><table>
+            <thead><tr><th>Product</th><th style="text-align:right">Boxes</th><th>Problem</th><th>Details</th></tr></thead>
+            <tbody>
+                @foreach ($issues as $group)
+                    @php
+                        $tb = $group->first();
+                        // "Damaged goods" is where every damaged box goes; it says nothing new on paper.
+                        $detail = collect([
+                            $tb->is_damaged ? $tb->damage_notes : null,
+                            $resolved[$tb->resolution] ?? null,
+                        ])->filter()->implode(' · ');
+                    @endphp
+                    <tr>
+                        <td>{{ $tb->box?->product?->name }}</td>
+                        <td style="text-align:right">{{ $group->count() }}</td>
+                        <td><span class="status-damaged">{{ $tb->is_damaged ? 'Damaged' : 'Missing' }}</span></td>
+                        <td>{{ $detail !== '' ? $detail : '—' }}</td>
+                    </tr>
+                @endforeach
+            </tbody>
+        </table></div>
+    @endif
 
     <div class="sig-row" style="grid-template-columns:1fr 1fr">
         <div class="sig-block">

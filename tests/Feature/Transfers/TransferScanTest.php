@@ -180,7 +180,8 @@ class TransferScanTest extends TestCase
 
         // Goods received note: everyone on the transfer can print it.
         $this->actingAs($this->shopMgr)->get(route('shop.transfers.received-note', $t))->assertOk()
-            ->assertSee('Received with issues')->assertSee('Wet carton')->assertSee('Missing');
+            ->assertSee('Received with issues')->assertSee('Wet carton')->assertSee('Damaged and missing')
+            ->assertDontSee('Every box')->assertDontSee($codes->first());
         $this->actingAs($this->whMgr)->get(route('warehouse.transfers.received-note', $t))->assertOk();
     }
 
