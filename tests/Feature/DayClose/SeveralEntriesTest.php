@@ -86,6 +86,25 @@ class SeveralEntriesTest extends TestCase
         $this->assertStringStartsWith('Transport', $saved->first()->description);
     }
 
+    public function test_description_and_receipt_are_hidden_until_asked_for(): void
+    {
+        $form = $this->form(AddExpense::class, [$this->expense(1000)])
+            ->assertSee('Show description')
+            ->assertDontSeeHtml('aria-label="Description"')
+            ->assertDontSeeHtml('aria-label="Receipt number"')
+            ->toggle('showReceipt')
+            ->assertSeeHtml('aria-label="Receipt number"')
+            ->assertDontSeeHtml('aria-label="Description"');
+
+        // A blanked, hidden description is shown again so it can be fixed
+        $key = array_key_first($form->get('rows'));
+        $form->set("rows.$key.description", '')
+            ->call('saveExpenses')
+            ->assertHasErrors("rows.$key.description")
+            ->assertSet('showDescription', true)
+            ->assertSeeHtml('aria-label="Description"');
+    }
+
     public function test_one_bad_row_saves_nothing(): void
     {
         $form = $this->form(AddExpense::class, [$this->expense(10000), ['amount' => 2000]]);

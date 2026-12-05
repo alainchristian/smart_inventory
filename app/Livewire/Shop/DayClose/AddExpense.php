@@ -9,6 +9,7 @@ use App\Services\DayClose\DailySessionService;
 use App\Services\DayClose\ExpenseService;
 use App\Support\RowLock;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use Livewire\Component;
@@ -20,6 +21,11 @@ class AddExpense extends Component
     #[Locked]
     public int $dailySessionId = 0;
     public bool $inDrawer = false;
+
+    // Optional columns, hidden until asked for. A hidden description still holds
+    // the category name, and anything typed before hiding is still saved.
+    public bool $showDescription = false;
+    public bool $showReceipt = false;
 
     public function mount(int $dailySessionId): void
     {
@@ -75,17 +81,23 @@ class AddExpense extends Component
 
     public function saveExpenses(): void
     {
-        $this->validateRows([
-            'categoryId'    => 'required|integer|min:1',
-            'amount'        => 'required|integer|min:1',
-            'description'   => 'required|string|max:500',
-            'paymentMethod' => 'required|in:cash,mobile_money,bank_transfer,other',
-        ], [
-            'categoryId.min'       => 'Choose a category.',
-            'amount.required'      => 'Enter an amount.',
-            'amount.min'           => 'Enter an amount.',
-            'description.required' => 'Say what this was for.',
-        ]);
+        try {
+            $this->validateRows([
+                'categoryId'    => 'required|integer|min:1',
+                'amount'        => 'required|integer|min:1',
+                'description'   => 'required|string|max:500',
+                'paymentMethod' => 'required|in:cash,mobile_money,bank_transfer,other',
+            ], [
+                'categoryId.min'       => 'Choose a category.',
+                'amount.required'      => 'Enter an amount.',
+                'amount.min'           => 'Enter an amount.',
+                'description.required' => 'Say what this was for.',
+            ]);
+        } catch (ValidationException $e) {
+            $this->revealBadDescription(array_keys($e->errors()));
+
+            throw $e;
+        }
 
         $user = auth()->user();
 
@@ -135,6 +147,17 @@ class AddExpense extends Component
         $this->resetRows();
         $this->dispatch('expense-added');
         $this->dispatch('notification', ['type' => 'success', 'message' => $saved === 1 ? 'Expense recorded.' : "$saved expenses recorded."]);
+    }
+
+    // Open the description column when it is the thing to fix. A row with no
+    // category yet doesn't count: choosing one fills its description.
+    private function revealBadDescription(array $errorKeys): void
+    {
+        foreach (array_keys($this->rows) as $key) {
+            if (in_array("rows.$key.description", $errorKeys, true) && ! in_array("rows.$key.categoryId", $errorKeys, true)) {
+                $this->showDescription = true;
+            }
+        }
     }
 
     #[On('expense-added')]

@@ -5,21 +5,24 @@
     Closes itself when the child form reports a successful save.
     Expects: $dailySessionId
 --}}
-<div x-data="{ type: null }"
+<div x-data="{ type: null, last: null }"
      @dc-record.window="type = $event.detail.type"
      @dc-record-close.window="type = null"
      @expense-added.window="type = null"
      @withdrawal-added.window="type = null"
      @deposit-added.window="type = null"
      @keydown.escape.window="type = null"
-     x-effect="document.documentElement.style.overflow = type ? 'hidden' : ''"
+     x-effect="document.documentElement.style.overflow = type ? 'hidden' : ''; if (type) last = type"
      style="font-family:var(--font)">
 <style>
 .rd-overlay { position:fixed;inset:0;z-index:400;background:rgba(26,31,54,.45);backdrop-filter:blur(2px); }
-.rd-drawer  { position:fixed;top:0;right:0;bottom:0;z-index:401;width:940px;max-width:100vw;background:var(--surface);
+.rd-drawer  { position:fixed;top:0;right:0;bottom:0;z-index:401;width:760px;max-width:100vw;background:var(--surface);
               border-left:1px solid var(--border);box-shadow:-8px 0 40px rgba(26,31,54,.14);display:flex;flex-direction:column;
               transform:translateX(100%);transition:transform .22s cubic-bezier(.4,0,.2,1);visibility:hidden; }
 .rd-drawer.open { transform:translateX(0);visibility:visible; }
+/* Expenses are narrow until an optional column is shown */
+.rd-drawer[data-type="expense"] { width:520px; }
+.rd-drawer[data-type="expense"]:has(.rw-extra) { width:760px; }
 .rd-drawer:not(.open) { box-shadow:none } /* closed drawer sits off-screen; its shadow bled onto the page edge */
 .rd-head  { display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:18px 22px;border-bottom:1px solid var(--border);flex-shrink:0; }
 .rd-title { font-size:16px;font-weight:800;color:var(--text);margin:0; }
@@ -32,14 +35,14 @@
     .rd-close { padding:0 !important;min-height:32px !important;min-width:32px !important; }
 }
 @media (max-width:768px) {
-    .rd-drawer { left:0;width:auto; }
+    .rd-drawer, .rd-drawer[data-type] { left:0;width:auto; }
     .rd-body   { padding:16px; }
 }
 </style>
 
     <div class="rd-overlay" x-show="type" x-cloak x-transition.opacity.duration.150ms @click="type = null"></div>
 
-    <aside class="rd-drawer" :class="{ open: type }" role="dialog" aria-modal="true" :aria-hidden="!type">
+    <aside class="rd-drawer" :class="{ open: type }" :data-type="type || last" role="dialog" aria-modal="true" :aria-hidden="!type">
         <div class="rd-head">
             <div>
                 <h2 class="rd-title" x-text="{ expense: 'Record expenses', withdrawal: 'Owner withdrawals', deposit: 'Bank deposits' }[type] ?? ''"></h2>

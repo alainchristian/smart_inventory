@@ -25,7 +25,7 @@
     @endphp
 
     @if ($activeSession)
-        <div style="background:var(--surface);border-radius:var(--r);box-shadow:var(--shadow-card);padding:20px;max-width:960px;">
+        <div style="background:var(--surface);border-radius:var(--r);box-shadow:var(--shadow-card);padding:20px;max-width:760px;">
             <livewire:shop.day-close.add-withdrawal :dailySessionId="$activeSession->id" />
         </div>
 

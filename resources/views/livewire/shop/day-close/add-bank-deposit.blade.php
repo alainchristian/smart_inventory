@@ -2,9 +2,11 @@
 @include('livewire.shop.day-close.partials.entry-rows-styles')
 
 <form wire:submit="saveDeposits" novalidate class="rw-form"
-      style="--rw-cols:130px minmax(0,1fr) minmax(0,1.2fr) minmax(0,1.8fr) 32px"
+      style="--rw-cols:140px 120px 140px minmax(150px,1fr) 32px;--rw-min:614px"
       x-on:rows-invalid.window="setTimeout(() => $el.querySelector('[data-error]')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 60)">
 
+    <div class="rw-scroll">
+    <div class="rw-inner">
     <div class="rw-labels" aria-hidden="true">
         <span>Type</span><span style="text-align:right">Amount (RWF)</span><span>Slip / reference</span><span>Notes</span><span></span>
     </div>
@@ -22,10 +24,10 @@
                     <x-money-input wire:model.live.debounce.400ms="rows.{{ $key }}.amount" placeholder="Amount" aria-label="Amount"
                                    class="rw-input {{ $errors->has('rows.'.$key.'.amount') ? 'bad' : '' }}" />
                 </div>
-                <div class="rw-field rw-wide">
+                <div class="rw-field">
                     <input type="text" wire:model="rows.{{ $key }}.bankReference" placeholder="Slip number (optional)" aria-label="Bank slip or reference" class="rw-input">
                 </div>
-                <div class="rw-field rw-wide">
+                <div class="rw-field">
                     <input type="text" wire:model="rows.{{ $key }}.notes" placeholder="Bank, branch… (optional)" aria-label="Notes" class="rw-input">
                 </div>
                 <div class="rw-xcell">
@@ -41,6 +43,9 @@
             @endforeach
         </div>
     @endforeach
+
+    </div>
+    </div>
 
     @if (count($rows) < $this::MAX_ROWS)
         <button type="button" class="rw-new" wire:click="addRow" wire:loading.attr="disabled" wire:target="addRow">+ New</button>

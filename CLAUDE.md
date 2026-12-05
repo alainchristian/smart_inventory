@@ -2770,10 +2770,12 @@ data is locking, because two different people can collide the same way.
   (`overdraws()`). Untouched rows are ignored. Old Credit, warehouse expense
   requests and damaged goods stay single-entry (user decision).
 - **One record per line** (type, amount, ..., ×) with a "+ New" button, in a
-  940px drawer. Layout and buttons are shared (`partials/entry-rows-styles`,
-  `entry-rows-footer`, prefix `rw-`); a container query wraps each record onto
-  two columns when the form is under 700px. A withdrawal line is Cash or MoMo,
-  one amount.
+  760px drawer. Layout and buttons are shared (`partials/entry-rows-styles`,
+  `entry-rows-footer`, prefix `rw-`). Records never stack: on phones the lines
+  scroll sideways (user rule). A withdrawal line is Cash or MoMo, one amount.
+  Expense Description and Receipt no. are hidden until toggled; the expense
+  drawer is 520px, 760px when one is shown. A hidden description keeps the
+  category name and opens by itself if it is what failed validation.
 - **Activity card footer = where today's money is** (Cash / MoMo / Bank-card,
   `SessionActivityFeed::moneyFlows()`, from `computeLiveSummary()`). Credit
   sales are never money in; a bank deposit is "Moved to bank", not money out.

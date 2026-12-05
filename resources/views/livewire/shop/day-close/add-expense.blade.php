@@ -1,12 +1,26 @@
 <div>
 @include('livewire.shop.day-close.partials.entry-rows-styles')
 
-<form wire:submit="saveExpenses" novalidate class="rw-form"
-      style="--rw-cols:minmax(0,1.3fr) minmax(0,1fr) 100px minmax(0,1.8fr) minmax(0,.9fr) 32px"
+@php
+    $cols = implode(' ', array_filter([
+        $showDescription ? '150px' : 'minmax(112px,1fr)', '104px', '84px',
+        $showDescription ? 'minmax(160px,1fr)' : null,
+        $showReceipt ? '100px' : null,
+        '32px',
+    ]));
+    $min = 356 + ($showDescription ? 168 : 0) + ($showReceipt ? 108 : 0);
+@endphp
+<form wire:submit="saveExpenses" novalidate class="rw-form {{ $showDescription || $showReceipt ? 'rw-extra' : '' }}"
+      style="--rw-cols:{{ $cols }};--rw-min:{{ $min }}px"
       x-on:rows-invalid.window="setTimeout(() => $el.querySelector('[data-error]')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 60)">
 
+    <div class="rw-scroll">
+    <div class="rw-inner">
     <div class="rw-labels" aria-hidden="true">
-        <span>Type</span><span style="text-align:right">Amount (RWF)</span><span>Paid with</span><span>Description</span><span>Receipt no.</span><span></span>
+        <span>Type</span><span style="text-align:right">Amount (RWF)</span><span>Paid with</span>
+        @if ($showDescription) <span>Description</span> @endif
+        @if ($showReceipt) <span>Receipt no.</span> @endif
+        <span></span>
     </div>
 
     @foreach ($rows as $key => $row)
@@ -33,13 +47,17 @@
                         <option value="other">Other</option>
                     </select>
                 </div>
-                <div class="rw-field">
-                    <input type="text" wire:model="rows.{{ $key }}.description" placeholder="What was it for?" aria-label="Description"
-                           class="rw-input {{ $errors->has("rows.$key.description") ? 'bad' : '' }}">
-                </div>
-                <div class="rw-field rw-wide">
-                    <input type="text" wire:model="rows.{{ $key }}.receiptReference" placeholder="Receipt no." aria-label="Receipt number" class="rw-input">
-                </div>
+                @if ($showDescription)
+                    <div class="rw-field" wire:key="desc-{{ $key }}">
+                        <input type="text" wire:model="rows.{{ $key }}.description" placeholder="What was it for?" aria-label="Description"
+                               class="rw-input {{ $errors->has("rows.$key.description") ? 'bad' : '' }}">
+                    </div>
+                @endif
+                @if ($showReceipt)
+                    <div class="rw-field" wire:key="receipt-{{ $key }}">
+                        <input type="text" wire:model="rows.{{ $key }}.receiptReference" placeholder="Receipt no." aria-label="Receipt number" class="rw-input">
+                    </div>
+                @endif
                 <div class="rw-xcell">
                     @if (count($rows) > 1)
                         <button type="button" class="rw-x" wire:click="removeRow('{{ $key }}')" aria-label="Remove expense {{ $loop->iteration }}" title="Remove">
@@ -48,15 +66,28 @@
                     @endif
                 </div>
             </div>
-            @foreach (['categoryId', 'amount', 'description'] as $field)
+            @foreach ($showDescription ? ['categoryId', 'amount', 'description'] : ['categoryId', 'amount'] as $field)
                 @error("rows.$key.$field") <div class="rw-error" data-error>{{ $message }}</div> @enderror
             @endforeach
         </div>
     @endforeach
 
-    @if (count($rows) < $this::MAX_ROWS)
-        <button type="button" class="rw-new" wire:click="addRow" wire:loading.attr="disabled" wire:target="addRow">+ New</button>
-    @endif
+    </div>
+    </div>
+
+    <div class="rw-bar">
+        @if (count($rows) < $this::MAX_ROWS)
+            <button type="button" class="rw-new" wire:click="addRow" wire:loading.attr="disabled" wire:target="addRow">+ New</button>
+        @endif
+        <div class="rw-toggles">
+            <button type="button" class="rw-toggle" wire:click="$toggle('showDescription')" aria-pressed="{{ $showDescription ? 'true' : 'false' }}">
+                {{ $showDescription ? 'Hide' : 'Show' }} description
+            </button>
+            <button type="button" class="rw-toggle" wire:click="$toggle('showReceipt')" aria-pressed="{{ $showReceipt ? 'true' : 'false' }}">
+                {{ $showReceipt ? 'Hide' : 'Show' }} receipt no.
+            </button>
+        </div>
+    </div>
 
     @php
         $channels = ['cash' => ['Cash left in drawer', 'expected_cash'], 'mobile_money' => ['MoMo left', 'momo_available'], 'bank_transfer' => ['Bank left', 'bank_available']];

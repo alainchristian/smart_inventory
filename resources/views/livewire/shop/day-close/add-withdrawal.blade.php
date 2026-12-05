@@ -2,9 +2,11 @@
 @include('livewire.shop.day-close.partials.entry-rows-styles')
 
 <form wire:submit="saveWithdrawals" novalidate class="rw-form"
-      style="--rw-cols:110px minmax(0,1fr) minmax(0,2fr) minmax(0,1.2fr) 32px"
+      style="--rw-cols:100px 120px minmax(160px,1fr) 150px 32px;--rw-min:594px"
       x-on:rows-invalid.window="setTimeout(() => $el.querySelector('[data-error]')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 60)">
 
+    <div class="rw-scroll">
+    <div class="rw-inner">
     <div class="rw-labels" aria-hidden="true">
         <span>Type</span><span style="text-align:right">Amount (RWF)</span><span>Reason</span><span>MoMo reference</span><span></span>
     </div>
@@ -22,11 +24,11 @@
                     <x-money-input wire:model.live.debounce.400ms="rows.{{ $key }}.amount" placeholder="Amount" aria-label="Amount"
                                    class="rw-input {{ $errors->has('rows.'.$key.'.amount') ? 'bad' : '' }}" />
                 </div>
-                <div class="rw-field rw-wide">
+                <div class="rw-field">
                     <input type="text" wire:model="rows.{{ $key }}.reason" placeholder="Reason, e.g. school fees" aria-label="Reason"
                            class="rw-input {{ $errors->has("rows.$key.reason") ? 'bad' : '' }}">
                 </div>
-                <div class="rw-field rw-wide">
+                <div class="rw-field">
                     <input type="text" wire:model="rows.{{ $key }}.momoReference" aria-label="MoMo reference" class="rw-input"
                            placeholder="{{ $row['method'] === 'mobile_money' ? 'Transaction ID (optional)' : '—' }}"
                            @disabled($row['method'] !== 'mobile_money')>
@@ -44,6 +46,9 @@
             @endforeach
         </div>
     @endforeach
+
+    </div>
+    </div>
 
     @if (count($rows) < $this::MAX_ROWS)
         <button type="button" class="rw-new" wire:click="addRow" wire:loading.attr="disabled" wire:target="addRow">+ New</button>
