@@ -7,6 +7,17 @@
 @once
 <style>
 .rw-form   { container-type:inline-size;font-family:var(--font); }
+/* Show / hide optional columns */
+.rw-columns { display:flex;justify-content:flex-end;gap:6px;margin-bottom:10px; }
+.rw-icon    { position:relative;width:34px;height:34px;border:1.5px solid var(--border);border-radius:var(--rsm);background:var(--surface);
+              color:var(--text-dim);cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all var(--tr); }
+.rw-icon:hover { color:var(--text);border-color:var(--text-dim); }
+.rw-icon.on    { background:var(--accent-dim);border-color:var(--accent);color:var(--accent); }
+.rw-icon::after { content:attr(data-tip);position:absolute;top:calc(100% + 6px);right:0;z-index:5;padding:5px 9px;border-radius:var(--rsm);
+                  background:var(--text);color:var(--surface);font-size:11px;font-weight:600;white-space:nowrap;opacity:0;pointer-events:none;
+                  transition:opacity var(--tr); }
+.rw-icon:focus-visible::after { opacity:1; }
+@media (hover:hover) { .rw-icon:hover::after { opacity:1; } }
 .rw-labels, .rw-line { display:grid;grid-template-columns:var(--rw-cols);gap:8px;align-items:center; }
 .rw-labels { margin-bottom:6px;font-size:11px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;color:var(--text-dim); }
 /* The padding keeps the focus ring from being clipped by the scroll box */
@@ -27,13 +38,6 @@
 .rw-new    { display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border:1.5px solid var(--border);border-radius:var(--rsm);background:var(--surface);
              color:var(--accent);font-size:13px;font-weight:700;cursor:pointer;font-family:var(--font);margin:2px 0 14px; }
 .rw-new:hover { background:var(--accent-dim);border-color:var(--accent); }
-/* + New with the show / hide buttons for optional columns */
-.rw-bar    { display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:2px 0 14px; }
-.rw-bar .rw-new { margin:0; }
-.rw-toggles { display:flex;flex-wrap:wrap;gap:4px;margin-left:auto; }
-.rw-toggle { padding:6px 10px;border:none;border-radius:var(--rsm);background:transparent;color:var(--text-sub);
-             font-size:12px;font-weight:600;cursor:pointer;font-family:var(--font); }
-.rw-toggle:hover { background:var(--surface2);color:var(--text); }
 .rw-foot   { background:var(--surface); }
 .rw-foot.stick { position:sticky;bottom:-22px;margin:0 -22px -22px;padding:0 22px 18px;z-index:2; }
 .rw-sum    { display:flex;flex-direction:column;gap:4px;padding:10px 0 12px;border-top:1px solid var(--border); }

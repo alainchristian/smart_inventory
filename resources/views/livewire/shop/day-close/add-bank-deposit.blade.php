@@ -1,14 +1,31 @@
 <div>
 @include('livewire.shop.day-close.partials.entry-rows-styles')
 
-<form wire:submit="saveDeposits" novalidate class="rw-form"
-      style="--rw-cols:140px 120px 140px minmax(150px,1fr) 32px;--rw-min:614px"
+@php
+    $cols = implode(' ', array_filter([
+        $showSlip || $showNotes ? '140px' : 'minmax(140px,1fr)', '120px',
+        $showSlip ? ($showNotes ? '140px' : 'minmax(140px,1fr)') : null,
+        $showNotes ? 'minmax(150px,1fr)' : null,
+        '32px',
+    ]));
+    $min = 308 + ($showSlip ? 148 : 0) + ($showNotes ? 158 : 0);
+@endphp
+<form wire:submit="saveDeposits" novalidate class="rw-form {{ $showSlip || $showNotes ? 'rw-extra' : '' }}"
+      style="--rw-cols:{{ $cols }};--rw-min:{{ $min }}px"
       x-on:rows-invalid.window="setTimeout(() => $el.querySelector('[data-error]')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 60)">
+
+    @include('livewire.shop.day-close.partials.entry-rows-columns', ['toggles' => [
+        ['showSlip', $showSlip, 'slip / reference', 'hash'],
+        ['showNotes', $showNotes, 'notes', 'note'],
+    ]])
 
     <div class="rw-scroll">
     <div class="rw-inner">
     <div class="rw-labels" aria-hidden="true">
-        <span>Type</span><span style="text-align:right">Amount (RWF)</span><span>Slip / reference</span><span>Notes</span><span></span>
+        <span>Type</span><span style="text-align:right">Amount (RWF)</span>
+        @if ($showSlip) <span>Slip / reference</span> @endif
+        @if ($showNotes) <span>Notes</span> @endif
+        <span></span>
     </div>
 
     @foreach ($rows as $key => $row)
@@ -24,12 +41,16 @@
                     <x-money-input wire:model.live.debounce.400ms="rows.{{ $key }}.amount" placeholder="Amount" aria-label="Amount"
                                    class="rw-input {{ $errors->has('rows.'.$key.'.amount') ? 'bad' : '' }}" />
                 </div>
-                <div class="rw-field">
-                    <input type="text" wire:model="rows.{{ $key }}.bankReference" placeholder="Slip number (optional)" aria-label="Bank slip or reference" class="rw-input">
-                </div>
-                <div class="rw-field">
-                    <input type="text" wire:model="rows.{{ $key }}.notes" placeholder="Bank, branch… (optional)" aria-label="Notes" class="rw-input">
-                </div>
+                @if ($showSlip)
+                    <div class="rw-field" wire:key="slip-{{ $key }}">
+                        <input type="text" wire:model="rows.{{ $key }}.bankReference" placeholder="Slip number (optional)" aria-label="Bank slip or reference" class="rw-input">
+                    </div>
+                @endif
+                @if ($showNotes)
+                    <div class="rw-field" wire:key="notes-{{ $key }}">
+                        <input type="text" wire:model="rows.{{ $key }}.notes" placeholder="Bank, branch… (optional)" aria-label="Notes" class="rw-input">
+                    </div>
+                @endif
                 <div class="rw-xcell">
                     @if (count($rows) > 1)
                         <button type="button" class="rw-x" wire:click="removeRow('{{ $key }}')" aria-label="Remove deposit {{ $loop->iteration }}" title="Remove">

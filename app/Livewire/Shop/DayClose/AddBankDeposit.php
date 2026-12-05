@@ -8,6 +8,7 @@ use App\Services\DayClose\BankDepositService;
 use App\Services\DayClose\DailySessionService;
 use App\Support\RowLock;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use Livewire\Component;
@@ -19,6 +20,10 @@ class AddBankDeposit extends Component
     #[Locked]
     public int  $dailySessionId = 0;
     public bool $inDrawer       = false;
+
+    // Optional columns, hidden until asked for. Anything typed is still saved.
+    public bool $showSlip  = false;
+    public bool $showNotes = false;
 
     public function mount(int $dailySessionId): void
     {
@@ -48,15 +53,21 @@ class AddBankDeposit extends Component
 
     public function saveDeposits(): void
     {
-        $this->validateRows([
-            'amount'        => 'required|integer|min:1',
-            'source'        => 'required|in:cash,mobile_money',
-            'bankReference' => 'nullable|string|max:100',
-            'notes'         => 'nullable|string|max:500',
-        ], [
-            'amount.required' => 'Enter an amount.',
-            'amount.min'      => 'Enter an amount.',
-        ]);
+        try {
+            $this->validateRows([
+                'amount'        => 'required|integer|min:1',
+                'source'        => 'required|in:cash,mobile_money',
+                'bankReference' => 'nullable|string|max:100',
+                'notes'         => 'nullable|string|max:500',
+            ], [
+                'amount.required' => 'Enter an amount.',
+                'amount.min'      => 'Enter an amount.',
+            ]);
+        } catch (ValidationException $e) {
+            $this->revealColumns($e, ['bankReference' => 'showSlip', 'notes' => 'showNotes']);
+
+            throw $e;
+        }
 
         $user = auth()->user();
 

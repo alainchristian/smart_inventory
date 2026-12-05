@@ -14,6 +14,11 @@
       style="--rw-cols:{{ $cols }};--rw-min:{{ $min }}px"
       x-on:rows-invalid.window="setTimeout(() => $el.querySelector('[data-error]')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 60)">
 
+    @include('livewire.shop.day-close.partials.entry-rows-columns', ['toggles' => [
+        ['showDescription', $showDescription, 'description', 'text'],
+        ['showReceipt', $showReceipt, 'receipt no.', 'receipt'],
+    ]])
+
     <div class="rw-scroll">
     <div class="rw-inner">
     <div class="rw-labels" aria-hidden="true">
@@ -75,19 +80,9 @@
     </div>
     </div>
 
-    <div class="rw-bar">
-        @if (count($rows) < $this::MAX_ROWS)
-            <button type="button" class="rw-new" wire:click="addRow" wire:loading.attr="disabled" wire:target="addRow">+ New</button>
-        @endif
-        <div class="rw-toggles">
-            <button type="button" class="rw-toggle" wire:click="$toggle('showDescription')" aria-pressed="{{ $showDescription ? 'true' : 'false' }}">
-                {{ $showDescription ? 'Hide' : 'Show' }} description
-            </button>
-            <button type="button" class="rw-toggle" wire:click="$toggle('showReceipt')" aria-pressed="{{ $showReceipt ? 'true' : 'false' }}">
-                {{ $showReceipt ? 'Hide' : 'Show' }} receipt no.
-            </button>
-        </div>
-    </div>
+    @if (count($rows) < $this::MAX_ROWS)
+        <button type="button" class="rw-new" wire:click="addRow" wire:loading.attr="disabled" wire:target="addRow">+ New</button>
+    @endif
 
     @php
         $channels = ['cash' => ['Cash left in drawer', 'expected_cash'], 'mobile_money' => ['MoMo left', 'momo_available'], 'bank_transfer' => ['Bank left', 'bank_available']];

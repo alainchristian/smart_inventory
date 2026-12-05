@@ -105,6 +105,36 @@ class SeveralEntriesTest extends TestCase
             ->assertSeeHtml('aria-label="Description"');
     }
 
+    public function test_a_withdrawal_needs_a_reason_only_while_the_column_is_shown(): void
+    {
+        $form = $this->form(AddWithdrawal::class, [['amount' => 1000]])
+            ->assertSee('Show reason')
+            ->assertSee('Show MoMo reference')
+            ->assertDontSeeHtml('aria-label="Reason"')
+            ->toggle('showReason');
+        $key = array_key_first($form->get('rows'));
+
+        $form->call('saveWithdrawals')->assertHasErrors("rows.$key.reason");
+
+        $this->travelTo(now()->startOfMinute());
+        $form->toggle('showReason')->call('saveWithdrawals')->assertHasNoErrors();
+        $this->assertSame(
+            'Owner withdrawal ' . business_now()->format('d M Y H:i'),
+            OwnerWithdrawal::where('daily_session_id', $this->session->id)->value('reason'),
+        );
+    }
+
+    public function test_deposit_slip_and_notes_are_hidden_but_open_when_invalid(): void
+    {
+        $this->form(AddBankDeposit::class, [['amount' => 1000, 'notes' => str_repeat('a', 501)]])
+            ->assertSee('Show slip / reference')
+            ->assertDontSeeHtml('aria-label="Notes"')
+            ->call('saveDeposits')
+            ->assertSet('showNotes', true)
+            ->assertSet('showSlip', false)
+            ->assertSeeHtml('aria-label="Notes"');
+    }
+
     public function test_one_bad_row_saves_nothing(): void
     {
         $form = $this->form(AddExpense::class, [$this->expense(10000), ['amount' => 2000]]);

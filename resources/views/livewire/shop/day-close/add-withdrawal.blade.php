@@ -1,14 +1,31 @@
 <div>
 @include('livewire.shop.day-close.partials.entry-rows-styles')
 
-<form wire:submit="saveWithdrawals" novalidate class="rw-form"
-      style="--rw-cols:100px 120px minmax(160px,1fr) 150px 32px;--rw-min:594px"
+@php
+    $cols = implode(' ', array_filter([
+        $showReason ? '100px' : 'minmax(100px,1fr)', '120px',
+        $showReason ? 'minmax(160px,1fr)' : null,
+        $showReference ? '150px' : null,
+        '32px',
+    ]));
+    $min = 268 + ($showReason ? 168 : 0) + ($showReference ? 158 : 0);
+@endphp
+<form wire:submit="saveWithdrawals" novalidate class="rw-form {{ $showReason || $showReference ? 'rw-extra' : '' }}"
+      style="--rw-cols:{{ $cols }};--rw-min:{{ $min }}px"
       x-on:rows-invalid.window="setTimeout(() => $el.querySelector('[data-error]')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 60)">
+
+    @include('livewire.shop.day-close.partials.entry-rows-columns', ['toggles' => [
+        ['showReason', $showReason, 'reason', 'reason'],
+        ['showReference', $showReference, 'MoMo reference', 'phone'],
+    ]])
 
     <div class="rw-scroll">
     <div class="rw-inner">
     <div class="rw-labels" aria-hidden="true">
-        <span>Type</span><span style="text-align:right">Amount (RWF)</span><span>Reason</span><span>MoMo reference</span><span></span>
+        <span>Type</span><span style="text-align:right">Amount (RWF)</span>
+        @if ($showReason) <span>Reason</span> @endif
+        @if ($showReference) <span>MoMo reference</span> @endif
+        <span></span>
     </div>
 
     @foreach ($rows as $key => $row)
@@ -24,15 +41,19 @@
                     <x-money-input wire:model.live.debounce.400ms="rows.{{ $key }}.amount" placeholder="Amount" aria-label="Amount"
                                    class="rw-input {{ $errors->has('rows.'.$key.'.amount') ? 'bad' : '' }}" />
                 </div>
-                <div class="rw-field">
-                    <input type="text" wire:model="rows.{{ $key }}.reason" placeholder="Reason, e.g. school fees" aria-label="Reason"
-                           class="rw-input {{ $errors->has("rows.$key.reason") ? 'bad' : '' }}">
-                </div>
-                <div class="rw-field">
-                    <input type="text" wire:model="rows.{{ $key }}.momoReference" aria-label="MoMo reference" class="rw-input"
-                           placeholder="{{ $row['method'] === 'mobile_money' ? 'Transaction ID (optional)' : '—' }}"
-                           @disabled($row['method'] !== 'mobile_money')>
-                </div>
+                @if ($showReason)
+                    <div class="rw-field" wire:key="reason-{{ $key }}">
+                        <input type="text" wire:model="rows.{{ $key }}.reason" placeholder="Reason, e.g. school fees" aria-label="Reason"
+                               class="rw-input {{ $errors->has("rows.$key.reason") ? 'bad' : '' }}">
+                    </div>
+                @endif
+                @if ($showReference)
+                    <div class="rw-field" wire:key="reference-{{ $key }}">
+                        <input type="text" wire:model="rows.{{ $key }}.momoReference" aria-label="MoMo reference" class="rw-input"
+                               placeholder="{{ $row['method'] === 'mobile_money' ? 'Transaction ID (optional)' : '—' }}"
+                               @disabled($row['method'] !== 'mobile_money')>
+                    </div>
+                @endif
                 <div class="rw-xcell">
                     @if (count($rows) > 1)
                         <button type="button" class="rw-x" wire:click="removeRow('{{ $key }}')" aria-label="Remove withdrawal {{ $loop->iteration }}" title="Remove">

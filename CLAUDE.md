@@ -2773,9 +2773,13 @@ data is locking, because two different people can collide the same way.
   760px drawer. Layout and buttons are shared (`partials/entry-rows-styles`,
   `entry-rows-footer`, prefix `rw-`). Records never stack: on phones the lines
   scroll sideways (user rule). A withdrawal line is Cash or MoMo, one amount.
-  Expense Description and Receipt no. are hidden until toggled; the expense
-  drawer is 520px, 760px when one is shown. A hidden description keeps the
-  category name and opens by itself if it is what failed validation.
+  Optional columns are hidden until toggled by the icon buttons above the
+  lines (`entry-rows-columns`): expense Description / Receipt no., withdrawal
+  Reason / MoMo reference, deposit Slip / Notes. Drawers are 520px, 760px
+  while one is shown; a hidden column that fails validation opens itself.
+  A hidden description keeps the category name; a withdrawal with Reason
+  hidden and empty is recorded as "Owner withdrawal 05 Dec 2026 14:30"
+  (Kigali time; shown = required).
 - **Activity card footer = where today's money is** (Cash / MoMo / Bank-card,
   `SessionActivityFeed::moneyFlows()`, from `computeLiveSummary()`). Credit
   sales are never money in; a bank deposit is "Moved to bank", not money out.

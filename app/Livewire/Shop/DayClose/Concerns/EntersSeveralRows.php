@@ -108,4 +108,19 @@ trait EntersSeveralRows
 
         return false;
     }
+
+    /**
+     * A hidden column that failed validation is opened so it can be fixed.
+     *
+     * @param array<string, string> $columns row field => the property showing it
+     */
+    protected function revealColumns(\Illuminate\Validation\ValidationException $e, array $columns): void
+    {
+        foreach (array_keys($e->errors()) as $key) {
+            $property = $columns[\Illuminate\Support\Str::afterLast($key, '.')] ?? null;
+            if ($property !== null) {
+                $this->{$property} = true;
+            }
+        }
+    }
 }

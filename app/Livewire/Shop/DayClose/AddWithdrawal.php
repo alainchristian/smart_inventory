@@ -8,6 +8,7 @@ use App\Services\DayClose\DailySessionService;
 use App\Services\DayClose\OwnerWithdrawalService;
 use App\Support\RowLock;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use Livewire\Component;
@@ -19,6 +20,14 @@ class AddWithdrawal extends Component
     #[Locked]
     public int  $dailySessionId = 0;
     public bool $inDrawer       = false;
+
+    // Optional columns, hidden until asked for. Anything typed is still saved.
+    public bool $showReason    = false;
+    public bool $showReference = false;
+
+    // Recorded, followed by the time of saving, when the reason column is hidden
+    // and nothing was typed
+    public const DEFAULT_REASON = 'Owner withdrawal';
 
     public function mount(int $dailySessionId): void
     {
@@ -48,16 +57,23 @@ class AddWithdrawal extends Component
 
     public function saveWithdrawals(): void
     {
-        $this->validateRows([
-            'method'        => 'required|in:cash,mobile_money',
-            'amount'        => 'required|integer|min:1',
-            'momoReference' => 'nullable|string|max:100',
-            'reason'        => 'required|string|max:500',
-        ], [
-            'amount.required' => 'Enter an amount.',
-            'amount.min'      => 'Enter an amount.',
-            'reason.required' => 'Give a reason.',
-        ]);
+        try {
+            $this->validateRows([
+                'method'        => 'required|in:cash,mobile_money',
+                'amount'        => 'required|integer|min:1',
+                'momoReference' => 'nullable|string|max:100',
+                // Asked for only while the column is on screen
+                'reason'        => ($this->showReason ? 'required' : 'nullable') . '|string|max:500',
+            ], [
+                'amount.required' => 'Enter an amount.',
+                'amount.min'      => 'Enter an amount.',
+                'reason.required' => 'Give a reason.',
+            ]);
+        } catch (ValidationException $e) {
+            $this->revealColumns($e, ['reason' => 'showReason', 'momoReference' => 'showReference']);
+
+            throw $e;
+        }
 
         $user = auth()->user();
 
@@ -73,10 +89,11 @@ class AddWithdrawal extends Component
                 }
 
                 $svc = app(OwnerWithdrawalService::class);
+                $defaultReason = self::DEFAULT_REASON . ' ' . business_now()->format('d M Y H:i');
                 foreach ($this->rows as $row) {
                     $svc->recordWithdrawal($session, [
                         'amount'         => (int) $row['amount'],
-                        'reason'         => $row['reason'],
+                        'reason'         => trim($row['reason']) ?: $defaultReason,
                         'method'         => $row['method'],
                         'momo_reference' => $row['momoReference'] ?: null,
                     ], $user);
