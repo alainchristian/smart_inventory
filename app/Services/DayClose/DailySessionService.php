@@ -125,6 +125,7 @@ class DailySessionService
         $cashRefunds = (int) (clone $refunds)->where('refund_method', 'cash')->sum('refund_amount');
         $momoRefunds = (int) (clone $refunds)->where('refund_method', 'mobile_money')->sum('refund_amount');
         $bankRefunds = (int) (clone $refunds)->whereIn('refund_method', ['card', 'bank_transfer'])->sum('refund_amount');
+        $cardRefunds = (int) (clone $refunds)->where('refund_method', 'card')->sum('refund_amount');
 
         // Expenses in this session
         // payment_method is a PG native enum — use ::text cast to avoid PDO binding type mismatch
@@ -156,6 +157,7 @@ class DailySessionService
         $cashRepayments  = (int) (clone $repaymentQuery)->where('payment_method', 'cash')->sum('amount');
         $momoRepayments  = (int) (clone $repaymentQuery)->where('payment_method', 'mobile_money')->sum('amount');
         $bankRepayments  = (int) (clone $repaymentQuery)->whereIn('payment_method', ['bank_transfer', 'card'])->sum('amount');
+        $cardRepayments  = (int) (clone $repaymentQuery)->where('payment_method', 'card')->sum('amount');
         $totalRepayments = (int) $repaymentQuery->sum('amount');
 
         // expected_cash: cash sales + cash repayments in; refunds/expenses/withdrawals/deposits out
@@ -196,6 +198,7 @@ class DailySessionService
             'total_refunds_cash'    => $cashRefunds,
             'total_refunds_momo'    => $momoRefunds,
             'total_refunds_bank'    => $bankRefunds,
+            'total_refunds_card'    => $cardRefunds,
             'total_expenses'        => $totalExpenses,
             'total_expenses_cash'   => $cashExpenses,
             'total_expenses_momo'   => $momoExpenses,
@@ -212,10 +215,39 @@ class DailySessionService
             'total_repayments_cash' => $cashRepayments,
             'total_repayments_momo' => $momoRepayments,
             'total_repayments_bank' => $bankRepayments,
+            'total_repayments_card' => $cardRepayments,
             'expected_cash'         => (int) $expectedCash,
             'momo_available'        => (int) $momoAvailable,
             'bank_available'        => (int) $bankAvailable,
             'total_expenses_bank'   => $bankExpenses,
+        ];
+    }
+
+    /**
+     * What each non-cash channel should pass on at closing: what came in that
+     * way, less what was paid out of it (for MoMo, deposits to the bank too).
+     * Takes a computeLiveSummary() result.
+     *
+     * @return array<string, array{in:int, out:int, expected:int}>
+     */
+    public function settlement(array $s): array
+    {
+        $channel = fn (int $in, int $out) => ['in' => $in, 'out' => $out, 'expected' => max(0, $in - $out)];
+
+        return [
+            'momo' => $channel(
+                $s['total_sales_momo'] + $s['total_repayments_momo'],
+                $s['total_refunds_momo'] + $s['total_expenses_momo'] + $s['total_withdrawals_momo'] + $s['momo_deposits'],
+            ),
+            'card' => $channel(
+                $s['total_sales_card'] + $s['total_repayments_card'],
+                $s['total_refunds_card'],
+            ),
+            'bank_transfer' => $channel(
+                $s['total_sales_bank_transfer'] + $s['total_repayments_bank'] - $s['total_repayments_card'],
+                $s['total_refunds_bank'] - $s['total_refunds_card'] + $s['total_expenses_bank'],
+            ),
+            'other' => $channel($s['total_sales_other'], 0),
         ];
     }
 

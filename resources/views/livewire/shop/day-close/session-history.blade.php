@@ -331,7 +331,7 @@
     $tone   = fn ($v) => $v > 0 ? 'var(--green)' : ($v < 0 ? 'var(--red)' : 'var(--text-dim)');
     // Non-cash channels whose settlement didn't match, in words
     $unsettled = collect($detail['check'] ?? [])->slice(1)->filter(fn ($c) => $c['diff'] !== 0)
-        ->map(fn ($c) => $c['label'] . ': ' . number_format(abs($c['diff'])) . ($c['diff'] < 0 ? ' less' : ' more') . ' settled than sold.')
+        ->map(fn ($c) => $c['label'] . ': ' . number_format(abs($c['diff'])) . ($c['diff'] < 0 ? ' less' : ' more') . ' settled than expected.')
         ->implode(' ');
     $withdrawals = $sess->ownerWithdrawals->whereNull('deleted_at');
     $deposits    = $sess->bankDeposits->whereNull('deleted_at');
@@ -417,7 +417,7 @@
                         </tbody>
                     </table>
                 </div>
-                <div class="sh-hint">Non-cash is compared with the sales taken that way, as at closing.</div>
+                <div class="sh-hint">Non-cash expected is what came in that way less what was paid out of it.</div>
 
                 <div class="sh-sec">Money by channel</div>
                 <div class="sh-tbl-wrap">

@@ -114,21 +114,22 @@ class SessionHistory extends Component
             'diff'     => (int) $session->cash_variance,
             'ref'      => null,
         ]];
-        // Non-cash, by the closing screen's rule: what was settled against the
-        // sales collected that way
+        // Non-cash, by the closing screen's rule: what was settled against what
+        // came in that way less what was paid out of it
+        $settle   = $service->settlement($summary);
         $channels = [
-            ['Mobile money', 'total_sales_momo', 'momo_settled', 'momo_settled_ref'],
-            ['Card', 'total_sales_card', 'card_settled', 'card_settled_ref'],
-            ['Bank transfer', 'total_sales_bank_transfer', 'bank_transfer_settled', 'bank_transfer_settled_ref'],
-            ['Other', 'total_sales_other', 'other_settled', 'other_settled_ref'],
+            ['Mobile money', 'momo', 'momo_settled', 'momo_settled_ref'],
+            ['Card', 'card', 'card_settled', 'card_settled_ref'],
+            ['Bank transfer', 'bank_transfer', 'bank_transfer_settled', 'bank_transfer_settled_ref'],
+            ['Other', 'other', 'other_settled', 'other_settled_ref'],
         ];
         foreach ($channels as $channel) {
-            [$label, $sales, $settled, $ref] = $channel;
-            $collected = (int) $session->{$sales};
-            $passedOn  = (int) $session->{$settled};
-            if ($collected || $passedOn) {
-                $check[] = ['label' => $label, 'expected' => $collected, 'actual' => $passedOn,
-                            'diff' => $passedOn - $collected, 'ref' => $session->{$ref}];
+            [$label, $key, $settled, $ref] = $channel;
+            $money    = $settle[$key];
+            $passedOn = (int) $session->{$settled};
+            if ($money['in'] || $money['out'] || $passedOn) {
+                $check[] = ['label' => $label, 'expected' => $money['expected'], 'actual' => $passedOn,
+                            'diff' => $passedOn - $money['expected'], 'ref' => $session->{$ref}];
             }
         }
 
@@ -137,7 +138,9 @@ class SessionHistory extends Component
             'flows'   => $service->moneyFlows($summary),
             'summary' => $summary,
             // Something was added or removed since closing
-            'changed' => $summary['expected_cash'] !== (int) $session->expected_cash,
+            'changed' => $summary['expected_cash'] !== (int) $session->expected_cash
+                || collect(['total_sales_momo', 'total_sales_card', 'total_sales_bank_transfer', 'total_sales_other'])
+                    ->contains(fn ($k) => $summary[$k] !== (int) $session->{$k}),
         ];
     }
 

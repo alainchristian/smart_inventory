@@ -2797,11 +2797,17 @@ data is locking, because two different people can collide the same way.
   balances (`total_refunds_momo`, `total_refunds_bank`), and card sales are in
   `bank_available`. "Reduce debt" refunds move no money.
 - **Session History drawer (2026-12-05):** verdict (cash and non-cash), Closing
-  check per channel (non-cash = settled vs sales by that method, the close
-  wizard's rule), Money by channel (`DailySessionService::moneyFlows`, shared
+  check per channel (the close wizard's rule, below), Money by channel (`DailySessionService::moneyFlows`, shared
   with the register; recomputed from records, with a note if they changed after
   closing), cash drawer, then entries tagged Cash / MoMo / Bank with references.
   The auto cash shortage is listed apart from expenses and left out of flows.
+- **Non-cash settlement rule (user decision, 2026-12-05):** expected per channel
+  = sales + repayments by that method, less its refunds, expenses, withdrawals
+  and (MoMo) deposits to bank, never below 0. One implementation:
+  `DailySessionService::settlement()`, used by the close wizard (prefill,
+  difference, notes requirement; an untouched prefill follows entries added
+  while closing) and Session History. It used to be sales only, so days closed
+  before this with money paid out of MoMo now show "more settled than expected".
 - Goods received note lists damaged / missing by product, no box codes (the
   picking list keeps them).
 - Flaky, not from this change: `TransferNotificationTest::

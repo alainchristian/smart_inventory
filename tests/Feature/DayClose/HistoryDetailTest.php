@@ -50,22 +50,23 @@ class HistoryDetailTest extends TestCase
         ], $manager);
         app(OwnerWithdrawalService::class)->recordWithdrawal($session, ['amount' => 5000, 'reason' => 'Family', 'method' => 'mobile_money', 'momo_reference' => 'TX9'], $manager);
 
-        // 70,000 expected in the drawer, 68,000 counted; 30,000 of the MoMo passed on
+        // 70,000 expected in the drawer, 68,000 counted. MoMo: 40,000 in, 12,000 out,
+        // so 28,000 is expected and 25,000 is passed on
         app(DailySessionService::class)->closeSession($session, [
-            'actual_cash_counted' => 68000, 'momo_settled' => 30000, 'momo_settled_ref' => 'ST-1',
+            'actual_cash_counted' => 68000, 'momo_settled' => 25000, 'momo_settled_ref' => 'ST-1',
         ], $manager);
 
         $component = Livewire::test(SessionHistory::class)->call('toggleExpand', $session->id);
         $detail = $component->viewData('detail');
 
         $this->assertSame(['Cash', 70000, 68000, -2000], array_values(array_slice($detail['check'][0], 0, 4)));
-        $this->assertSame(['Mobile money', 40000, 30000, -10000], array_values(array_slice($detail['check'][1], 0, 4)));
+        $this->assertSame(['Mobile money', 28000, 25000, -3000], array_values(array_slice($detail['check'][1], 0, 4)));
         $this->assertSame(60000, $detail['flows']['net']['cash']);   // the shortage is not money paid out
         $this->assertSame(28000, $detail['flows']['net']['momo']);   // 40,000 - 7,000 - 5,000
         $this->assertFalse($detail['changed']);
 
         $component->assertSee('Cash short')
-            ->assertSee('Mobile money: 10,000 less settled than sold.')
+            ->assertSee('Mobile money: 3,000 less settled than expected.')
             ->assertSee('ST-1')->assertSee('Receipt EL-88')->assertSee('Reference TX9')
             ->assertSee('Cash shortage')
             ->assertSee('1 · 7,000 RWF');                             // expenses without the shortage

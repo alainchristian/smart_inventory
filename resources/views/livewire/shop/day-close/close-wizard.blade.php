@@ -203,16 +203,18 @@
         ['Deposited to bank',   $s['cash_deposits'] ?? 0,           '−', 'var(--red)'],
     ];
 
+    $settle = $s ? app(\App\Services\DayClose\DailySessionService::class)->settlement($s) : [];
     $ncChannels = array_values(array_filter([
-        ['Mobile money',  'momoSettled',         'momoSettledRef',         $s['total_sales_momo'] ?? 0,  'var(--accent)',   true],
-        ['Card',          'cardSettled',         'cardSettledRef',         $cardAmt,                     'var(--text-sub)', $settingAllowCard || $cardAmt > 0],
-        ['Bank transfer', 'bankTransferSettled', 'bankTransferSettledRef', $bankAmt,                     'var(--violet)',   $settingAllowBankTransfer || $bankAmt > 0],
-        ['Other',         'otherSettled',        'otherSettledRef',        $s['total_sales_other'] ?? 0, 'var(--text-dim)', true],
-    ], fn ($c) => $c[5] && $c[3] > 0));
+        ['Mobile money',  'momoSettled',         'momoSettledRef',         $settle['momo'] ?? null,          'var(--accent)'],
+        ['Card',          'cardSettled',         'cardSettledRef',         $settle['card'] ?? null,          'var(--text-sub)'],
+        ['Bank transfer', 'bankTransferSettled', 'bankTransferSettledRef', $settle['bank_transfer'] ?? null, 'var(--violet)'],
+        ['Other',         'otherSettled',        'otherSettledRef',        $settle['other'] ?? null,         'var(--text-dim)'],
+    ], fn ($c) => $c[3] && ($c[3]['in'] || $c[3]['out'])));
     $creditSales  = $s['total_sales_credit'] ?? 0;
     $nonCashSales = ($s['total_sales_momo'] ?? 0) + $cardAmt + $bankAmt + ($s['total_sales_other'] ?? 0);
     $settledTotal = (int) $momoSettled + (int) $cardSettled + (int) $bankTransferSettled + (int) $otherSettled;
-    $settleDiffs  = collect($ncChannels)->mapWithKeys(fn ($c) => [$c[1] => (int) $c[3] - (int) $this->{$c[1]}])->filter();
+    $settleExpected = (int) collect($ncChannels)->sum(fn ($c) => $c[3]['expected']);
+    $settleDiffs  = collect($ncChannels)->mapWithKeys(fn ($c) => [$c[1] => $c[3]['expected'] - (int) $this->{$c[1]}])->filter();
 
     $steps = [1 => 'Sales', 2 => 'Movements', 3 => 'Cash count', 4 => 'Confirm'];
 @endphp
@@ -477,23 +479,28 @@
             @if (count($ncChannels))
                 <div class="cw-scroll"><table class="cw-table">
                     <thead>
-                        <tr><th>Channel</th><th style="text-align:right">Collected</th><th style="width:150px">Settled</th><th style="text-align:right">Difference</th><th style="width:170px">Reference</th></tr>
+                        <tr><th>Channel</th><th style="text-align:right">Expected</th><th style="width:150px">Settled</th><th style="text-align:right">Difference</th><th style="width:170px">Reference</th></tr>
                     </thead>
                     <tbody>
                         @foreach ($ncChannels as $__n)
-                            @php [$nLabel, $nField, $nRef, $nTotal, $nColor] = $__n; @endphp
+                            @php [$nLabel, $nField, $nRef, $nMoney, $nColor] = $__n; @endphp
                             <tr wire:key="nc-{{ $nField }}">
                                 <td class="cw-nc-name">
                                     <span class="cw-row-l"><span class="cw-dot" style="background:{{ $nColor }}"></span><span style="color:var(--text);font-weight:600">{{ $nLabel }}</span></span>
                                 </td>
-                                <td style="text-align:right" class="cw-row-v">{{ number_format($nTotal) }}</td>
+                                <td style="text-align:right" class="cw-row-v">
+                                    {{ number_format($nMoney['expected']) }}
+                                    @if ($nMoney['out'])
+                                        <div style="font-family:var(--font);font-size:11px;font-weight:500;color:var(--text-dim);white-space:nowrap">{{ number_format($nMoney['in']) }} in · {{ number_format($nMoney['out']) }} out</div>
+                                    @endif
+                                </td>
                                 <td><x-money-input class="cw-num" wire:model.blur="{{ $nField }}" aria-label="{{ $nLabel }} settled" /></td>
                                 @php $nDiff = $settleDiffs[$nField] ?? 0; @endphp
                                 <td style="text-align:right" class="cw-row-v">
                                     @if ($nDiff === 0)
                                         <span style="color:var(--green)">Matches</span>
                                     @else
-                                        <span style="color:var(--amber)" title="{{ $nDiff > 0 ? 'Collected but not passed on' : 'Passed on more than was collected' }}">{{ $nDiff > 0 ? '−' : '+' }}{{ number_format(abs($nDiff)) }}</span>
+                                        <span style="color:var(--amber)" title="{{ $nDiff > 0 ? 'Expected but not passed on' : 'Passed on more than expected' }}">{{ $nDiff > 0 ? '−' : '+' }}{{ number_format(abs($nDiff)) }}</span>
                                     @endif
                                 </td>
                                 <td><input type="text" class="cw-num" style="text-align:left;font-size:13px" wire:model.blur="{{ $nRef }}" placeholder="Txn ID" aria-label="{{ $nLabel }} reference"></td>
@@ -503,7 +510,7 @@
                 </table></div>
                 @if ($settleDiffs->isNotEmpty())
                     <p class="cw-hint" style="margin:0;padding:10px 16px;border-top:1px solid var(--border);color:var(--amber)">
-                        Settled doesn't match what was collected. Explain why in the closing notes below — e.g. money still on the shop's MoMo, a transfer fee, a reversed payment, or a sale recorded under the wrong method.
+                        Settled doesn't match what is expected. Explain why in the closing notes below — e.g. money still on the shop's MoMo, a transfer fee, a reversed payment, or a sale recorded under the wrong method.
                     </p>
                 @endif
             @endif
@@ -654,8 +661,8 @@
                 <div class="cw-row"><span class="cw-row-l">Variance</span><span class="cw-var-pill" style="background:{{ $vDim }};color:{{ $vColor }}">{{ $vText }}</span></div>
                 <div class="cw-row"><span class="cw-row-l">Sent to owner (MoMo)</span><span class="cw-row-v">{{ number_format($toOwner) }}</span></div>
                 <div class="cw-row"><span class="cw-row-l">Retained in drawer</span><span class="cw-row-v">{{ number_format($retained) }}</span></div>
-                @if ($nonCashSales > 0)
-                    <div class="cw-row"><span class="cw-row-l">Non-cash settled</span><span class="cw-row-v">{{ number_format($settledTotal) }} <span style="color:var(--text-dim);font-weight:500">/ {{ number_format($nonCashSales) }}</span></span></div>
+                @if (count($ncChannels))
+                    <div class="cw-row"><span class="cw-row-l">Non-cash settled</span><span class="cw-row-v">{{ number_format($settledTotal) }} <span style="color:var(--text-dim);font-weight:500">/ {{ number_format($settleExpected) }}</span></span></div>
                 @endif
                 @if ($variance < 0)
                     <p class="cw-hint" style="padding:8px 22px 0;margin:0;color:var(--red)">The shortage of {{ number_format(abs($variance)) }} RWF will be recorded as a cash-shortage expense.</p>

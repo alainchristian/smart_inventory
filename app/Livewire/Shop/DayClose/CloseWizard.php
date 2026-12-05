@@ -96,10 +96,22 @@ class CloseWizard extends Component
         $this->settingAllowBankTransfer = $svc->allowBankTransferPayment();
 
         // Pre-fill non-cash settlements from live summary (intentionally pre-filled)
-        $this->momoSettled          = $this->summary['total_sales_momo']          ?? 0;
-        $this->cardSettled          = $this->summary['total_sales_card']          ?? 0;
-        $this->otherSettled         = $this->summary['total_sales_other']         ?? 0;
-        $this->bankTransferSettled  = $this->summary['total_sales_bank_transfer'] ?? 0;
+        foreach ($this->expectedSettlements() as $field => $expected) {
+            $this->{$field} = $expected;
+        }
+    }
+
+    /** What each settlement field should hold, by field name. */
+    private function expectedSettlements(): array
+    {
+        $c = app(DailySessionService::class)->settlement($this->summary);
+
+        return [
+            'momoSettled'         => $c['momo']['expected'],
+            'cardSettled'         => $c['card']['expected'],
+            'bankTransferSettled' => $c['bank_transfer']['expected'],
+            'otherSettled'        => $c['other']['expected'],
+        ];
     }
 
     public function nextStep(): void
@@ -162,22 +174,23 @@ class CloseWizard extends Component
         }
 
         if ($this->hasSettlementDifference() && trim($this->notes) === '') {
-            $this->addError('notes', "Non-cash settled doesn't match what was collected — explain the difference.");
+            $this->addError('notes', "Non-cash settled doesn't match what is expected — explain the difference.");
             return false;
         }
 
         return true;
     }
 
-    /** Any non-cash channel where what was passed on differs from what was collected. */
+    /** Any non-cash channel where what was passed on differs from what is expected. */
     private function hasSettlementDifference(): bool
     {
-        $s = $this->summary;
+        foreach ($this->expectedSettlements() as $field => $expected) {
+            if ((int) $this->{$field} !== $expected) {
+                return true;
+            }
+        }
 
-        return (int) $this->momoSettled         !== (int) ($s['total_sales_momo'] ?? 0)
-            || (int) $this->cardSettled         !== (int) ($s['total_sales_card'] ?? 0)
-            || (int) $this->bankTransferSettled !== (int) ($s['total_sales_bank_transfer'] ?? 0)
-            || (int) $this->otherSettled        !== (int) ($s['total_sales_other'] ?? 0);
+        return false;
     }
 
     public function updatedActualCashCounted(): void
@@ -244,7 +257,14 @@ class CloseWizard extends Component
     {
         $session = DailySession::find($this->dailySessionId);
         if ($session) {
+            $before             = $this->expectedSettlements();
             $this->summary      = app(DailySessionService::class)->computeLiveSummary($session);
+            // An untouched pre-fill follows the new figures; a typed amount stays
+            foreach ($this->expectedSettlements() as $field => $expected) {
+                if ((int) $this->{$field} === $before[$field]) {
+                    $this->{$field} = $expected;
+                }
+            }
             $this->cashVariance = (int) $this->actualCashCounted - ($this->summary['expected_cash'] ?? 0);
             $this->cashRetained = max(0, (int) $this->actualCashCounted - (int) $this->cashToOwnerMomo);
         }
