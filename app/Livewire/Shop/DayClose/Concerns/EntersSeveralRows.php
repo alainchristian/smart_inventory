@@ -1,0 +1,111 @@
+<?php
+
+namespace App\Livewire\Shop\DayClose\Concerns;
+
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * Several entries in one form, saved together. Rows are keyed by a stable
+ * string ('r…'), not by position, so removing one never re-binds the inputs
+ * of the others.
+ */
+trait EntersSeveralRows
+{
+    public const MAX_ROWS = 30;
+
+    public array $rows = [];
+
+    /** The fields of an empty row. */
+    abstract protected function blankRow(): array;
+
+    /** Has the user put anything in this row? */
+    abstract protected function rowIsFilled(array $row): bool;
+
+    public function addRow(): void
+    {
+        if (count($this->rows) < self::MAX_ROWS) {
+            $this->rows['r' . Str::lower(Str::random(8))] = $this->blankRow();
+        }
+    }
+
+    public function removeRow(string $key): void
+    {
+        unset($this->rows[$key]);
+        $this->resetErrorBag();
+
+        if ($this->rows === []) {
+            $this->addRow();
+        }
+    }
+
+    protected function resetRows(): void
+    {
+        $this->rows = [];
+        $this->addRow();
+    }
+
+    /**
+     * Validate every row at once. Rows left untouched are dropped, unless they
+     * are all there is (then the user needs to see what's missing).
+     */
+    protected function validateRows(array $rules, array $messages = []): void
+    {
+        // $rows comes from the browser: keep only known fields, as text
+        $blank = $this->blankRow();
+        $this->rows = array_map(
+            fn ($row) => array_map(
+                fn ($value) => is_scalar($value) ? (string) $value : '',
+                array_merge($blank, array_intersect_key((array) $row, $blank))
+            ),
+            array_slice($this->rows, 0, self::MAX_ROWS, true)
+        );
+
+        $filled = array_filter($this->rows, fn ($row) => $this->rowIsFilled($row));
+        if ($filled !== []) {
+            $this->rows = $filled;
+        } elseif ($this->rows === []) {
+            $this->addRow();
+        }
+
+        $prefixed = [];
+        foreach ($rules as $field => $rule) {
+            $prefixed["rows.*.$field"] = $rule;
+        }
+        $prefixedMessages = [];
+        foreach ($messages as $key => $message) {
+            $prefixedMessages["rows.*.$key"] = $message;
+        }
+
+        try {
+            $this->validate($prefixed, $prefixedMessages);
+        } catch (ValidationException $e) {
+            $this->dispatch('rows-invalid');
+            throw $e;
+        }
+    }
+
+    /**
+     * The balance has to cover all rows together, not each on its own. Marks
+     * the first row that takes the channel below zero.
+     */
+    protected function overdraws(string $field, int $available, string $label, ?callable $only = null): bool
+    {
+        $spent = 0;
+        foreach ($this->rows as $key => $row) {
+            if ($only && ! $only($row)) {
+                continue;
+            }
+            $amount = (int) ($row[$field] ?? 0);
+            $spent += $amount;
+            if ($amount > 0 && $spent > $available) {
+                $this->addError("rows.$key.$field", "Not enough $label: " . number_format(max(0, $available)) . ' RWF available for all entries together.');
+                $this->dispatch('rows-invalid');
+
+                return true;
+            }
+        }
+
+        return false;
+    }
+}

@@ -2,20 +2,23 @@
 
 namespace App\Livewire\Shop\DayClose;
 
+use App\Livewire\Shop\DayClose\Concerns\EntersSeveralRows;
 use App\Models\DailySession;
 use App\Services\DayClose\BankDepositService;
 use App\Services\DayClose\DailySessionService;
+use App\Support\RowLock;
+use Illuminate\Support\Facades\DB;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use Livewire\Component;
 
 class AddBankDeposit extends Component
 {
-    public int    $dailySessionId = 0;
-    public string $amount         = '';
-    public string $source         = 'cash';
-    public string $bankReference  = '';
-    public string $notes          = '';
-    public bool   $inDrawer       = false;
+    use EntersSeveralRows;
+
+    #[Locked]
+    public int  $dailySessionId = 0;
+    public bool $inDrawer       = false;
 
     public function mount(int $dailySessionId): void
     {
@@ -30,46 +33,69 @@ class AddBankDeposit extends Component
         }
 
         $this->dailySessionId = $dailySessionId;
+        $this->resetRows();
     }
 
-    public function saveDeposit(): void
+    protected function blankRow(): array
     {
-        $this->validate([
-            'amount'        => 'required|numeric|min:1',
+        return ['source' => 'cash', 'amount' => '', 'bankReference' => '', 'notes' => ''];
+    }
+
+    protected function rowIsFilled(array $row): bool
+    {
+        return trim($row['amount'] . $row['bankReference'] . $row['notes']) !== '';
+    }
+
+    public function saveDeposits(): void
+    {
+        $this->validateRows([
+            'amount'        => 'required|integer|min:1',
             'source'        => 'required|in:cash,mobile_money',
             'bankReference' => 'nullable|string|max:100',
             'notes'         => 'nullable|string|max:500',
+        ], [
+            'amount.required' => 'Enter an amount.',
+            'amount.min'      => 'Enter an amount.',
         ]);
 
-        $user    = auth()->user();
-        $session = DailySession::findOrFail($this->dailySessionId);
-
-        // Balance check — can only deposit from a channel that has funds
-        $summary = app(DailySessionService::class)->computeLiveSummary($session);
-        $amount  = (int) $this->amount;
-        if ($this->source === 'cash' && $amount > $summary['expected_cash']) {
-            $this->addError('amount', 'Exceeds cash in drawer (' . number_format($summary['expected_cash']) . ' RWF).');
-            return;
-        }
-        if ($this->source === 'mobile_money' && $amount > $summary['momo_available']) {
-            $this->addError('amount', 'Exceeds MoMo balance (' . number_format($summary['momo_available']) . ' RWF).');
-            return;
-        }
+        $user = auth()->user();
 
         try {
-            app(BankDepositService::class)->recordDeposit($session, [
-                'amount'         => (int) $this->amount,
-                'source'         => $this->source,
-                'bank_reference' => $this->bankReference ?: null,
-                'notes'          => $this->notes ?: null,
-            ], $user);
+            $saved = DB::transaction(function () use ($user) {
+                $session = DailySession::findOrFail($this->dailySessionId);
+                RowLock::fresh($session);
 
-            $this->reset(['amount', 'bankReference', 'notes']);
-            $this->dispatch('deposit-added');
-            $this->dispatch('notification', ['type' => 'success', 'message' => 'Bank deposit recorded.']);
+                // Balance check — can only deposit from a channel that has funds
+                $summary = app(DailySessionService::class)->computeLiveSummary($session);
+                if ($this->overdraws('amount', $summary['expected_cash'], 'cash in the drawer', fn ($row) => $row['source'] === 'cash')
+                    || $this->overdraws('amount', $summary['momo_available'], 'MoMo balance', fn ($row) => $row['source'] === 'mobile_money')) {
+                    return 0;
+                }
+
+                foreach ($this->rows as $row) {
+                    app(BankDepositService::class)->recordDeposit($session, [
+                        'amount'         => (int) $row['amount'],
+                        'source'         => $row['source'],
+                        'bank_reference' => $row['bankReference'] ?: null,
+                        'notes'          => $row['notes'] ?: null,
+                    ], $user);
+                }
+
+                return count($this->rows);
+            });
         } catch (\Exception $e) {
             $this->dispatch('notification', ['type' => 'error', 'message' => $e->getMessage()]);
+
+            return;
         }
+
+        if ($saved === 0) {
+            return;
+        }
+
+        $this->resetRows();
+        $this->dispatch('deposit-added');
+        $this->dispatch('notification', ['type' => 'success', 'message' => $saved === 1 ? 'Bank deposit recorded.' : "$saved bank deposits recorded."]);
     }
 
     #[On('expense-added')]

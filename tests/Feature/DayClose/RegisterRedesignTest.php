@@ -113,11 +113,13 @@ class RegisterRedesignTest extends TestCase
         // Record a cash expense from the drawer form
         Livewire::actingAs($this->manager)
             ->test(AddExpense::class, ['dailySessionId' => $session->id, 'inDrawer' => true])
-            ->set('categoryId', $this->categoryId)
-            ->set('amount', '10000')
-            ->set('description', 'Cleaning supplies')
-            ->set('paymentMethod', 'cash')
-            ->call('saveExpense')
+            ->tap(function ($form) {
+                $key = array_key_first($form->get('rows'));
+                $form->set("rows.$key.categoryId", (string) $this->categoryId)
+                    ->set("rows.$key.amount", '10000')
+                    ->set("rows.$key.description", 'Cleaning supplies');
+            })
+            ->call('saveExpenses')
             ->assertHasNoErrors()
             ->assertDispatched('expense-added')
             ->assertDispatched('notification');

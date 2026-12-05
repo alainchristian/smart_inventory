@@ -1,0 +1,146 @@
+<?php
+
+namespace Tests\Feature\DayClose;
+
+use App\Livewire\Shop\DayClose\AddBankDeposit;
+use App\Livewire\Shop\DayClose\AddExpense;
+use App\Livewire\Shop\DayClose\AddWithdrawal;
+use App\Models\BankDeposit;
+use App\Models\DailySession;
+use App\Models\Expense;
+use App\Models\OwnerWithdrawal;
+use App\Models\User;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\DB;
+use Livewire\Livewire;
+use Tests\TestCase;
+
+/** Several expenses / withdrawals / deposits entered together and saved at once. */
+class SeveralEntriesTest extends TestCase
+{
+    use DatabaseTransactions;
+
+    private User $manager;
+    private DailySession $session;
+    private int $categoryId;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $u = uniqid();
+        $now = now();
+        $shopId = DB::table('shops')->insertGetId([
+            'name' => "Rows Test $u", 'code' => 'M' . substr($u, -8), 'is_active' => true, 'created_at' => $now, 'updated_at' => $now,
+        ]);
+        $this->manager = User::forceCreate([
+            'name' => 'Rows Tester', 'email' => "rows$u@example.test", 'password' => 'x',
+            'role' => 'shop_manager', 'location_type' => 'shop', 'location_id' => $shopId,
+        ]);
+        $this->session = DailySession::forceCreate([
+            'shop_id' => $shopId, 'session_date' => business_today()->toDateString(), 'status' => 'open',
+            'opening_balance' => 50000, 'opened_by' => $this->manager->id, 'opened_at' => $now,
+        ]);
+        $this->categoryId = DB::table('expense_categories')->insertGetId([
+            'name' => "Transport $u", 'applies_to' => 'both', 'is_active' => true, 'sort_order' => 0, 'created_at' => $now, 'updated_at' => $now,
+        ]);
+    }
+
+    /** Mount a form and fill one row per array given. */
+    private function form(string $component, array $rows)
+    {
+        $form = Livewire::actingAs($this->manager)->test($component, ['dailySessionId' => $this->session->id, 'inDrawer' => true]);
+
+        foreach ($rows as $i => $fields) {
+            if ($i > 0) {
+                $form->call('addRow');
+            }
+            $key = array_key_last($form->get('rows'));
+            foreach ($fields as $field => $value) {
+                $form->set("rows.$key.$field", (string) $value);
+            }
+        }
+
+        return $form;
+    }
+
+    private function expense(int $amount): array
+    {
+        return ['categoryId' => $this->categoryId, 'amount' => $amount];
+    }
+
+    public function test_several_expenses_are_saved_together(): void
+    {
+        $form = $this->form(AddExpense::class, [$this->expense(10000), $this->expense(5000)])
+            ->assertSee('Save 2 expenses')
+            ->assertSee('35,000')            // cash left after both
+            ->call('addRow')                 // a third left untouched is ignored
+            ->call('saveExpenses')
+            ->assertHasNoErrors()
+            ->assertDispatched('expense-added');
+
+        $saved = Expense::where('daily_session_id', $this->session->id)->orderBy('amount')->get();
+        $this->assertSame([5000, 10000], $saved->map(fn ($e) => (int) $e->amount)->all());
+        $this->assertCount(1, $form->get('rows'));
+        // The description was filled from the category
+        $this->assertStringStartsWith('Transport', $saved->first()->description);
+    }
+
+    public function test_one_bad_row_saves_nothing(): void
+    {
+        $form = $this->form(AddExpense::class, [$this->expense(10000), ['amount' => 2000]]);
+        $second = array_key_last($form->get('rows'));
+
+        $form->call('saveExpenses')
+            ->assertHasErrors("rows.$second.categoryId")
+            ->assertNotDispatched('expense-added');
+
+        $this->assertSame(0, Expense::where('daily_session_id', $this->session->id)->count());
+    }
+
+    public function test_the_balance_has_to_cover_all_rows_together(): void
+    {
+        // Each fits in the 50,000 drawer; together they don't
+        $form = $this->form(AddExpense::class, [$this->expense(30000), $this->expense(30000)]);
+        $second = array_key_last($form->get('rows'));
+        $form->call('saveExpenses')->assertHasErrors("rows.$second.amount");
+        $this->assertSame(0, Expense::where('daily_session_id', $this->session->id)->count());
+
+        $form = $this->form(AddWithdrawal::class, [
+            ['cashAmount' => 30000, 'reason' => 'A'], ['cashAmount' => 30000, 'reason' => 'B'],
+        ]);
+        $second = array_key_last($form->get('rows'));
+        $form->call('saveWithdrawals')->assertHasErrors("rows.$second.cashAmount");
+        $this->assertSame(0, OwnerWithdrawal::where('daily_session_id', $this->session->id)->count());
+
+        $form = $this->form(AddBankDeposit::class, [['amount' => 30000], ['amount' => 30000]]);
+        $second = array_key_last($form->get('rows'));
+        $form->call('saveDeposits')->assertHasErrors("rows.$second.amount");
+        $this->assertSame(0, BankDeposit::where('daily_session_id', $this->session->id)->count());
+    }
+
+    public function test_several_withdrawals_and_deposits(): void
+    {
+        $this->form(AddWithdrawal::class, [['cashAmount' => 10000, 'reason' => 'School'], ['cashAmount' => 5000, 'reason' => 'Food']])
+            ->call('saveWithdrawals')->assertHasNoErrors()->assertDispatched('withdrawal-added');
+
+        $this->form(AddBankDeposit::class, [['amount' => 20000, 'bankReference' => 'S1'], ['amount' => 15000, 'bankReference' => 'S2']])
+            ->call('saveDeposits')->assertHasNoErrors()->assertDispatched('deposit-added');
+
+        $this->assertSame(15000, (int) OwnerWithdrawal::where('daily_session_id', $this->session->id)->sum('amount'));
+        $this->assertSame(35000, (int) BankDeposit::where('daily_session_id', $this->session->id)->sum('amount'));
+    }
+
+    public function test_a_row_can_be_removed_and_one_always_remains(): void
+    {
+        $form = $this->form(AddBankDeposit::class, [['amount' => 1000], ['amount' => 2000]]);
+        [$first, $second] = array_keys($form->get('rows'));
+
+        $form->call('removeRow', $first);
+        $this->assertSame([$second], array_keys($form->get('rows')));
+        $this->assertSame('2000', $form->get("rows.$second.amount"));
+
+        $form->call('removeRow', $second);
+        $this->assertCount(1, $form->get('rows'));
+    }
+}

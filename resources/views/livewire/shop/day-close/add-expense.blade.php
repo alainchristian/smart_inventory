@@ -34,70 +34,96 @@
 }
 </style>
 
-<form wire:submit="saveExpense">
-    <div class="ae-field">
-        <label class="ae-label" for="ae-cat-{{ $this->getId() }}">Category <span>*</span></label>
-        <select id="ae-cat-{{ $this->getId() }}" wire:model.live="categoryId" class="ae-input">
-            <option value="0">Select a category…</option>
-            @foreach ($categories as $cat)
-                <option value="{{ $cat->id }}">{{ $cat->name }}</option>
-            @endforeach
-        </select>
-        @error('categoryId') <div class="ae-error">Choose a category.</div> @enderror
-    </div>
+@include('livewire.shop.day-close.partials.entry-rows-styles')
 
-    <div class="ae-field">
-        <label class="ae-label" for="ae-amt-{{ $this->getId() }}">Amount <span>*</span></label>
-        <div class="ae-money">
-            <x-money-input id="ae-amt-{{ $this->getId() }}" wire:model="amount" placeholder="0" class="ae-input" />
-            <span class="ae-money-u">RWF</span>
+<form wire:submit="saveExpenses" novalidate
+      x-on:rows-invalid.window="setTimeout(() => $el.querySelector('[data-error]')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 60)">
+    @foreach ($rows as $key => $row)
+        <div class="rw-row" wire:key="row-{{ $key }}">
+            @if (count($rows) > 1)
+                <div class="rw-head">
+                    <span class="rw-title">Expense {{ $loop->iteration }}</span>
+                    <button type="button" class="rw-remove" wire:click="removeRow('{{ $key }}')">Remove</button>
+                </div>
+            @endif
+            <div class="ae-field">
+                <label class="ae-label" for="ae-cat-{{ $key }}">Category <span>*</span></label>
+                <select id="ae-cat-{{ $key }}" wire:model.live="rows.{{ $key }}.categoryId" class="ae-input">
+                    <option value="0">Select a category…</option>
+                    @foreach ($categories as $cat)
+                        <option value="{{ $cat->id }}">{{ $cat->name }}</option>
+                    @endforeach
+                </select>
+                @error("rows.$key.categoryId") <div class="ae-error" data-error>{{ $message }}</div> @enderror
+            </div>
+
+            <div class="ae-field">
+                <label class="ae-label" for="ae-amt-{{ $key }}">Amount <span>*</span></label>
+                <div class="ae-money">
+                    <x-money-input id="ae-amt-{{ $key }}" wire:model.live.debounce.400ms="rows.{{ $key }}.amount" placeholder="0" class="ae-input" />
+                    <span class="ae-money-u">RWF</span>
+                </div>
+                @error("rows.$key.amount") <div class="ae-error" data-error>{{ $message }}</div> @enderror
+            </div>
+
+            <div class="ae-field">
+                <label class="ae-label">Paid with</label>
+                <div class="ae-seg">
+                    @foreach (['cash' => 'Cash', 'mobile_money' => 'MoMo', 'bank_transfer' => 'Bank', 'other' => 'Other'] as $method => $label)
+                        <button type="button" class="{{ $row['paymentMethod'] === $method ? 'active' : '' }}" wire:click="$set('rows.{{ $key }}.paymentMethod', '{{ $method }}')">{{ $label }}</button>
+                    @endforeach
+                </div>
+            </div>
+
+            <div class="ae-field">
+                <label class="ae-label" for="ae-desc-{{ $key }}">Description <span>*</span></label>
+                <input id="ae-desc-{{ $key }}" type="text" wire:model="rows.{{ $key }}.description" placeholder="What was this for?" class="ae-input">
+                @error("rows.$key.description") <div class="ae-error" data-error>{{ $message }}</div> @enderror
+            </div>
+
+            <div class="ae-field">
+                <label class="ae-label" for="ae-ref-{{ $key }}">Receipt reference <em>(optional)</em></label>
+                <input id="ae-ref-{{ $key }}" type="text" wire:model="rows.{{ $key }}.receiptReference" placeholder="Receipt or invoice number" class="ae-input" style="font-family:var(--mono)">
+            </div>
         </div>
-        @error('amount') <div class="ae-error">{{ $message }}</div> @enderror
-    </div>
+    @endforeach
 
-    <div class="ae-field">
-        <label class="ae-label">Paid with</label>
-        <div class="ae-seg">
-            @foreach (['cash' => 'Cash', 'mobile_money' => 'MoMo', 'bank_transfer' => 'Bank', 'other' => 'Other'] as $key => $label)
-                <button type="button" class="{{ $paymentMethod === $key ? 'active' : '' }}" wire:click="$set('paymentMethod', '{{ $key }}')">{{ $label }}</button>
+    @if (count($rows) < $this::MAX_ROWS)
+        <button type="button" class="rw-add" wire:click="addRow" wire:loading.attr="disabled" wire:target="addRow">+ Add another expense</button>
+    @endif
+
+    @php
+        $channels = ['cash' => ['Cash left in drawer', 'expected_cash'], 'mobile_money' => ['MoMo left', 'momo_available'], 'bank_transfer' => ['Bank left', 'bank_available']];
+        $entered  = collect($rows)->groupBy('paymentMethod')->map(fn ($g) => $g->sum(fn ($r) => (int) $r['amount']));
+        $used     = collect($rows)->pluck('paymentMethod')->unique();
+    @endphp
+    <div class="rw-foot {{ $inDrawer ? 'stick' : '' }}">
+        <div class="rw-sum">
+            @if (count($rows) > 1)
+                <div><span>Total of {{ count($rows) }} expenses</span><b>{{ number_format($entered->sum()) }} RWF</b></div>
+            @endif
+            @foreach ($channels as $method => $channel)
+                @php
+                    [$label, $balance] = $channel;
+                    $left = $summary[$balance] - ($entered[$method] ?? 0);
+                @endphp
+                @if ($used->contains($method))
+                    <div><span>{{ $label }}</span><b style="{{ $left < 0 ? 'color:var(--red)' : '' }}">{{ number_format($left) }} RWF</b></div>
+                @endif
             @endforeach
         </div>
-        @php
-            $avail = match ($paymentMethod) {
-                'cash'          => ['Cash in drawer', $summary['expected_cash']],
-                'mobile_money'  => ['MoMo available', $summary['momo_available']],
-                'bank_transfer' => ['Bank available', $summary['bank_available']],
-                default         => null,
-            };
-        @endphp
-        @if ($avail)
-            <div class="ae-hint">{{ $avail[0] }}: <b style="font-family:var(--mono);color:{{ $avail[1] > 0 ? 'var(--text-sub)' : 'var(--red)' }}">{{ number_format($avail[1]) }} RWF</b></div>
-        @endif
-    </div>
-
-    <div class="ae-field">
-        <label class="ae-label" for="ae-desc-{{ $this->getId() }}">Description <span>*</span></label>
-        <input id="ae-desc-{{ $this->getId() }}" type="text" wire:model="description" placeholder="What was this for?" class="ae-input">
-        <div class="ae-hint">Starts with the category — add any detail after it.</div>
-        @error('description') <div class="ae-error">{{ $message }}</div> @enderror
-    </div>
-
-    <div class="ae-field">
-        <label class="ae-label" for="ae-ref-{{ $this->getId() }}">Receipt reference <em>(optional)</em></label>
-        <input id="ae-ref-{{ $this->getId() }}" type="text" wire:model="receiptReference" placeholder="Receipt or invoice number" class="ae-input" style="font-family:var(--mono)">
-    </div>
-
-    <div class="ae-actions">
-        @if ($inDrawer)
-            <button type="button" class="ae-btn ae-btn-ghost" @click="$dispatch('dc-record-close')">Cancel</button>
-        @endif
-        <button type="submit" class="ae-btn ae-btn-primary" wire:loading.attr="disabled" wire:target="saveExpense">
-            <span wire:loading.remove wire:target="saveExpense">Save expense</span>
-            <span wire:loading.flex wire:target="saveExpense" style="align-items:center;gap:6px">
-                <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24" style="animation:ae-spin 1s linear infinite"><path d="M21 12a9 9 0 11-6.219-8.56"/></svg>
-                Saving…
-            </span>
-        </button>
+        <div class="ae-actions">
+            @if ($inDrawer)
+                <button type="button" class="ae-btn ae-btn-ghost" @click="$dispatch('dc-record-close')">Cancel</button>
+            @endif
+            <button type="submit" class="ae-btn ae-btn-primary" wire:loading.attr="disabled" wire:target="saveExpenses">
+                <span wire:loading.remove wire:target="saveExpenses">{{ count($rows) > 1 ? 'Save ' . count($rows) . ' expenses' : 'Save expense' }}</span>
+                <span wire:loading.flex wire:target="saveExpenses" style="display:none;align-items:center;gap:6px">
+                    <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24" style="animation:ae-spin 1s linear infinite"><path d="M21 12a9 9 0 11-6.219-8.56"/></svg>
+                    Saving…
+                </span>
+            </button>
+        </div>
     </div>
 </form>
 </div>

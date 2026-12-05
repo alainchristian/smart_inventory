@@ -66,19 +66,20 @@ class CloseFeedbackTest extends TestCase
         $mName     = DB::table('expense_categories')->where('id', $meals)->value('name');
 
         $c = Livewire::actingAs($this->manager)
-            ->test(AddExpense::class, ['dailySessionId' => $this->makeSession(business_today()->toDateString())])
-            ->set('categoryId', $transport)
-            ->assertSet('description', $tName);
+            ->test(AddExpense::class, ['dailySessionId' => $this->makeSession(business_today()->toDateString())]);
+        $row = 'rows.' . array_key_first($c->get('rows'));
+
+        $c->set("$row.categoryId", (string) $transport)->assertSet("$row.description", $tName);
 
         // User adds detail, then switches category — only the prefix changes
-        $c->set('description', $tName . ' - to Kicukiro')
-            ->set('categoryId', $meals)
-            ->assertSet('description', $mName . ' - to Kicukiro');
+        $c->set("$row.description", $tName . ' - to Kicukiro')
+            ->set("$row.categoryId", (string) $meals)
+            ->assertSet("$row.description", $mName . ' - to Kicukiro');
 
         // A fully custom description is left alone
-        $c->set('description', 'Lunch for 3 staff')
-            ->set('categoryId', $transport)
-            ->assertSet('description', 'Lunch for 3 staff');
+        $c->set("$row.description", 'Lunch for 3 staff')
+            ->set("$row.categoryId", (string) $transport)
+            ->assertSet("$row.description", 'Lunch for 3 staff');
     }
 
     public function test_settlement_difference_requires_a_note(): void

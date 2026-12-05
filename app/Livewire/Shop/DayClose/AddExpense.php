@@ -2,26 +2,24 @@
 
 namespace App\Livewire\Shop\DayClose;
 
+use App\Livewire\Shop\DayClose\Concerns\EntersSeveralRows;
 use App\Models\DailySession;
 use App\Models\ExpenseCategory;
 use App\Services\DayClose\DailySessionService;
 use App\Services\DayClose\ExpenseService;
+use App\Support\RowLock;
+use Illuminate\Support\Facades\DB;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use Livewire\Component;
 
 class AddExpense extends Component
 {
-    public int $dailySessionId = 0;
-    public int $categoryId = 0;
-    public string $amount = '';
-    public string $description = '';
-    public string $paymentMethod = 'cash';
-    public string $receiptReference = '';
-    public bool $inDrawer = false;
+    use EntersSeveralRows;
 
-    // Category name last copied into the description, so a category change
-    // can swap it without wiping what the user typed after it.
-    public string $autoDescription = '';
+    #[Locked]
+    public int $dailySessionId = 0;
+    public bool $inDrawer = false;
 
     public function mount(int $dailySessionId): void
     {
@@ -36,68 +34,107 @@ class AddExpense extends Component
         }
 
         $this->dailySessionId = $dailySessionId;
+        $this->resetRows();
     }
 
-    public function updatedCategoryId(): void
+    protected function blankRow(): array
     {
-        $name = (string) ExpenseCategory::whereKey($this->categoryId)->value('name');
-        $old  = $this->autoDescription;
-        $desc = $this->description;
+        // autoDescription: category name last copied into the description, so a
+        // category change can swap it without wiping what was typed after it.
+        return [
+            'categoryId' => '0', 'amount' => '', 'description' => '',
+            'paymentMethod' => 'cash', 'receiptReference' => '', 'autoDescription' => '',
+        ];
+    }
+
+    protected function rowIsFilled(array $row): bool
+    {
+        return (int) $row['categoryId'] > 0 || $row['amount'] !== ''
+            || trim($row['description']) !== '' || trim($row['receiptReference']) !== '';
+    }
+
+    public function updatedRows($value, ?string $path = null): void
+    {
+        [$key, $field] = array_pad(explode('.', (string) $path, 2), 2, null);
+        if ($field !== 'categoryId' || ! isset($this->rows[$key])) {
+            return;
+        }
+
+        $name = (string) ExpenseCategory::whereKey((int) $value)->value('name');
+        $old  = (string) $this->rows[$key]['autoDescription'];
+        $desc = (string) $this->rows[$key]['description'];
 
         if (trim($desc) === '' || $desc === $old) {
-            $this->description = $name;
+            $this->rows[$key]['description'] = $name;
         } elseif ($old !== '' && str_starts_with($desc, $old)) {
-            $this->description = $name . substr($desc, strlen($old));
+            $this->rows[$key]['description'] = $name . substr($desc, strlen($old));
         }
 
-        $this->autoDescription = $name;
+        $this->rows[$key]['autoDescription'] = $name;
     }
 
-    public function saveExpense(): void
+    public function saveExpenses(): void
     {
-        $this->validate([
+        $this->validateRows([
             'categoryId'    => 'required|integer|min:1',
-            'amount'        => 'required|numeric|min:1',
+            'amount'        => 'required|integer|min:1',
             'description'   => 'required|string|max:500',
             'paymentMethod' => 'required|in:cash,mobile_money,bank_transfer,other',
+        ], [
+            'categoryId.min'       => 'Choose a category.',
+            'amount.required'      => 'Enter an amount.',
+            'amount.min'           => 'Enter an amount.',
+            'description.required' => 'Say what this was for.',
         ]);
 
-        $user    = auth()->user();
-        $session = DailySession::findOrFail($this->dailySessionId);
-
-        // Balance check — cannot spend more than available in each channel
-        $amount  = (int) $this->amount;
-        $summary = app(DailySessionService::class)->computeLiveSummary($session);
-
-        if ($this->paymentMethod === 'cash' && $amount > $summary['expected_cash']) {
-            $this->addError('amount', 'Insufficient cash in drawer. Available: ' . number_format($summary['expected_cash']) . ' RWF.');
-            return;
-        }
-        if ($this->paymentMethod === 'mobile_money' && $amount > $summary['momo_available']) {
-            $this->addError('amount', 'Insufficient MoMo balance. Available: ' . number_format($summary['momo_available']) . ' RWF.');
-            return;
-        }
-        if ($this->paymentMethod === 'bank_transfer' && $amount > $summary['bank_available']) {
-            $this->addError('amount', 'Insufficient bank balance. Available: ' . number_format($summary['bank_available']) . ' RWF.');
-            return;
-        }
+        $user = auth()->user();
 
         try {
-            app(ExpenseService::class)->addExpense($session, [
-                'expense_category_id' => $this->categoryId,
-                'amount'              => (int) $this->amount,
-                'description'         => $this->description,
-                'payment_method'      => $this->paymentMethod,
-                'receipt_reference'   => $this->receiptReference,
-            ], $user);
+            // All or nothing, with the register locked so a second device can't
+            // spend the same money in between.
+            $saved = DB::transaction(function () use ($user) {
+                $session = DailySession::findOrFail($this->dailySessionId);
+                RowLock::fresh($session);
 
-            $this->reset(['categoryId', 'amount', 'description', 'receiptReference', 'autoDescription']);
-            $this->paymentMethod = 'cash';
-            $this->dispatch('expense-added');
-            $this->dispatch('notification', ['type' => 'success', 'message' => 'Expense recorded.']);
+                // Balance check — cannot spend more than available in each channel
+                $summary = app(DailySessionService::class)->computeLiveSummary($session);
+                $channels = [
+                    'cash'          => ['expected_cash', 'cash in the drawer'],
+                    'mobile_money'  => ['momo_available', 'MoMo balance'],
+                    'bank_transfer' => ['bank_available', 'bank balance'],
+                ];
+                foreach ($channels as $method => $channel) {
+                    [$balance, $label] = $channel;
+                    if ($this->overdraws('amount', $summary[$balance], $label, fn ($row) => $row['paymentMethod'] === $method)) {
+                        return 0;
+                    }
+                }
+
+                foreach ($this->rows as $row) {
+                    app(ExpenseService::class)->addExpense($session, [
+                        'expense_category_id' => (int) $row['categoryId'],
+                        'amount'              => (int) $row['amount'],
+                        'description'         => $row['description'],
+                        'payment_method'      => $row['paymentMethod'],
+                        'receipt_reference'   => $row['receiptReference'],
+                    ], $user);
+                }
+
+                return count($this->rows);
+            });
         } catch (\Exception $e) {
             $this->dispatch('notification', ['type' => 'error', 'message' => $e->getMessage()]);
+
+            return;
         }
+
+        if ($saved === 0) {
+            return;
+        }
+
+        $this->resetRows();
+        $this->dispatch('expense-added');
+        $this->dispatch('notification', ['type' => 'success', 'message' => $saved === 1 ? 'Expense recorded.' : "$saved expenses recorded."]);
     }
 
     #[On('expense-added')]

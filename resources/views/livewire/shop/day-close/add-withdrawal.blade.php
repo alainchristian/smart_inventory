@@ -29,60 +29,83 @@
 }
 </style>
 
-<form wire:submit="saveWithdrawal">
-    <div class="aw-row">
-        <div>
-            <label class="aw-label" for="aw-cash-{{ $this->getId() }}">From cash</label>
-            <div class="aw-money">
-                <x-money-input id="aw-cash-{{ $this->getId() }}" wire:model.live.debounce.400ms="cashAmount" placeholder="0" class="aw-input" />
-                <span class="aw-money-u">RWF</span>
-            </div>
-            <div class="aw-hint">{{ number_format($summary['expected_cash']) }} in drawer</div>
-            @error('cashAmount') <div class="aw-error">{{ $message }}</div> @enderror
-        </div>
-        <div>
-            <label class="aw-label" for="aw-momo-{{ $this->getId() }}">From MoMo</label>
-            <div class="aw-money">
-                <x-money-input id="aw-momo-{{ $this->getId() }}" wire:model.live.debounce.400ms="momoAmount" placeholder="0" class="aw-input" />
-                <span class="aw-money-u">RWF</span>
-            </div>
-            <div class="aw-hint">{{ number_format($summary['momo_available']) }} available</div>
-            @error('momoAmount') <div class="aw-error">{{ $message }}</div> @enderror
-        </div>
-    </div>
+@include('livewire.shop.day-close.partials.entry-rows-styles')
 
-    @if ((int) $momoAmount > 0)
-        <div class="aw-field">
-            <label class="aw-label" for="aw-ref-{{ $this->getId() }}">MoMo reference <em>(optional)</em></label>
-            <input id="aw-ref-{{ $this->getId() }}" type="text" wire:model="momoReference" placeholder="Transaction ID or phone number" class="aw-input" style="font-family:var(--mono)">
-            @error('momoReference') <div class="aw-error">{{ $message }}</div> @enderror
+<form wire:submit="saveWithdrawals" novalidate
+      x-on:rows-invalid.window="setTimeout(() => $el.querySelector('[data-error]')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 60)">
+    @foreach ($rows as $key => $row)
+        <div class="rw-row" wire:key="row-{{ $key }}">
+            @if (count($rows) > 1)
+                <div class="rw-head">
+                    <span class="rw-title">Withdrawal {{ $loop->iteration }}</span>
+                    <button type="button" class="rw-remove" wire:click="removeRow('{{ $key }}')">Remove</button>
+                </div>
+            @endif
+            <div class="aw-row">
+                <div>
+                    <label class="aw-label" for="aw-cash-{{ $key }}">From cash</label>
+                    <div class="aw-money">
+                        <x-money-input id="aw-cash-{{ $key }}" wire:model.live.debounce.400ms="rows.{{ $key }}.cashAmount" placeholder="0" class="aw-input" />
+                        <span class="aw-money-u">RWF</span>
+                    </div>
+                    @error("rows.$key.cashAmount") <div class="aw-error" data-error>{{ $message }}</div> @enderror
+                </div>
+                <div>
+                    <label class="aw-label" for="aw-momo-{{ $key }}">From MoMo</label>
+                    <div class="aw-money">
+                        <x-money-input id="aw-momo-{{ $key }}" wire:model.live.debounce.400ms="rows.{{ $key }}.momoAmount" placeholder="0" class="aw-input" />
+                        <span class="aw-money-u">RWF</span>
+                    </div>
+                    @error("rows.$key.momoAmount") <div class="aw-error" data-error>{{ $message }}</div> @enderror
+                </div>
+            </div>
+
+            @if ((int) $row['momoAmount'] > 0)
+                <div class="aw-field">
+                    <label class="aw-label" for="aw-ref-{{ $key }}">MoMo reference <em>(optional)</em></label>
+                    <input id="aw-ref-{{ $key }}" type="text" wire:model="rows.{{ $key }}.momoReference" placeholder="Transaction ID or phone number" class="aw-input" style="font-family:var(--mono)">
+                    @error("rows.$key.momoReference") <div class="aw-error" data-error>{{ $message }}</div> @enderror
+                </div>
+            @endif
+
+            <div class="aw-field">
+                <label class="aw-label" for="aw-reason-{{ $key }}">Reason <span>*</span></label>
+                <input id="aw-reason-{{ $key }}" type="text" wire:model="rows.{{ $key }}.reason" placeholder="e.g. school fees, personal use" class="aw-input">
+                @error("rows.$key.reason") <div class="aw-error" data-error>{{ $message }}</div> @enderror
+            </div>
         </div>
+    @endforeach
+
+    @if (count($rows) < $this::MAX_ROWS)
+        <button type="button" class="rw-add" wire:click="addRow" wire:loading.attr="disabled" wire:target="addRow">+ Add another withdrawal</button>
     @endif
 
-    <div class="aw-field">
-        <label class="aw-label" for="aw-reason-{{ $this->getId() }}">Reason <span>*</span></label>
-        <input id="aw-reason-{{ $this->getId() }}" type="text" wire:model="reason" placeholder="e.g. school fees, personal use" class="aw-input">
-        @error('reason') <div class="aw-error">{{ $message }}</div> @enderror
-    </div>
-
-    @if ((int) $cashAmount > 0 && (int) $momoAmount > 0)
-        <div class="aw-total">
-            <span>Total withdrawal</span>
-            <b style="font-family:var(--mono);color:var(--text)">{{ number_format((int) $cashAmount + (int) $momoAmount) }} RWF</b>
+    @php
+        $cash = collect($rows)->sum(fn ($r) => (int) $r['cashAmount']);
+        $momo = collect($rows)->sum(fn ($r) => (int) $r['momoAmount']);
+        $cashLeft = $summary['expected_cash'] - $cash;
+        $momoLeft = $summary['momo_available'] - $momo;
+    @endphp
+    <div class="rw-foot {{ $inDrawer ? 'stick' : '' }}">
+        <div class="rw-sum">
+            @if (count($rows) > 1 || ($cash > 0 && $momo > 0))
+                <div><span>Total withdrawal</span><b>{{ number_format($cash + $momo) }} RWF</b></div>
+            @endif
+            <div><span>Cash left in drawer</span><b style="{{ $cashLeft < 0 ? 'color:var(--red)' : '' }}">{{ number_format($cashLeft) }} RWF</b></div>
+            <div><span>MoMo left</span><b style="{{ $momoLeft < 0 ? 'color:var(--red)' : '' }}">{{ number_format($momoLeft) }} RWF</b></div>
         </div>
-    @endif
-
-    <div class="aw-actions">
-        @if ($inDrawer)
-            <button type="button" class="aw-btn aw-btn-ghost" @click="$dispatch('dc-record-close')">Cancel</button>
-        @endif
-        <button type="submit" class="aw-btn aw-btn-primary" wire:loading.attr="disabled" wire:target="saveWithdrawal">
-            <span wire:loading.remove wire:target="saveWithdrawal">Save withdrawal</span>
-            <span wire:loading.flex wire:target="saveWithdrawal" style="align-items:center;gap:6px">
-                <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24" style="animation:aw-spin 1s linear infinite"><path d="M21 12a9 9 0 11-6.219-8.56"/></svg>
-                Saving…
-            </span>
-        </button>
+        <div class="aw-actions">
+            @if ($inDrawer)
+                <button type="button" class="aw-btn aw-btn-ghost" @click="$dispatch('dc-record-close')">Cancel</button>
+            @endif
+            <button type="submit" class="aw-btn aw-btn-primary" wire:loading.attr="disabled" wire:target="saveWithdrawals">
+                <span wire:loading.remove wire:target="saveWithdrawals">{{ count($rows) > 1 ? 'Save ' . count($rows) . ' withdrawals' : 'Save withdrawal' }}</span>
+                <span wire:loading.flex wire:target="saveWithdrawals" style="display:none;align-items:center;gap:6px">
+                    <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24" style="animation:aw-spin 1s linear infinite"><path d="M21 12a9 9 0 11-6.219-8.56"/></svg>
+                    Saving…
+                </span>
+            </button>
+        </div>
     </div>
 </form>
 </div>

@@ -34,49 +34,80 @@
 }
 </style>
 
-<form wire:submit="saveDeposit">
-    <div class="ad-field">
-        <label class="ad-label">Deposit from</label>
-        <div class="ad-seg">
-            <button type="button" class="{{ $source === 'cash' ? 'active' : '' }}" wire:click="$set('source', 'cash')">Cash drawer</button>
-            <button type="button" class="{{ $source === 'mobile_money' ? 'active' : '' }}" wire:click="$set('source', 'mobile_money')">Mobile money</button>
+@include('livewire.shop.day-close.partials.entry-rows-styles')
+
+<form wire:submit="saveDeposits" novalidate
+      x-on:rows-invalid.window="setTimeout(() => $el.querySelector('[data-error]')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 60)">
+    @foreach ($rows as $key => $row)
+        <div class="rw-row" wire:key="row-{{ $key }}">
+            @if (count($rows) > 1)
+                <div class="rw-head">
+                    <span class="rw-title">Deposit {{ $loop->iteration }}</span>
+                    <button type="button" class="rw-remove" wire:click="removeRow('{{ $key }}')">Remove</button>
+                </div>
+            @endif
+            <div class="ad-field">
+                <label class="ad-label">Deposit from</label>
+                <div class="ad-seg">
+                    @foreach (['cash' => 'Cash drawer', 'mobile_money' => 'Mobile money'] as $source => $label)
+                        <button type="button" class="{{ $row['source'] === $source ? 'active' : '' }}" wire:click="$set('rows.{{ $key }}.source', '{{ $source }}')">{{ $label }}</button>
+                    @endforeach
+                </div>
+            </div>
+
+            <div class="ad-field">
+                <label class="ad-label" for="ad-amt-{{ $key }}">Amount <span>*</span></label>
+                <div class="ad-money">
+                    <x-money-input id="ad-amt-{{ $key }}" wire:model.live.debounce.400ms="rows.{{ $key }}.amount" placeholder="0" class="ad-input" />
+                    <span class="ad-money-u">RWF</span>
+                </div>
+                @error("rows.$key.amount") <div class="ad-error" data-error>{{ $message }}</div> @enderror
+            </div>
+
+            <div class="ad-field">
+                <label class="ad-label" for="ad-ref-{{ $key }}">Bank slip / reference <em>(optional)</em></label>
+                <input id="ad-ref-{{ $key }}" type="text" wire:model="rows.{{ $key }}.bankReference" placeholder="Slip or reference number" class="ad-input" style="font-family:var(--mono)">
+                @error("rows.$key.bankReference") <div class="ad-error" data-error>{{ $message }}</div> @enderror
+            </div>
+
+            <div class="ad-field">
+                <label class="ad-label" for="ad-notes-{{ $key }}">Notes <em>(optional)</em></label>
+                <input id="ad-notes-{{ $key }}" type="text" wire:model="rows.{{ $key }}.notes" placeholder="Bank, branch, who deposited…" class="ad-input">
+                @error("rows.$key.notes") <div class="ad-error" data-error>{{ $message }}</div> @enderror
+            </div>
         </div>
-        @php $sourceAvail = $source === 'cash' ? $summary['expected_cash'] : $summary['momo_available']; @endphp
-        <div class="ad-hint">{{ $source === 'cash' ? 'Cash in drawer' : 'MoMo available' }}: <b style="font-family:var(--mono);color:{{ $sourceAvail > 0 ? 'var(--text-sub)' : 'var(--red)' }}">{{ number_format($sourceAvail) }} RWF</b></div>
-    </div>
+    @endforeach
 
-    <div class="ad-field">
-        <label class="ad-label" for="ad-amt-{{ $this->getId() }}">Amount <span>*</span></label>
-        <div class="ad-money">
-            <x-money-input id="ad-amt-{{ $this->getId() }}" wire:model="amount" placeholder="0" class="ad-input" />
-            <span class="ad-money-u">RWF</span>
+    @if (count($rows) < $this::MAX_ROWS)
+        <button type="button" class="rw-add" wire:click="addRow" wire:loading.attr="disabled" wire:target="addRow">+ Add another deposit</button>
+    @endif
+
+    @php
+        $cash = collect($rows)->where('source', 'cash')->sum(fn ($r) => (int) $r['amount']);
+        $momo = collect($rows)->where('source', 'mobile_money')->sum(fn ($r) => (int) $r['amount']);
+        $cashLeft = $summary['expected_cash'] - $cash;
+        $momoLeft = $summary['momo_available'] - $momo;
+    @endphp
+    <div class="rw-foot {{ $inDrawer ? 'stick' : '' }}">
+        <div class="rw-sum">
+            @if (count($rows) > 1)
+                <div><span>Total of {{ count($rows) }} deposits</span><b>{{ number_format($cash + $momo) }} RWF</b></div>
+            @endif
+            <div><span>Cash left in drawer</span><b style="{{ $cashLeft < 0 ? 'color:var(--red)' : '' }}">{{ number_format($cashLeft) }} RWF</b></div>
+            <div><span>MoMo left</span><b style="{{ $momoLeft < 0 ? 'color:var(--red)' : '' }}">{{ number_format($momoLeft) }} RWF</b></div>
         </div>
-        @error('amount') <div class="ad-error">{{ $message }}</div> @enderror
-    </div>
-
-    <div class="ad-field">
-        <label class="ad-label" for="ad-ref-{{ $this->getId() }}">Bank slip / reference <em>(optional)</em></label>
-        <input id="ad-ref-{{ $this->getId() }}" type="text" wire:model="bankReference" placeholder="Slip or reference number" class="ad-input" style="font-family:var(--mono)">
-        @error('bankReference') <div class="ad-error">{{ $message }}</div> @enderror
-    </div>
-
-    <div class="ad-field">
-        <label class="ad-label" for="ad-notes-{{ $this->getId() }}">Notes <em>(optional)</em></label>
-        <input id="ad-notes-{{ $this->getId() }}" type="text" wire:model="notes" placeholder="Bank, branch, who deposited…" class="ad-input">
-        @error('notes') <div class="ad-error">{{ $message }}</div> @enderror
-    </div>
-
-    <div class="ad-actions">
-        @if ($inDrawer)
-            <button type="button" class="ad-btn ad-btn-ghost" @click="$dispatch('dc-record-close')">Cancel</button>
-        @endif
-        <button type="submit" class="ad-btn ad-btn-primary" wire:loading.attr="disabled" wire:target="saveDeposit">
-            <span wire:loading.remove wire:target="saveDeposit">Save deposit</span>
-            <span wire:loading.flex wire:target="saveDeposit" style="align-items:center;gap:6px">
-                <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24" style="animation:ad-spin 1s linear infinite"><path d="M21 12a9 9 0 11-6.219-8.56"/></svg>
-                Saving…
-            </span>
-        </button>
+        <div class="ad-actions">
+            @if ($inDrawer)
+                <button type="button" class="ad-btn ad-btn-ghost" @click="$dispatch('dc-record-close')">Cancel</button>
+            @endif
+            <button type="submit" class="ad-btn ad-btn-primary" wire:loading.attr="disabled" wire:target="saveDeposits">
+                <span wire:loading.remove wire:target="saveDeposits">{{ count($rows) > 1 ? 'Save ' . count($rows) . ' deposits' : 'Save deposit' }}</span>
+                <span wire:loading.flex wire:target="saveDeposits" style="display:none;align-items:center;gap:6px">
+                    <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24" style="animation:ad-spin 1s linear infinite"><path d="M21 12a9 9 0 11-6.219-8.56"/></svg>
+                    Saving…
+                </span>
+            </button>
+        </div>
     </div>
 </form>
 </div>

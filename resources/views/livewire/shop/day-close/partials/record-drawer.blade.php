@@ -16,7 +16,7 @@
      style="font-family:var(--font)">
 <style>
 .rd-overlay { position:fixed;inset:0;z-index:400;background:rgba(26,31,54,.45);backdrop-filter:blur(2px); }
-.rd-drawer  { position:fixed;top:0;right:0;bottom:0;z-index:401;width:440px;max-width:100vw;background:var(--surface);
+.rd-drawer  { position:fixed;top:0;right:0;bottom:0;z-index:401;width:480px;max-width:100vw;background:var(--surface);
               border-left:1px solid var(--border);box-shadow:-8px 0 40px rgba(26,31,54,.14);display:flex;flex-direction:column;
               transform:translateX(100%);transition:transform .22s cubic-bezier(.4,0,.2,1);visibility:hidden; }
 .rd-drawer.open { transform:translateX(0);visibility:visible; }
@@ -42,7 +42,7 @@
     <aside class="rd-drawer" :class="{ open: type }" role="dialog" aria-modal="true" :aria-hidden="!type">
         <div class="rd-head">
             <div>
-                <h2 class="rd-title" x-text="{ expense: 'Record expense', withdrawal: 'Owner withdrawal', deposit: 'Bank deposit' }[type] ?? ''"></h2>
+                <h2 class="rd-title" x-text="{ expense: 'Record expenses', withdrawal: 'Owner withdrawals', deposit: 'Bank deposits' }[type] ?? ''"></h2>
                 <div class="rd-sub" x-text="{
                     expense: 'An operational cost paid out of today\'s takings.',
                     withdrawal: 'Cash or MoMo taken by the owner. Reported separately from expenses.',

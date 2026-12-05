@@ -2759,3 +2759,25 @@ data is locking, because two different people can collide the same way.
 - Not done yet (proposed to the user): a signed-in devices list, optional
   one-device limit.
 
+---
+
+## Cash Register: several entries, net by channel (2026-12-05)
+
+- **Add expense / withdrawal / bank deposit take several entries at once**
+  (trait `Shop\DayClose\Concerns\EntersSeveralRows`; rows keyed by a stable
+  string, never by position). Save is all or nothing, under a lock on the
+  session, and balances are checked on the rows' combined total
+  (`overdraws()`). Untouched rows are ignored. Old Credit, warehouse expense
+  requests and damaged goods stay single-entry (user decision).
+- **Activity card footer = where today's money is** (Cash / MoMo / Bank-card,
+  `SessionActivityFeed::moneyFlows()`, from `computeLiveSummary()`). Credit
+  sales are never money in; a bank deposit is "Moved to bank", not money out.
+  Cash net + opening = cash in drawer; MoMo and bank nets = available balances.
+- `computeLiveSummary()` takes MoMo and card / bank refunds off those
+  balances (`total_refunds_momo`, `total_refunds_bank`), and card sales are in
+  `bank_available`. "Reduce debt" refunds move no money.
+- Goods received note lists damaged / missing by product, no box codes (the
+  picking list keeps them).
+- Known, not from this change: `TransferNotificationTest::
+  test_the_warehouse_hears_about_cancellations_and_discrepancies` fails.
+
