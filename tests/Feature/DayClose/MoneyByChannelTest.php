@@ -79,7 +79,7 @@ class MoneyByChannelTest extends TestCase
 
         $flows = Livewire::actingAs($this->manager)
             ->test(SessionActivityFeed::class, ['dailySessionId' => $this->session->id])
-            ->assertSee('Net today')->assertSee('Moved to bank')->assertSee('taken off debt')
+            ->assertSee('Change today')->assertSee('Balance now')->assertSee('Moved to bank')->assertSee('taken off debt')
             ->viewData('flows');
 
         $this->assertSame(['cash' => 17000, 'momo' => 18000, 'bank' => 35000, 'other' => 0], $flows['net']);
@@ -92,6 +92,42 @@ class MoneyByChannelTest extends TestCase
         $this->assertSame($s['expected_cash'], $this->session->opening_balance + $flows['net']['cash']);
         $this->assertSame(18000, $s['momo_available']);
         $this->assertSame(35000, $s['bank_available']);
+    }
+
+    public function test_a_negative_change_still_shows_the_cash_that_is_in_the_drawer(): void
+    {
+        // Opened with 10,000; 5,000 of cash came in, then 8,000 went to the bank: change −3,000
+        $this->sale(['cash' => 5000, 'mobile_money' => 4000]);
+        $this->deposit('cash', 8000);
+
+        $c = Livewire::actingAs($this->manager)
+            ->test(SessionActivityFeed::class, ['dailySessionId' => $this->session->id])
+            ->assertSee('Opening balance')->assertSee('Change today')->assertSee('Balance now')
+            ->assertSee('no real balance recorded yet');
+
+        $rows = $c->viewData('balances')['rows'];
+        $this->assertSame(-3000, $c->viewData('flows')['net']['cash']);
+        $this->assertSame(10000, $rows['Opening balance']['values']['cash']);
+        // Same figure as "Expected in drawer"
+        $expected = app(DailySessionService::class)->computeLiveSummary($this->session)['expected_cash'];
+        $this->assertSame(7000, $expected);
+        $this->assertSame($expected, $rows['Balance at the end']['values']['cash']);
+        // MoMo has no recorded balance, so it starts from 0 and says so
+        $this->assertSame(4000, $rows['Balance at the end']['values']['momo']);
+    }
+
+    public function test_a_recorded_momo_balance_is_the_opening_of_the_register_table(): void
+    {
+        \App\Models\ChannelBalanceEntry::create(['shop_id' => $this->shopId, 'channel' => 'momo', 'kind' => 'count',
+            'entry_date' => business_today()->subDay()->toDateString(), 'amount' => 90000, 'recorded_by' => $this->manager->id]);
+        $this->sale(['mobile_money' => 4000]);
+
+        $rows = Livewire::actingAs($this->manager)
+            ->test(SessionActivityFeed::class, ['dailySessionId' => $this->session->id])
+            ->assertDontSee('MoMo has no real balance')->viewData('balances')['rows'];
+
+        $this->assertSame(90000, $rows['Opening balance']['values']['momo']);
+        $this->assertSame(94000, $rows['Balance at the end']['values']['momo']);
     }
 
     public function test_activity_list_uses_the_business_day(): void

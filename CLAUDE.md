@@ -2866,3 +2866,14 @@ per shop with activity.
   loads (the service reads `channel_balance_entries`).
 Tests: `tests/Feature/Reports/MoneyTrailTest.php` (accounting),
 `MoneyTrailScreensTest.php` (screens, print, PDF, entry page).
+
+### Register "Today" table shows balances (2026-12-06)
+The Cash Register's money table (`SessionActivityFeed`) used to end on "Net
+today", which excludes the opening balance, so a big bank deposit made cash
+negative while the drawer still held money. It now reads Opening balance →
+Money in / out / Moved to bank → **Change today** → (passed on, owner took,
+adjustments, not explained when non-zero) → **Balance now** ("Balance at close"
+on a closed day). The balances come from `MoneyTrailService` (same figures as
+the Daily Report; cash "Balance now" = "Expected in drawer"). MoMo and Bank
+start from the last recorded real balance, or 0 with a note. Falls back to
+the old table if the trail is too long to rebuild.

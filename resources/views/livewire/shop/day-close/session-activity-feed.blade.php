@@ -39,6 +39,10 @@
 .af-flow td { font-size:13px;color:var(--text-sub); }
 .af-flow td.af-num { font-family:var(--mono);font-weight:700; }
 .af-flow tfoot td { border-top:2px solid var(--border);color:var(--text);font-weight:800; }
+.af-flow tfoot tr + tr td { border-top:none;font-weight:600;color:var(--text-sub); }
+.af-flow tfoot tr.af-bal td { border-top:2px solid var(--border);font-weight:800;color:var(--text); }
+.af-flow tr.af-open td { font-weight:700;color:var(--text);border-bottom:1px solid var(--border); }
+.af-flow .af-hint { font-size:11px;font-weight:500;color:var(--text-dim); }
 .af-flow .af-total { border-left:1px solid var(--border); }
 .af-credit { display:flex;justify-content:space-between;gap:12px;padding:10px 16px;border-top:1px solid var(--border);font-size:12px;color:var(--text-dim); }
 .af-credit b { font-family:var(--mono);color:var(--amber);white-space:nowrap; }
@@ -82,6 +86,10 @@
     ];
     $signed = fn (int $v) => $v === 0 ? '0' : ($v > 0 ? '+' : '−') . number_format(abs($v));
     $tone   = fn (int $v) => $v === 0 ? 'var(--text-dim)' : ($v > 0 ? 'var(--green)' : 'var(--red)');
+    $plain  = fn (int $v) => ($v < 0 ? '−' : '') . number_format(abs($v));
+    // [channel key => balance column], 'other' has no balance
+    $balOf  = fn (string $label, string $key) => $balances['rows'][$label]['values'][$key] ?? null;
+    $extraLabels = ['Passed on to the owner', 'Owner took directly', 'Adjustments', 'Not explained'];
 @endphp
 
 <div class="af-head">
@@ -181,6 +189,16 @@
                 </tr>
             </thead>
             <tbody>
+                @if ($balances)
+                    <tr class="af-open">
+                        <td>Opening balance</td>
+                        @foreach ($flows['columns'] as $key => $label)
+                            @php $ob = $balOf('Opening balance', $key); @endphp
+                            <td class="af-num">{{ $ob === null ? '—' : $plain($ob) }}</td>
+                        @endforeach
+                        <td class="af-num af-total">{{ $plain((int) ($balOf('Opening balance', 'total') ?? 0)) }}</td>
+                    </tr>
+                @endif
                 @foreach ($flows['rows'] as $rowLabel => $row)
                     <tr>
                         <td>{{ $rowLabel }}</td>
@@ -194,18 +212,48 @@
             </tbody>
             <tfoot>
                 <tr>
-                    <td>Net today</td>
+                    <td>Change today</td>
                     @foreach ($flows['columns'] as $key => $label)
                         <td class="af-num" style="{{ $flows['net'][$key] < 0 ? 'color:var(--red)' : '' }}">{{ $signed($flows['net'][$key]) }}</td>
                     @endforeach
                     @php $netTotal = array_sum($flows['net']); @endphp
                     <td class="af-num af-total" style="{{ $netTotal < 0 ? 'color:var(--red)' : '' }}">{{ $signed($netTotal) }}</td>
                 </tr>
+                @if ($balances)
+                    @foreach ($extraLabels as $extra)
+                        @if (isset($balances['rows'][$extra]))
+                            <tr>
+                                <td>{{ $extra }}</td>
+                                @foreach ($flows['columns'] as $key => $label)
+                                    @php $ev = $balOf($extra, $key); @endphp
+                                    <td class="af-num" style="color:{{ $ev === null || $ev === 0 ? 'var(--text-dim)' : $tone($ev) }}">{{ $ev === null || $ev === 0 ? '—' : $signed($ev) }}</td>
+                                @endforeach
+                                <td class="af-num af-total">{{ $signed((int) $balOf($extra, 'total')) }}</td>
+                            </tr>
+                        @endif
+                    @endforeach
+                    <tr class="af-bal">
+                        <td>{{ $isOpen ? 'Balance now' : 'Balance at close' }}</td>
+                        @foreach ($flows['columns'] as $key => $label)
+                            @php $bv = $balOf('Balance at the end', $key); @endphp
+                            <td class="af-num" style="{{ $bv !== null && $bv < 0 ? 'color:var(--red)' : '' }}">{{ $bv === null ? '—' : $plain($bv) }}</td>
+                        @endforeach
+                        @php $bt = (int) ($balOf('Balance at the end', 'total') ?? 0); @endphp
+                        <td class="af-num af-total" style="{{ $bt < 0 ? 'color:var(--red)' : '' }}">{{ $plain($bt) }}</td>
+                    </tr>
+                @endif
             </tfoot>
         </table>
     </div>
     <div class="af-credit">
-        <span>Net does not include the opening balance, or credit given today (not yet received)</span>
+        <span>
+            @if ($balances)
+                Credit given today, not yet received
+                @if ($balances['untracked'])<br><span class="af-hint">{{ implode(' and ', $balances['untracked']) }} {{ count($balances['untracked']) > 1 ? 'have' : 'has' }} no real balance recorded yet, so {{ count($balances['untracked']) > 1 ? 'they start' : 'it starts' }} from 0.</span>@endif
+            @else
+                Change does not include the opening balance, or credit given today (not yet received)
+            @endif
+        </span>
         <b>{{ number_format($flows['credit']) }}</b>
     </div>
 @endif
