@@ -286,7 +286,7 @@
                 <div style="background:var(--bg);border-radius:var(--rsm);padding:8px 10px">
                     @foreach($selectedSale->groupedItems() as $line)
                     <div class="rs-item-row">
-                        <span style="color:var(--text);flex:1">{{ $line['product_name'] }}</span>
+                        <span style="color:var(--text);flex:1">{{ $line['product_name'] }}@if($line['special_label']) <span style="font-size:10px;font-weight:700;color:var(--amber)">{{ $line['special_label'] }} · final</span>@endif</span>
                         <span style="color:var(--text-dim);font-size:11px;white-space:nowrap">{{ $line['qty_label'] }}</span>
                         <span style="font-weight:700;font-family:var(--mono);color:var(--text);white-space:nowrap">{{ number_format($line['line_total']) }}</span>
                     </div>

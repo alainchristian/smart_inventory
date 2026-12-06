@@ -312,7 +312,7 @@
                                         <tbody>
                                         @foreach($expandedGroupedItems as $item)
                                         <tr>
-                                            <td>{{ $item['product_name'] }}</td>
+                                            <td>{{ $item['product_name'] }}@if($item['special_label']) <span style="font-size:10px;font-weight:700;padding:2px 7px;border-radius:5px;background:var(--amber-dim);color:var(--amber);white-space:nowrap">{{ $item['special_label'] }} · final</span>@endif</td>
                                             <td class="r">{{ $item['qty_label'] }}</td>
                                             <td class="r mono">{{ number_format($item['unit_price']) }} RWF</td>
                                             <td class="r mono bold">{{ number_format($item['line_total']) }} RWF</td>

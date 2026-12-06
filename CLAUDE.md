@@ -3111,8 +3111,11 @@ The owner can price it so a shop sells it as ONE unit.
 - **UI:** owner page `owner.short-boxes` (`Owner\Inventory\ShortBoxes`, prefix `sb-`,
   sidebar link under All Boxes); POS "Short boxes" strip + `addShortBox()`
   (`UnifiedPos::$shortBoxes`), cart lines can't be edited.
-- Not done yet: special-sale tags in Sales History / Price Audit / Daily Report,
-  receipt label.
+- Phase 4 (done): `SaleItem::specialLabel()` / `groupedItems()['special_label']` tag the
+  lines in Sales History, reprint search, owner sale detail and the receipt ("final sale,
+  no returns"). `computeRangeSummary()` adds `special_sales` / `special_sales_total` (shown in
+  both Daily Report headers). Loss Analysis KPIs add `recovered` (clearance money).
+  Price Audit needs nothing: special lines are never `price_was_modified`.
 
 ### Damaged clearance (phase 3, 2026-12-09)
 Owner decision "Discount Sale" on a damaged-goods record now means clearance.
@@ -3129,6 +3132,5 @@ Owner decision "Discount Sale" on a damaged-goods record now means clearance.
   `SalesAnalyticsService` / `FinanceAnalyticsService` uses
   `CASE WHEN sale_items.damaged_good_id IS NOT NULL THEN 0 ELSE purchase_price END`
   (no quotes needed, those strings are single-quoted PHP). New cost-based SQL must do the same.
-- Not done: Loss Analysis "recovered" figure, Price Audit's PHP `lineCost` still uses purchase price.
 Tests: `ShortBoxTest` (clearance cases).
 Tests: `tests/Feature/Sales/ShortBoxTest.php`, exchange case in `ReturnFlowTest`.

@@ -62,6 +62,16 @@ class SaleItem extends Model
 
     // Helper methods
 
+    /** "Short box" / "Damaged clearance" for special sales, else null. */
+    public function specialLabel(): ?string
+    {
+        return match ($this->special_kind) {
+            'short_box'         => 'Short box',
+            'damaged_clearance' => 'Damaged clearance',
+            default             => null,
+        };
+    }
+
     /** Short box / damaged clearance: sold at a price the owner set, final sale (no returns). */
     public function isSpecialSale(): bool
     {

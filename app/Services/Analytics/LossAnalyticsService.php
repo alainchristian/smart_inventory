@@ -43,7 +43,7 @@ class LossAnalyticsService
      */
     public function getLossKpis(string $dateFrom, string $dateTo, ?string $locationFilter = 'all'): array
     {
-        $cacheKey = "analytics_loss_kpis_{$dateFrom}_{$dateTo}_{$locationFilter}";
+        $cacheKey = "analytics_loss_kpis_v2_{$dateFrom}_{$dateTo}_{$locationFilter}";
 
         return Cache::remember($cacheKey, $this->cacheTtl($dateTo), function () use ($dateFrom, $dateTo, $locationFilter) {
             [$from, $to] = $this->parseDateRange($dateFrom, $dateTo);
@@ -82,8 +82,27 @@ class LossAnalyticsService
                 'damaged_loss' => (int) $damagedLoss,
                 'damaged_count' => $damagedCount,
                 'total_loss' => (int) ($totalRefunds + $damagedLoss),
+                // Money got back by selling damaged pieces on clearance (loss already counted above)
+                'recovered' => $this->clearanceRecovered($from, $to, $locationFilter),
             ];
         });
+    }
+
+    private function clearanceRecovered($from, $to, ?string $locationFilter): int
+    {
+        $q = \Illuminate\Support\Facades\DB::table('sale_items')
+            ->join('sales', 'sales.id', '=', 'sale_items.sale_id')
+            ->where('sale_items.special_kind', 'damaged_clearance')
+            ->whereNull('sales.voided_at')->whereNull('sales.deleted_at')
+            ->whereBetween('sales.sale_date', [$from, $to]);
+
+        if ($locationFilter && str_starts_with($locationFilter, 'shop:')) {
+            $q->where('sales.shop_id', (int) explode(':', $locationFilter)[1]);
+        } elseif ($locationFilter && str_starts_with($locationFilter, 'warehouse:')) {
+            return 0;   // clearance sales happen in shops
+        }
+
+        return (int) $q->sum('sale_items.line_total');
     }
 
     /**

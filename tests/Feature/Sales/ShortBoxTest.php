@@ -213,4 +213,25 @@ class ShortBoxTest extends TestCase
             'items' => [['original_sale_item_id' => $item->id, 'mode' => 'item', 'qty' => 2, 'qty_damaged' => 0]],
         ], $this->seller);
     }
+
+    public function test_special_sales_show_in_daily_report_loss_recovery_and_sale_labels(): void
+    {
+        $box = $this->box(18);
+        app(ShortBoxService::class)->offer($box, 8000, $this->owner);
+        $sale1 = $this->sellShort($box, 8000);
+        $dg = $this->damaged(4);
+        app(\App\Services\Sales\ClearanceService::class)->offer($dg, 200, 4, $this->owner);
+        $sale2 = $this->sellClear($dg->id, 3, 600);
+
+        $this->assertSame('Short box', $sale1->items()->first()->specialLabel());
+        $this->assertSame('Damaged clearance', $sale2->fresh()->groupedItems()->first()['special_label']);
+
+        $d = business_today();
+        $sum = app(\App\Services\DayClose\DailySessionService::class)->computeRangeSummary($this->shopId, $d->toDateString(), $d->toDateString());
+        $this->assertSame(8600, $sum['special_sales_total']);
+        $this->assertCount(2, $sum['special_sales']);
+
+        $k = app(\App\Services\Analytics\LossAnalyticsService::class)->getLossKpis($d->toDateString(), $d->toDateString(), 'shop:' . $this->shopId);
+        $this->assertSame(600, $k['recovered']);
+    }
 }

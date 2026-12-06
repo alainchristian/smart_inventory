@@ -193,7 +193,7 @@
 <div class="dr-header">
     <div>
         <h1 class="dr-header-title">Daily Report</h1>
-        <p class="dr-header-sub">{{ $this->activeDateRangeLabel }} · {{ $summary['transaction_count'] }} {{ Str::plural('transaction', $summary['transaction_count']) }}</p>
+        <p class="dr-header-sub">{{ $this->activeDateRangeLabel }} · {{ $summary['transaction_count'] }} {{ Str::plural('transaction', $summary['transaction_count']) }}@if(!empty($summary['special_sales_total'])) · {{ __('incl. :amount RWF special sales (short boxes / damaged clearance)', ['amount' => number_format($summary['special_sales_total'])]) }}@endif</p>
     </div>
     <div class="dr-actions">
         <div class="dr-view-tabs">

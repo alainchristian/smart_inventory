@@ -466,6 +466,19 @@ class DailySessionService
                     ->setTimezone(config('tenant.timezone'))->format('H:i');
             });
 
+        // Special sales (short boxes, damaged clearance): sold at an owner-set price, final
+        $specialSales = DB::table('sale_items')
+            ->join('sales', 'sales.id', '=', 'sale_items.sale_id')
+            ->whereNotNull('sale_items.special_kind')
+            ->when($shopId !== null, fn ($q) => $q->where('sales.shop_id', $shopId))
+            ->whereNull('sales.voided_at')->whereNull('sales.deleted_at')
+            ->whereBetween('sales.sale_date', [$start, $end])
+            ->groupBy('sale_items.special_kind')
+            ->selectRaw('sale_items.special_kind as kind, COUNT(DISTINCT sales.id) as sales, SUM(sale_items.quantity_sold) as pieces, SUM(sale_items.line_total) as total')
+            ->get()
+            ->map(fn ($r) => ['kind' => $r->kind, 'sales' => (int) $r->sales, 'pieces' => (int) $r->pieces, 'total' => (int) $r->total])
+            ->all();
+
         // Expenses recorded against daily sessions in range
         // (session_date is a DATE column — plain date-string bounds, no tz conversion)
         $totalExpenses = (int) Expense::whereHas('dailySession', function ($q) use ($shopId, $dateFrom, $dateTo) {
@@ -694,6 +707,8 @@ class DailySessionService
             // item-only figures.
             'sold_by_product'          => $soldByProduct,
             'all_sales'                => $allSales,
+            'special_sales'            => $specialSales,
+            'special_sales_total'      => (int) array_sum(array_column($specialSales, 'total')),
             'total_expenses'           => $totalExpenses,
             'expenses_detailed'        => $expensesDetailed,
             'total_deposits'           => $totalDeposits,

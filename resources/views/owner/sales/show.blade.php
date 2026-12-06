@@ -205,6 +205,9 @@
                     <tr>
                         <td>
                             <span class="oss-prod-name">{{ $line['product_name'] }}</span>
+                            @if($line['special_label'])
+                            <span style="margin-left:6px;padding:1px 6px;border-radius:5px;font-size:10px;font-weight:700;background:var(--amber-dim);color:var(--amber)">{{ $line['special_label'] }} · final</span>
+                            @endif
                             @if($line['price_modified'])
                             <span style="display:inline-flex;align-items:center;gap:3px;margin-left:6px;padding:1px 6px;
                                          border-radius:5px;font-size:10px;font-weight:700;background:var(--amber-dim);color:var(--amber)">Modified</span>

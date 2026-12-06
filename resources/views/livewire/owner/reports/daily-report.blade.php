@@ -211,7 +211,7 @@
 <div class="odr-header">
     <div>
         <h1 class="odr-header-title m-dup-title">Daily Report</h1>
-        <p class="odr-header-sub">{{ $this->activeDateRangeLabel }} · {{ $this->selectedShopName }} · {{ $summary['transaction_count'] }} {{ Str::plural('transaction', $summary['transaction_count']) }}</p>
+        <p class="odr-header-sub">{{ $this->activeDateRangeLabel }} · {{ $this->selectedShopName }} · {{ $summary['transaction_count'] }} {{ Str::plural('transaction', $summary['transaction_count']) }}@if(!empty($summary['special_sales_total'])) · {{ __('incl. :amount RWF special sales (short boxes / damaged clearance)', ['amount' => number_format($summary['special_sales_total'])]) }}@endif</p>
     </div>
     <div class="odr-actions">
         <div class="odr-view-tabs">

@@ -136,6 +136,7 @@ class Sale extends Model
                     'line_total'      => $grp->sum('line_total'),
                     'is_full_box'     => $isBox,
                     'price_modified'  => $grp->contains('price_was_modified', true),
+                    'special_label'   => $first->specialLabel(),
                     'original_price'  => $first->original_unit_price,
                     'source'          => $first->box?->location_type?->value ?? 'shop',
                 ];

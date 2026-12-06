@@ -94,6 +94,9 @@ hr.solid   { border:none; border-top:2px solid #000; margin:6px 0; }
         @if(($item['source'] ?? 'shop') === 'warehouse')
             <span class="wh-tag"> †</span>
         @endif
+        @if(!empty($item['special_label']))
+            <br><span style="font-size:10px;font-weight:400">{{ $item['special_label'] }} - final sale, no returns</span>
+        @endif
     </td>
     <td class="qty">{{ $item['quantity'] }}{{ $item['is_full_box'] ? 'bx' : (!empty($item['unit_name']) ? ' ' . $item['unit_name'] : 'pc') }}</td>
     @if(!$hideAmounts)
