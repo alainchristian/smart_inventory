@@ -9,6 +9,10 @@
     $mtS    = fn ($v, $plus = false) => ($v < 0 ? '−' : ($plus && $v > 0 ? '+' : '')) . number_format(abs($v));
     $mtSvc = app(\App\Services\DayClose\MoneyTrailService::class);
     $mtBlocks = $trail['too_long'] ? [] : $mtSvc->sections($trail);
+    // "All locations" first; the per-shop sections open on demand
+    usort($mtBlocks, fn ($a, $b) => ($b['scope'] === 'business') <=> ($a['scope'] === 'business'));
+    $mtHasAll   = collect($mtBlocks)->contains(fn ($b) => $b['scope'] === 'business');
+    $mtShopCnt  = collect($mtBlocks)->filter(fn ($b) => $b['scope'] !== 'business')->count();
 @endphp
 <div class="mt-wrap">
 <style>
@@ -25,9 +29,10 @@
 .mt-table td { padding:10px 16px;font-size:13px;color:var(--text-sub);white-space:nowrap;text-align:right;border-bottom:1px solid var(--border) }
 .mt-table td:first-child { text-align:left }
 .mt-table tbody tr:last-child td { border-bottom:none }
-.mt-v { font-family:var(--mono);font-weight:700;color:var(--text) }
-.mt-v.neg { color:var(--red) } .mt-v.pos { color:var(--green) } .mt-v.dim { color:var(--text-dim);font-weight:500 }
-.mt-row-open td, .mt-row-close td { font-weight:700;color:var(--text) }
+.mt-v { font-family:var(--mono);font-weight:500;font-size:13.5px;color:var(--text);letter-spacing:0 }
+.mt-v.neg { color:var(--red) } .mt-v.pos { color:var(--green) } .mt-v.dim { color:var(--text-dim) }
+.mt-row-open td:first-child, .mt-row-close td:first-child { font-weight:700;color:var(--text) }
+.mt-row-open td, .mt-row-close td { color:var(--text) }
 .mt-row-close td { border-top:2px solid var(--border);border-bottom:none }
 .mt-lbl-sub { font-size:11px;color:var(--text-dim);font-weight:500;margin-left:6px }
 .mt-gap td { background:var(--red-dim) }
@@ -44,7 +49,11 @@
 .mt-credit > div { padding:12px 20px;min-width:0 }
 .mt-credit > div + div { border-left:1px solid var(--border) }
 .mt-credit-l { font-size:11px;color:var(--text-dim);white-space:nowrap }
-.mt-credit-v { font:700 14px var(--mono);color:var(--text);margin-top:2px;white-space:nowrap }
+.mt-credit-v { font:500 14px var(--mono);color:var(--text);margin-top:2px;white-space:nowrap }
+.mt-toggle { display:inline-flex;align-items:center;gap:6px;padding:6px 12px;font-size:12px;font-weight:600;color:var(--text-sub);background:var(--surface);border:1px solid var(--border);border-radius:var(--r-sm, 8px);cursor:pointer }
+.mt-toggle:hover { background:var(--surface2);color:var(--text) }
+.mt-toggle svg { transition:transform .15s }
+.mt-toggle.open svg { transform:rotate(180deg) }
 .mt-too-long { padding:20px;font-size:13px;color:var(--text-dim) }
 @media (max-width:900px) { .mt-credit { grid-template-columns:repeat(2,minmax(0,1fr)) } .mt-credit > div:nth-child(odd) { border-left:none } .mt-credit > div { border-top:1px solid var(--border) } }
 @media (max-width:640px) { .mt-head, .mt-notes, .mt-credit > div { padding-left:12px;padding-right:12px } .mt-table th, .mt-table td { padding-left:10px;padding-right:10px } }
@@ -56,21 +65,26 @@
 @php
     $estimated = collect($mtBlocks)->contains(fn ($b) => $b['channels']['cash']['estimated'] || $b['channels']['momo']['estimated'] || $b['channels']['bank']['estimated']);
     $hasAll = collect($mtBlocks)->contains(fn ($b) => $b['scope'] === 'business');
-    $mtNotes = collect($mtBlocks)->flatMap(fn ($b) => collect($mtSvc->notes($b))->map(fn ($n) => [$n[0], (count($mtBlocks) > 1 ? $b['title'] . ': ' : '') . $n[1], $n[2]]))->all();
+    // Only what needs attention; the explanations are gone
+    $mtNotes = collect($mtBlocks)->flatMap(fn ($b) => collect($mtSvc->notes($b))->filter(fn ($n) => in_array($n[0], ['warn', 'bad'], true))->map(fn ($n) => [$n[0], (count($mtBlocks) > 1 ? $b['title'] . ': ' : '') . $n[1], $n[2]]))->all();
 @endphp
-<div class="mt-card" wire:key="mt-card">
+<div class="mt-card" wire:key="mt-card" x-data="{ shops: {{ $mtHasAll ? 'false' : 'true' }} }">
     <div class="mt-head">
         <div>
             <h2 class="mt-title">Where the money is</h2>
-            <div class="mt-sub">
-                One table, a section per location. Every column adds up: opening + in − out ± moves = balance.
-                @if($hasAll) The last section adds the locations up and carries the real MoMo / bank balance.@endif
-                @if($estimated) · includes today's open register (expected, not counted yet)@endif
-            </div>
+            @if($estimated)<div class="mt-sub">Includes today's open register (expected, not counted yet)</div>@endif
         </div>
+        <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
         @if($canRecord && $hasAll)
             <a href="{{ route('owner.finance.balances') }}" wire:navigate style="font-size:12px;font-weight:600;color:var(--accent);text-decoration:none">Record a real balance →</a>
         @endif
+        @if($mtHasAll && $mtShopCnt > 0)
+            <button type="button" class="mt-toggle" :class="{ open: shops }" x-on:click="shops = ! shops" :aria-expanded="shops">
+                <span x-text="shops ? 'Hide locations' : 'Show {{ $mtShopCnt }} {{ \Illuminate\Support\Str::plural('location', $mtShopCnt) }}'">Show {{ $mtShopCnt }} {{ \Illuminate\Support\Str::plural('location', $mtShopCnt) }}</span>
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+        @endif
+        </div>
     </div>
     <div class="mt-scroll">
     <table class="mt-table">
@@ -78,11 +92,11 @@
         <tbody>
             @foreach($mtBlocks as $b)
                 @php $bEst = $b['channels']['cash']['estimated'] || $b['channels']['momo']['estimated'] || $b['channels']['bank']['estimated']; @endphp
-                <tr class="mt-sec {{ $b['scope'] === 'business' ? 'all' : '' }}" wire:key="mt-sec-{{ $b['shop_id'] ?? 'all' }}">
+                <tr class="mt-sec {{ $b['scope'] === 'business' ? 'all' : '' }}" wire:key="mt-sec-{{ $b['shop_id'] ?? 'all' }}" @if($b['scope'] !== 'business') x-show="shops" x-cloak @endif>
                     <td colspan="5">{{ $b['title'] }}@if($bEst)<span class="mt-sec-sub">includes today's open register</span>@endif</td>
                 </tr>
                 @foreach($mtSvc->rows($b) as $r)
-                    <tr class="{{ ['open' => 'mt-row-open', 'close' => 'mt-row-close', 'gap' => 'mt-gap', 'net' => 'mt-row-open', 'line' => ''][$r['kind']] }}" wire:key="mt-r-{{ $b['shop_id'] ?? 'all' }}-{{ $loop->index }}">
+                    <tr class="{{ ['open' => 'mt-row-open', 'close' => 'mt-row-close', 'gap' => 'mt-gap', 'net' => 'mt-row-open', 'line' => ''][$r['kind']] }}" wire:key="mt-r-{{ $b['shop_id'] ?? 'all' }}-{{ $loop->index }}" @if($b['scope'] !== 'business') x-show="shops" x-cloak @endif>
                         <td>{{ $r['label'] }} @if($r['kind'] === 'close' && $bEst)<span class="mt-lbl-sub">expected</span>@endif</td>
                         @foreach($r['values'] as $v)
                             <td><span class="mt-v {{ $v === null || $v === 0 ? 'dim' : ($r['kind'] === 'gap' ? 'neg' : '') }}">{{ $v === null || ($v === 0 && ! in_array($r['kind'], ['open', 'close', 'net'], true)) ? '—' : $mtS($v, $r['plus']) }}</span></td>
@@ -110,12 +124,12 @@
             <thead><tr><th>&nbsp;</th><th>Given <span style="text-transform:none;font-weight:500">(not money yet)</span></th><th>Repaid</th><th>Written off</th><th>Still owed today</th><th>Of which before the system</th></tr></thead>
             <tbody>
                 @foreach($mtBlocks as $b)
-                    <tr class="{{ $b['scope'] === 'business' ? 'mt-row-close' : '' }}" wire:key="mt-c-{{ $b['shop_id'] ?? 'all' }}">
+                    <tr class="{{ $b['scope'] === 'business' && $mtShopCnt > 0 ? 'mt-row-close' : '' }}" wire:key="mt-c-{{ $b['shop_id'] ?? 'all' }}" @if($b['scope'] !== 'business') x-show="shops" x-cloak @endif>
                         <td>{{ $b['title'] }}</td>
-                        <td><span class="mt-v" style="color:var(--amber)">{{ number_format($b['credit']['given']) }}</span></td>
-                        <td><span class="mt-v" style="color:var(--green)">{{ number_format($b['credit']['repaid']) }}</span></td>
+                        <td><span class="mt-v">{{ number_format($b['credit']['given']) }}</span></td>
+                        <td><span class="mt-v">{{ number_format($b['credit']['repaid']) }}</span></td>
                         <td><span class="mt-v">{{ number_format($b['credit']['written_off']) }}</span></td>
-                        <td><span class="mt-v" style="color:var(--amber)">{{ number_format($b['credit']['owed_now']) }}</span></td>
+                        <td><span class="mt-v">{{ number_format($b['credit']['owed_now']) }}</span></td>
                         <td><span class="mt-v">{{ number_format($b['credit']['old_owed']) }}</span></td>
                     </tr>
                 @endforeach
@@ -124,6 +138,5 @@
         </div>
     </div>
 </div>
-<div class="mt-note" style="padding:0 4px">Cash is checked by the count at close. MoMo and bank are one account for the whole business; the owner's recorded balance carries forward. The Summary's Balance leaves out refunds and money moved to the bank, so it can differ from the totals here.</div>
 @endif
 </div>

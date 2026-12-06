@@ -2986,3 +2986,13 @@ Replaces the single "By location + By category" card (screen, print, PDF).
   sticky header and Total row. Below 900px the cards stack, the category one capped at
   460px. Alone (shop manager) the card is capped at 460px and scrolls the same way.
   Checked in Chrome with 14 categories, owner and shop manager at 1440px.
+
+### Where the money is starts with All locations (2026-12-07, user)
+Screen only (print and PDF still list every section). "All locations" is the
+first section; the per-shop sections open with a "Show N locations" button
+(Alpine `shops`, rows use `x-show` + `x-cloak`; a shop manager or single
+location has no "All locations", so its section is open and there's no
+button). Only warning / error notes are kept (no explanation text, no footer
+paragraph). Numbers are regular weight; only labels and the opening / change /
+balance rows' labels are bold. Checked in Chrome collapsed and expanded (the
+static preview has no Alpine: strip `x-show="shops" x-cloak` to see expanded).
