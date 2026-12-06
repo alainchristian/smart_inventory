@@ -275,4 +275,29 @@ class MoneyTrailTest extends TestCase
         $this->assertFalse($bad['ok']);
         $this->assertStringContainsString('cash in', $bad['issues'][0]);
     }
+
+    public function test_accounts_table_reads_left_to_right_and_adds_up(): void
+    {
+        $ch = fn (array $o) => $o + ['opening' => 0, 'in' => 0, 'out' => 0, 'moved' => 0, 'passed' => 0, 'owner_direct' => 0, 'adjust' => 0, 'unexplained' => 0, 'closing' => 0, 'tracked' => true];
+        $block = ['channels' => [
+            'cash' => $ch(['opening' => 8363600, 'in' => 2407000, 'out' => 1510000, 'moved' => 6000000, 'passed' => 1000000, 'closing' => 2260600]),
+            'momo' => $ch(['in' => 2300000, 'out' => 60000, 'passed' => -1000000, 'closing' => 3240000]),
+            'bank' => $ch(['in' => 1400000, 'moved' => -6000000, 'closing' => 7400000]),
+        ]];
+        $svc = app(MoneyTrailService::class);
+        $acc = $svc->accounts($block);
+
+        $this->assertSame(['Cash', 'MoMo', 'Bank / card', 'Total'], array_column($acc['rows'], 'label'));
+        foreach ($acc['rows'] as $r) {   // started + in − out + moved = balance on every row
+            $c = $r['cells'];
+            $this->assertSame($c['balance'], $c['started'] + $c['in'] - $c['out'] + $c['moved'] + $c['adjust'] + $c['unexplained']);
+        }
+        $t = $acc['rows'][3]['cells'];
+        $this->assertSame([8363600, 6107000, 1570000, 0, 12900600], [$t['started'], $t['in'], $t['out'], $t['moved'], $t['balance']]);
+        $this->assertSame(-7000000, $acc['rows'][0]['cells']['moved']);
+        $this->assertSame(['cash → bank 6,000,000', "cash → the owner's MoMo 1,000,000"], $acc['moves']);
+        $this->assertSame(['started', 'in', 'out', 'moved', 'balance'], array_keys($svc->accountColumns([$block])));
+        $this->assertSame('—', $svc->accountCell('out', 0));
+        $this->assertSame('0', $svc->accountCell('started', 0));
+    }
 }

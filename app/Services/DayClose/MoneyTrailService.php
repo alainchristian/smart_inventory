@@ -288,6 +288,92 @@ class MoneyTrailService
     }
 
     /**
+     * One row per account (Cash / MoMo / Bank-card) plus a Total, read left to right:
+     * started + came in − went out ± moved (+ adjustments, not explained) = balance.
+     * "moved" is the net money moved between accounts (cash → bank, cash → the owner's MoMo…),
+     * so it is 0 in the Total. Null = not tracked (shown as "—").
+     *
+     * @return array{rows:array<int,array{label:string,total:bool,cells:array<string,?int>}>, moves:array<int,string>}
+     */
+    public function accounts(array $block): array
+    {
+        $ch = $block['channels'];
+        $names = ['cash' => 'Cash', 'momo' => 'MoMo', 'bank' => 'Bank / card'];
+        $keys = ['started', 'in', 'out', 'moved', 'adjust', 'unexplained', 'balance'];
+        $rows = [];
+        $sum = array_fill_keys($keys, 0);
+        $allTracked = true;
+
+        foreach ($names as $c => $label) {
+            $x = $ch[$c];
+            $cells = [
+                'started'     => $x['tracked'] ? $x['opening'] : null,
+                'in'          => $x['in'],
+                'out'         => $x['out'] + $x['owner_direct'],
+                'moved'       => -($x['moved'] + $x['passed']),
+                'adjust'      => $x['adjust'],
+                'unexplained' => $x['unexplained'],
+                'balance'     => $x['tracked'] ? $x['closing'] : null,
+            ];
+            $allTracked = $allTracked && $x['tracked'];
+            foreach ($keys as $k) {
+                $sum[$k] += (int) ($cells[$k] ?? 0);
+            }
+            $rows[] = ['label' => $label, 'total' => false, 'cells' => $cells];
+        }
+        if (! $allTracked) {
+            $sum['started'] = $sum['balance'] = null;
+        }
+        $rows[] = ['label' => 'Total', 'total' => true, 'cells' => $sum];
+
+        $n = fn (int $v) => number_format(abs($v));
+        $moves = [];
+        foreach (['cash' => 'cash', 'momo' => 'MoMo'] as $c => $name) {
+            if ($ch[$c]['moved'] > 0) {
+                $moves[] = "{$name} → bank {$n($ch[$c]['moved'])}";
+            }
+        }
+        if ($ch['cash']['passed'] > 0) {
+            $moves[] = "cash → the owner's MoMo {$n($ch['cash']['passed'])}";
+        }
+
+        return ['rows' => $rows, 'moves' => $moves];
+    }
+
+    /** Column key => heading for the account tables; adjustments / not explained only appear when some block has them. */
+    public function accountColumns(array $blocks): array
+    {
+        $cols = ['started' => 'Started with', 'in' => 'Came in', 'out' => 'Went out', 'moved' => 'Moved between accounts'];
+        $has = fn (string $k) => collect($blocks)->contains(fn ($b) => collect($this->accounts($b)['rows'])->contains(fn ($r) => ! $r['total'] && ($r['cells'][$k] ?? 0) !== 0));
+        if ($has('adjust')) {
+            $cols['adjust'] = 'Adjustments';
+        }
+        if ($has('unexplained')) {
+            $cols['unexplained'] = 'Not explained';
+        }
+        $cols['balance'] = 'Balance';
+
+        return $cols;
+    }
+
+    /** A cell of the account table: "—" for none, signed only where it matters. */
+    public function accountCell(string $key, ?int $v, bool $total = false): string
+    {
+        if ($v === null) {
+            return '—';
+        }
+        if (in_array($key, ['started', 'balance'], true) || ($total && $key === 'moved')) {
+            return ($v < 0 ? '−' : '') . number_format(abs($v));
+        }
+        if ($v === 0) {
+            return '—';
+        }
+        $signed = in_array($key, ['moved', 'adjust', 'unexplained'], true);
+
+        return ($v < 0 ? '−' : ($signed ? '+' : '')) . number_format(abs($v));
+    }
+
+    /**
      * Things the reader should know about a block, as [tone, text, link?].
      * tone: '' | warn | bad. link: 'record' when the owner can act on it.
      * Only the whole-business table carries MoMo / bank balances, so only it has notes about them.
@@ -301,10 +387,12 @@ class MoneyTrailService
         $notes = [];
 
         if ($block['scope'] === 'business') {
+            $unanchored = array_keys(array_filter(['momo' => 'MoMo', 'bank' => 'Bank / card'], fn ($name, $c) => ! $ch[$c]['anchored'], ARRAY_FILTER_USE_BOTH));
+            if ($unanchored) {
+                $which = count($unanchored) === 2 ? 'MoMo and bank start' : ($unanchored[0] === 'momo' ? 'MoMo starts' : 'Bank / card starts');
+                $notes[] = ['warn', "{$which} from 0 because no real balance is recorded.", 'record'];
+            }
             foreach (['momo' => 'MoMo', 'bank' => 'Bank / card'] as $c => $name) {
-                if (! $ch[$c]['anchored']) {
-                    $notes[] = ['warn', "No real {$name} balance has been recorded, so it starts from 0.", 'record'];
-                }
                 if ($ch[$c]['note']) {
                     $notes[] = ['', "{$name}: {$ch[$c]['note']}.", null];
                 }

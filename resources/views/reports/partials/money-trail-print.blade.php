@@ -30,19 +30,20 @@
 @endphp
 <div class="cell span-2 mtp" style="margin-bottom:22px">
     @if($variant === 'owner')<div class="cell-head"><span class="dot c-green"></span><span class="cell-title">{{ $mtTitle }}</span></div>@else<div class="section-heading">{{ $mtTitle }}</div>@endif
+    @php $mtCols2 = $mt->accountColumns($mtBlocks); @endphp
     <table>
-        <thead><tr><th>&nbsp;</th><th>Cash</th><th>MoMo</th><th>Bank / card</th><th>Total</th></tr></thead>
+        <thead><tr><th>Account</th>@foreach($mtCols2 as $label)<th>{{ $label }}</th>@endforeach</tr></thead>
         <tbody>
             @foreach($mtBlocks as $b)
-                <tr class="mtp-sec"><td colspan="5">{{ $b['title'] }}@if($b['channels']['cash']['estimated'] || $b['channels']['momo']['estimated'] || $b['channels']['bank']['estimated']) (includes today's open register, expected)@endif</td></tr>
-                @foreach($mt->rows($b) as $r)
-                    <tr class="{{ $r['kind'] === 'close' ? 'mtp-close' : (in_array($r['kind'], ['open', 'gap'], true) ? 'mtp-strong' : '') }}">
+                @php $acc = $mt->accounts($b); @endphp
+                <tr class="mtp-sec"><td colspan="{{ count($mtCols2) + 1 }}">{{ $b['title'] }}@if($b['channels']['cash']['estimated'] || $b['channels']['momo']['estimated'] || $b['channels']['bank']['estimated']) (includes today's open register, expected)@endif</td></tr>
+                @foreach($acc['rows'] as $r)
+                    <tr class="{{ $r['total'] ? 'mtp-close' : '' }}">
                         <td>{{ $r['label'] }}</td>
-                        @foreach($r['values'] as $v)
-                            <td>{{ $v === null || ($v === 0 && ! in_array($r['kind'], ['open', 'close', 'net'], true)) ? '—' : $mtF($v, $r['plus']) }}</td>
-                        @endforeach
+                        @foreach($mtCols2 as $k => $label)<td>{{ $mt->accountCell($k, $r['cells'][$k] ?? null, $r['total']) }}</td>@endforeach
                     </tr>
                 @endforeach
+                @if($acc['moves'])<tr><td colspan="{{ count($mtCols2) + 1 }}" class="mtp-note" style="text-align:left">Moved: {{ implode(' · ', $acc['moves']) }}</td></tr>@endif
             @endforeach
         </tbody>
     </table>

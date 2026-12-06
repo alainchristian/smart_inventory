@@ -22,7 +22,7 @@
 .mt-title { font-size:13px;font-weight:700;color:var(--text);margin:0 }
 .mt-sub { font-size:12px;color:var(--text-dim);margin-top:2px }
 .mt-scroll { overflow-x:auto;-webkit-overflow-scrolling:touch }
-.mt-table { width:100%;border-collapse:collapse;min-width:560px }
+.mt-table { width:100%;border-collapse:collapse;min-width:720px }
 .mt-table thead tr { border-bottom:2px solid var(--border) }
 .mt-table th { padding:10px 16px;font-size:11px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:var(--text-dim);white-space:nowrap;text-align:right }
 .mt-table th:first-child { text-align:left }
@@ -35,7 +35,7 @@
 .mt-row-open td, .mt-row-close td { color:var(--text) }
 .mt-row-close td { border-top:2px solid var(--border);border-bottom:none }
 .mt-lbl-sub { font-size:11px;color:var(--text-dim);font-weight:500;margin-left:6px }
-.mt-gap td { background:var(--red-dim) }
+.mt-moves td { padding:8px 16px;font-size:12px;color:var(--text-dim);text-align:left !important;border-bottom:1px solid var(--border) }
 .mt-sec td { padding:9px 16px;font-size:12px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--text);background:var(--surface2);border-bottom:1px solid var(--border);text-align:left }
 .mt-sec.all td { color:var(--accent) }
 .mt-sec-sub { font-size:11px;font-weight:500;color:var(--text-dim);text-transform:none;letter-spacing:0;margin-left:8px }
@@ -86,23 +86,28 @@
         @endif
         </div>
     </div>
+    @php $mtCols2 = $mtSvc->accountColumns($mtBlocks); @endphp
     <div class="mt-scroll">
     <table class="mt-table">
-        <thead><tr><th>&nbsp;</th>@foreach($mtCols as $label)<th>{{ $label }}</th>@endforeach<th>Total</th></tr></thead>
+        <thead><tr><th>Account</th>@foreach($mtCols2 as $k => $label)<th>{{ $label }}</th>@endforeach</tr></thead>
         <tbody>
             @foreach($mtBlocks as $b)
-                @php $bEst = $b['channels']['cash']['estimated'] || $b['channels']['momo']['estimated'] || $b['channels']['bank']['estimated']; @endphp
-                <tr class="mt-sec {{ $b['scope'] === 'business' ? 'all' : '' }}" wire:key="mt-sec-{{ $b['shop_id'] ?? 'all' }}" @if($b['scope'] !== 'business') x-show="shops" x-cloak @endif>
-                    <td colspan="5">{{ $b['title'] }}@if($bEst)<span class="mt-sec-sub">includes today's open register</span>@endif</td>
+                @php $bEst = $b['channels']['cash']['estimated'] || $b['channels']['momo']['estimated'] || $b['channels']['bank']['estimated']; $acc = $mtSvc->accounts($b); $hide = $b['scope'] !== 'business' && $mtHasAll; @endphp
+                <tr class="mt-sec {{ $b['scope'] === 'business' ? 'all' : '' }}" wire:key="mt-sec-{{ $b['shop_id'] ?? 'all' }}" @if($hide) x-show="shops" x-cloak @endif>
+                    <td colspan="{{ count($mtCols2) + 1 }}">{{ $b['title'] }}@if($bEst)<span class="mt-sec-sub">includes today's open register</span>@endif</td>
                 </tr>
-                @foreach($mtSvc->rows($b) as $r)
-                    <tr class="{{ ['open' => 'mt-row-open', 'close' => 'mt-row-close', 'gap' => 'mt-gap', 'net' => 'mt-row-open', 'line' => ''][$r['kind']] }}" wire:key="mt-r-{{ $b['shop_id'] ?? 'all' }}-{{ $loop->index }}" @if($b['scope'] !== 'business') x-show="shops" x-cloak @endif>
-                        <td>{{ $r['label'] }} @if($r['kind'] === 'close' && $bEst)<span class="mt-lbl-sub">expected</span>@endif</td>
-                        @foreach($r['values'] as $v)
-                            <td><span class="mt-v {{ $v === null || $v === 0 ? 'dim' : ($r['kind'] === 'gap' ? 'neg' : '') }}">{{ $v === null || ($v === 0 && ! in_array($r['kind'], ['open', 'close', 'net'], true)) ? '—' : $mtS($v, $r['plus']) }}</span></td>
+                @foreach($acc['rows'] as $r)
+                    <tr class="{{ $r['total'] ? 'mt-row-close' : '' }}" wire:key="mt-r-{{ $b['shop_id'] ?? 'all' }}-{{ $loop->index }}" @if($hide) x-show="shops" x-cloak @endif>
+                        <td>{{ $r['label'] }}</td>
+                        @foreach($mtCols2 as $k => $label)
+                            @php $v = $r['cells'][$k] ?? null; $txt = $mtSvc->accountCell($k, $v, $r['total']); @endphp
+                            <td><span class="mt-v {{ $txt === '—' ? 'dim' : ($k === 'unexplained' && $v ? 'neg' : '') }}">{{ $txt }}</span></td>
                         @endforeach
                     </tr>
                 @endforeach
+                @if($acc['moves'])
+                    <tr class="mt-moves" wire:key="mt-m-{{ $b['shop_id'] ?? 'all' }}" @if($hide) x-show="shops" x-cloak @endif><td colspan="{{ count($mtCols2) + 1 }}">Moved: {{ implode(' · ', $acc['moves']) }}</td></tr>
+                @endif
             @endforeach
         </tbody>
     </table>

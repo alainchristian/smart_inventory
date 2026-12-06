@@ -3003,3 +3003,20 @@ static preview has no Alpine: strip `x-show="shops" x-cloak` to see expanded).
   Snapshot footnote ("N products in stock · damaged · in transit · values at
   selling price", and the owner's potential margin) was removed from the screen,
   print and PDF. Test: `MoneyTrailScreensTest::test_print_and_pdf_start_with_all_locations…`.
+
+### Where the money is: one row per account (2026-12-07, user)
+Replaces the 7-row table (Opening / Money in / Money out / Moved to bank / Cash
+sent via MoMo / Change / Balance) on screen, print and PDF. Rows are Cash, MoMo,
+Bank / card and **Total**; columns **Started with · Came in · Went out · Moved
+between accounts · Balance** (+ Adjustments / Not explained only when some
+section has one). Every row: started + came in − went out ± moved = balance.
+- `MoneyTrailService::accounts($block)` builds the rows (`out` = out + owner took
+  directly; `moved` = −(moved to bank + cash sent via MoMo), so the Total's moved is
+  0), `accountColumns($blocks)` the shared columns, `accountCell()` the text
+  ("0" for started / balance / total-moved, "—" for other zeros and untracked).
+  `rows()` still feeds the Register's "Today" table; don't remove it.
+- A line under each section, "Moved: cash → bank X · cash → the owner's MoMo Y",
+  only when something moved. The two "no real balance" warnings are one
+  ("MoMo and bank start from 0 because no real balance is recorded").
+- All locations first, shops behind "Show N locations" (screen); print / PDF list all.
+- Test: `MoneyTrailTest::test_accounts_table_reads_left_to_right_and_adds_up`.

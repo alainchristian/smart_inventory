@@ -106,7 +106,7 @@ td, th { padding:1.5mm 2.4mm; vertical-align:middle; }
 .data th.r { text-align:right; }
 .data td { border-bottom:1px solid var(--border); }
 .data tr.tot td { font-weight:bold; border-top:1.5px solid var(--border); border-bottom:none; }
-.data tr.tot.nb td.r { font-weight:normal; }
+.data tr.tot.nb td.r, .data tr.tot.nb td.nw { font-weight:normal; }
 .data tr.alt td { background:var(--surface2); }
 thead { display:table-header-group; }
 tr { page-break-inside:avoid; }
@@ -185,22 +185,24 @@ tr { page-break-inside:avoid; }
     @if($moneyTrail['too_long'])
         <div class="sec-note">Pick {{ \App\Services\DayClose\MoneyTrailService::MAX_SESSIONS }} days or fewer to see how each channel moved.</div>
     @else
+        @php $mtCols2 = $mtSvc->accountColumns($mtBlocks->all()); @endphp
         <table class="data blk" style="margin-top:3mm;">
             <thead>
-                <tr><th>&nbsp;</th><th class="r">Cash</th><th class="r">MoMo</th><th class="r">Bank / card</th><th class="r">Total</th></tr>
+                <tr><th>Account</th>@foreach($mtCols2 as $label)<th class="r">{{ $label }}</th>@endforeach</tr>
             </thead>
             <tbody>
                 @foreach($mtBlocks as $b)
-                @php $mtEst = $b['channels']['cash']['estimated'] || $b['channels']['momo']['estimated'] || $b['channels']['bank']['estimated']; @endphp
-                <tr class="blk-h"><td colspan="5">{{ $b['title'] }}@if($mtEst) <span class="dim" style="font-weight:normal;">· includes today's open register (expected)</span>@endif</td></tr>
-                @foreach($mtSvc->rows($b) as $r)
-                <tr class="{{ $r['kind'] === 'close' ? 'tot nb' : '' }}">
-                    <td class="{{ in_array($r['kind'], ['open', 'close', 'gap'], true) ? 'b' : '' }}">{{ $r['label'] }}</td>
-                    @foreach($r['values'] as $v)
-                        <td class="r nw" @if($r['kind'] === 'gap' && $v !== 0 && $v !== null) style="color:var(--red);" @endif>{{ $v === null || ($v === 0 && ! in_array($r['kind'], ['open', 'close', 'net'], true)) ? '—' : ($r['plus'] ? $sg($v) : $n($v)) }}</td>
+                @php $mtEst = $b['channels']['cash']['estimated'] || $b['channels']['momo']['estimated'] || $b['channels']['bank']['estimated']; $acc = $mtSvc->accounts($b); @endphp
+                <tr class="blk-h"><td colspan="{{ count($mtCols2) + 1 }}">{{ $b['title'] }}@if($mtEst) <span class="dim" style="font-weight:normal;">· includes today's open register (expected)</span>@endif</td></tr>
+                @foreach($acc['rows'] as $r)
+                <tr class="{{ $r['total'] ? 'tot nb' : '' }}">
+                    <td class="{{ $r['total'] ? 'b' : '' }}">{{ $r['label'] }}</td>
+                    @foreach($mtCols2 as $k => $label)
+                        <td class="r nw" @if($k === 'unexplained' && ($r['cells'][$k] ?? 0) !== 0) style="color:var(--red);" @endif>{{ $mtSvc->accountCell($k, $r['cells'][$k] ?? null, $r['total']) }}</td>
                     @endforeach
                 </tr>
                 @endforeach
+                @if($acc['moves'])<tr><td colspan="{{ count($mtCols2) + 1 }}" class="dim">Moved: {{ implode(' · ', $acc['moves']) }}</td></tr>@endif
                 @endforeach
             </tbody>
         </table>
