@@ -89,7 +89,7 @@
     $plain  = fn (int $v) => ($v < 0 ? '−' : '') . number_format(abs($v));
     // [channel key => balance column], 'other' has no balance
     $balOf  = fn (string $label, string $key) => $balances['rows'][$label]['values'][$key] ?? null;
-    $extraLabels = ['Handed to the owner at close', 'Owner took directly', 'Adjustments', 'Not explained'];
+    $extraLabels = ['Cash sent to the owner via MoMo', 'Owner took directly', 'Adjustments', 'Not explained'];
 @endphp
 
 <div class="af-head">
@@ -249,7 +249,7 @@
         <span>
             @if ($balances)
                 Credit given today, not yet received
-                <br><span class="af-hint">MoMo and bank show the money from this shop's sales today. The balance is what the shop still holds of it.</span>
+                <br><span class="af-hint">MoMo and bank show the money this shop's sales put into the account today.</span>
             @else
                 Change does not include the opening balance, or credit given today (not yet received)
             @endif

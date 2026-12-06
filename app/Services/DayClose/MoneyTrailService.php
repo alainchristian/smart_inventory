@@ -126,6 +126,7 @@ class MoneyTrailService
                 'bank' => $this->movement('bank', $days, $from, $to, $since['bank']),
             ],
             'credit'    => $this->credit($shop->id, $days, $from, $to),
+            'settled'   => $this->settled($inRange),
             'active'    => $inRange->isNotEmpty(),
         ];
     }
@@ -138,11 +139,6 @@ class MoneyTrailService
             foreach ($days as $date => $d) {
                 foreach (['momo', 'bank'] as $ch) {
                     $f = $this->dayFlow($ch, $d);
-                    // MoMo / bank settled to the owner stays inside the same account, so it
-                    // doesn't move the business balance (it only clears the shop's share).
-                    // Cash the shop sent to the owner by MoMo arrives in the account: it
-                    // credits MoMo (a negative "passed" adds to the balance).
-                    $f['passed'] = $ch === 'momo' && ! $d['session']->isOpen() ? -(int) $d['session']->cash_to_owner_momo : 0;
                     $cur = $perDate[$ch][$date] ?? ['in' => 0, 'out' => 0, 'moved' => 0, 'passed' => 0, 'open' => false];
                     foreach (['in', 'out', 'moved', 'passed'] as $k) {
                         $cur[$k] += $f[$k];
@@ -175,8 +171,8 @@ class MoneyTrailService
             'open_day' => collect($blocks)->contains('open_day', true),
             'channels' => [
                 'cash' => $cash,
-                'momo' => $this->walk('momo', $perDate['momo'], $entries, $anchor['momo'], $from, $to) + ['shops_hold' => (int) array_sum(array_map(fn ($b) => $b['channels']['momo']['closing'], $blocks))],
-                'bank' => $this->walk('bank', $perDate['bank'], $entries, $anchor['bank'], $from, $to) + ['shops_hold' => (int) array_sum(array_map(fn ($b) => $b['channels']['bank']['closing'], $blocks))],
+                'momo' => $this->walk('momo', $perDate['momo'], $entries, $anchor['momo'], $from, $to),
+                'bank' => $this->walk('bank', $perDate['bank'], $entries, $anchor['bank'], $from, $to),
             ],
             'credit' => $credit, 'active' => true,
         ];
@@ -199,14 +195,12 @@ class MoneyTrailService
             ['Money in', 'in', 1, true, 'line'],
             ['Money out', 'out', -1, true, 'line'],
             ['Moved to bank', 'moved', -1, false, 'line'],
-            [$block['scope'] === 'business' ? 'Cash sent to the owner via MoMo' : 'Handed to the owner at close', 'passed', -1, true, 'line'],
+            ['Cash sent to the owner via MoMo', 'passed', -1, true, 'line'],
             ['Owner took directly', 'owner_direct', -1, false, 'line'],
             ['Adjustments', 'adjust', 1, false, 'line'],
             ['Not explained', 'unexplained', 1, false, 'gap'],
         ];
-        if ($block['scope'] === 'shop') {
-            $spec[] = ['Net change', 'net', 1, true, 'net'];
-        }
+        $spec[] = ['Change in the period', 'net', 1, true, 'net'];
         $spec[] = ['Balance at the end', 'closing', 1, true, 'close'];
 
         $rows = [];
@@ -242,9 +236,6 @@ class MoneyTrailService
 
         if ($block['scope'] === 'business') {
             foreach (['momo' => 'MoMo', 'bank' => 'Bank / card'] as $c => $name) {
-                if (($ch[$c]['shops_hold'] ?? 0) > 0) {
-                    $notes[] = ['', "Of the {$name} balance, the shops still hold {$n($ch[$c]['shops_hold'])} RWF; the rest has been confirmed handed to the owner, inside the same account.", null];
-                }
                 if (! $ch[$c]['anchored']) {
                     $notes[] = ['warn', "No real {$name} balance has been recorded, so it starts from 0.", 'record'];
                 }
@@ -255,6 +246,9 @@ class MoneyTrailService
                     $notes[] = ['bad', "{$name} is {$n($ch[$c]['unexplained'])} RWF " . ($ch[$c]['unexplained'] < 0 ? 'lower' : 'higher') . ' than the shops\' figures. If the owner took money out directly, it has to be recorded to clear this.', 'record'];
                 }
             }
+        }
+        if ($block['scope'] === 'shop' && array_sum($block['settled'] ?? [])) {
+            $notes[] = ['', "Confirmed at close as reached the owner, inside the same account: MoMo {$n($block['settled']['momo'])} · Bank / card {$n($block['settled']['bank'])} RWF. This is a check, not a movement, so it is not in the balances above.", null];
         }
         if ($ch['cash']['unexplained'] !== 0) {
             $notes[] = ['bad', "Cash: {$n($ch['cash']['unexplained'])} RWF " . ($ch['cash']['unexplained'] < 0 ? 'short' : 'over') . ' against what the register expected (the count at close, or a day that opened with different cash than the last one kept).', null];
@@ -277,7 +271,9 @@ class MoneyTrailService
             'in'     => $f['rows']['Money in'][$ch],
             'out'    => -$f['rows']['Money out'][$ch],
             'moved'  => -$f['rows']['Moved to bank'][$ch],
-            'passed' => $ch === 'cash' ? 0 : $this->passedOn($ch, $d['session']),
+            // Cash the shop sent to the owner by MoMo arrives in the MoMo account (negative = money in).
+            // Settling MoMo / bank to the owner stays inside the same account: never a flow, see settledTo().
+            'passed' => $ch === 'momo' && ! $d['session']->isOpen() ? -(int) $d['session']->cash_to_owner_momo : 0,
             'open'   => $d['session']->isOpen(),
         ];
     }
@@ -430,16 +426,21 @@ class MoneyTrailService
         return $row;
     }
 
-    /** What the shop handed to the owner at close for a non-cash channel. */
-    private function passedOn(string $ch, DailySession $s): int
+    /**
+     * What the shop confirmed at close as reached the owner, per channel. This is only a
+     * confirmation inside the same account: it is never a movement, so it isn't in any balance.
+     */
+    private function settled($days): array
     {
-        if ($s->isOpen()) {
-            return 0;
+        $out = ['momo' => 0, 'bank' => 0];
+        foreach ($days as $d) {
+            if (! $d['session']->isOpen()) {
+                $out['momo'] += (int) $d['session']->momo_settled;
+                $out['bank'] += (int) $d['session']->card_settled + (int) $d['session']->bank_transfer_settled;
+            }
         }
 
-        return $ch === 'momo'
-            ? (int) $s->momo_settled
-            : (int) $s->card_settled + (int) $s->bank_transfer_settled;
+        return $out;
     }
 
     private function credit(int $shopId, array $days, string $from, string $to): array

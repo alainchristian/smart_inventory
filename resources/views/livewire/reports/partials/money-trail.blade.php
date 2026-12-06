@@ -62,7 +62,7 @@
                 @if($b['scope'] === 'business')
                     All shops together. MoMo and the bank are one account for the business, so they carry a balance only here.
                 @else
-                    Cash from opening to closing. MoMo and bank count the money this shop's sales brought in, what it paid out and handed to the owner{{ $canRecord ? ', and what the shop still holds of it (since the last balance you recorded)' : '; the balance is what the shop still holds of it today' }}.
+                    Every column adds up: opening + in − out ± moves = balance. MoMo and bank show the money this shop's sales put into the account{{ $canRecord ? ' since the last balance you recorded' : ' today' }}.
                 @endif
                 @if($estimated) · includes today's open register (expected, not counted yet)@endif
             </div>
@@ -79,7 +79,7 @@
                 <tr class="{{ ['open' => 'mt-row-open', 'close' => 'mt-row-close', 'gap' => 'mt-gap', 'net' => 'mt-row-open', 'line' => ''][$r['kind']] }}">
                     <td>{{ $r['label'] }} @if($r['kind'] === 'close' && $estimated)<span class="mt-lbl-sub">expected</span>@endif</td>
                     @foreach($r['values'] as $v)
-                        <td><span class="mt-v {{ $v === null || $v === 0 ? 'dim' : ($r['kind'] === 'gap' ? 'neg' : '') }}">{{ $v === null || ($v === 0 && ! in_array($r['kind'], ['open', 'close'], true)) ? '—' : $mtS($v, $r['plus']) }}</span></td>
+                        <td><span class="mt-v {{ $v === null || $v === 0 ? 'dim' : ($r['kind'] === 'gap' ? 'neg' : '') }}">{{ $v === null || ($v === 0 && ! in_array($r['kind'], ['open', 'close', 'net'], true)) ? '—' : $mtS($v, $r['plus']) }}</span></td>
                     @endforeach
                 </tr>
             @endforeach

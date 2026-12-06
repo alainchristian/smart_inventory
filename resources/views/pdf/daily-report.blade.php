@@ -184,7 +184,7 @@ tr { page-break-inside:avoid; }
     @if($moneyTrail['too_long'])
         <div class="sec-note">Pick {{ \App\Services\DayClose\MoneyTrailService::MAX_SESSIONS }} days or fewer to see how each channel moved.</div>
     @else
-        <div class="sec-note">Cash from opening to closing. MoMo and bank count the money each shop's sales brought in and what it still holds of it; the whole-business table adds the shops up and carries the real account balance.</div>
+        <div class="sec-note">Every column adds up: opening + in − out ± moves = balance. MoMo and bank show the money each shop's sales put into the account; the whole-business table adds the shops up and carries the real account balance.</div>
         @foreach($mtBlocks as $b)
         @php $mtEst = $b['channels']['cash']['estimated'] || $b['channels']['momo']['estimated'] || $b['channels']['bank']['estimated']; @endphp
         <table class="data blk" style="margin-top:3mm;">
@@ -197,7 +197,7 @@ tr { page-break-inside:avoid; }
                 <tr class="{{ in_array($r['kind'], ['close', 'net'], true) && $r['kind'] === 'close' ? 'tot' : '' }}">
                     <td class="{{ in_array($r['kind'], ['open', 'close', 'gap'], true) ? 'b' : '' }}">{{ $r['label'] }}</td>
                     @foreach($r['values'] as $v)
-                        <td class="r nw {{ in_array($r['kind'], ['open', 'close', 'gap'], true) ? 'b' : '' }}" @if($r['kind'] === 'gap' && $v !== 0) style="color:var(--red);" @endif>{{ $v === null || ($v === 0 && ! in_array($r['kind'], ['open', 'close'], true)) ? '—' : ($r['plus'] ? $sg($v) : $n($v)) }}</td>
+                        <td class="r nw {{ in_array($r['kind'], ['open', 'close', 'gap'], true) ? 'b' : '' }}" @if($r['kind'] === 'gap' && $v !== 0) style="color:var(--red);" @endif>{{ $v === null || ($v === 0 && ! in_array($r['kind'], ['open', 'close', 'net'], true)) ? '—' : ($r['plus'] ? $sg($v) : $n($v)) }}</td>
                     @endforeach
                 </tr>
                 @endforeach

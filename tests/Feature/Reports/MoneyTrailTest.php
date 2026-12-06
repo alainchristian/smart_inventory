@@ -167,15 +167,18 @@ class MoneyTrailTest extends TestCase
         $this->assertNull($built['total']);
         $b = $built['shops'][$this->shopId];
         $this->assertSame(20000, $b['channels']['momo']['in']);
-        $this->assertSame(20000, $b['channels']['momo']['passed']);
+        $this->assertSame(0, $b['channels']['momo']['passed']);   // settling is not a movement
         $rows = collect($svc->rows($b))->keyBy('label');
-        // The shop counts its own MoMo sales: starts the day at 0, ends with what it still holds
+        // The shop counts its own MoMo sales: starts the day at 0 and every column adds up.
+        // Settling them to the owner is only a confirmation inside the same account.
         $this->assertSame(0, $rows['Opening balance']['values']['momo']);
-        $this->assertSame(0, $rows['Balance at the end']['values']['momo']);   // 20,000 in, all handed over
+        $this->assertSame(20000, $rows['Balance at the end']['values']['momo']);
         $this->assertSame(10000, $rows['Opening balance']['values']['cash']);
         $this->assertSame(20000, $rows['Balance at the end']['values']['cash']);
-        $this->assertSame(0, $rows['Net change']['values']['momo']);
-        $this->assertSame([], $svc->notes($b));
+        $this->assertSame(20000, $rows['Change in the period']['values']['momo']);
+        $this->assertBalances($b);   // every column adds up
+        $this->assertStringContainsString('Confirmed at close', $svc->notes($b)[0][1]);
+        $this->assertSame(['momo' => 20000, 'bank' => 5000], $b['settled']);
 
         // Day 2: only 10,000 came in and none was handed over. A manager sees that day alone...
         $day2 = $svc->build($this->shopId, '2020-04-02', '2020-04-02')['shops'][$this->shopId]['channels']['momo'];
@@ -217,16 +220,13 @@ class MoneyTrailTest extends TestCase
         $built = app(MoneyTrailService::class)->build(null, '2020-04-02', '2020-04-02', true);
         $mine  = $built['shops'][$this->shopId]['channels']['momo'];
 
-        // Carried from day 1 (nothing left for this shop), plus day 2's 10,000 not handed over
-        $this->assertSame([0, 10000], [$mine['opening'], $mine['closing']]);
-        // The other shop kept 20,000 of day 1 and had no day 2 (its block only shows when active)
+        // Carried from day 1 (20,000 it put in the account), plus day 2's 10,000
+        $this->assertSame([20000, 30000], [$mine['opening'], $mine['closing']]);
         $all = app(MoneyTrailService::class)->build(null, '2020-04-01', '2020-04-02', true);
         $held = $all['shops'][$this->shopId]['channels']['momo']['closing'] + $all['shops'][$other]['channels']['momo']['closing'];
-        $this->assertSame(30000, $held);
-        // The account: last confirmed 100,000 + everything that came in (60,000). The shops still
-        // hold 30,000 of it; the other 30,000 was settled to the owner inside the same account.
-        $this->assertSame(160000, $all['total']['channels']['momo']['closing']);
-        $this->assertSame(30000, $all['total']['channels']['momo']['shops_hold']);
+        $this->assertSame(60000, $held);   // A 30,000 + B 30,000
+        // The shops' balances add up to the account: last confirmed 100,000 + what the shops put in
+        $this->assertSame(100000 + $held, $all['total']['channels']['momo']['closing']);
     }
 
     public function test_cash_sent_to_the_owner_by_momo_credits_the_momo_account(): void

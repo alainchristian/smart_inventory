@@ -2931,3 +2931,18 @@ Tests: `MoneyTrailTest::test_the_owner_sees_what_each_shop_still_holds…`.
   ("Handed to the owner at close").
 - The Whole business table notes how much of a channel's balance the shops
   still hold (`shops_hold`); the rest was handed to the owner in the account.
+
+### Table must balance: settling is a check, not a movement (2026-12-07, user)
+The shop table showed a bank −500,000 "handed to the owner" with no bank
+withdrawal behind it, and MoMo got nothing when cash was sent to the owner.
+- **Every column adds up** (opening + in − out ± moves = balance) in shop and
+  business tables, and the table as a whole loses nothing:
+  "Cash sent to the owner via MoMo" is cash −X and MoMo +X in BOTH.
+- **Settled MoMo / bank is not a row.** It is shown as a note under a shop's
+  table ("Confirmed at close as reached the owner…", `block['settled']`), since it
+  only confirms money inside the same account.
+- A shop's MoMo / bank balance = what its sales put in the account (since the
+  owner's last confirmed balance on the owner's screen; from 0 on a manager's);
+  the shops' balances add up to the business account.
+- Last row is "Change in the period" (closing − opening); zero prints as 0, a
+  dash only ever means "none".

@@ -103,7 +103,7 @@ class MoneyByChannelTest extends TestCase
         $c = Livewire::actingAs($this->manager)
             ->test(SessionActivityFeed::class, ['dailySessionId' => $this->session->id])
             ->assertSee('Opening balance')->assertSee('Change today')->assertSee('Balance now')
-            ->assertSee('what the shop still holds');
+            ->assertSee('put into the account today');
 
         $rows = $c->viewData('balances')['rows'];
         $this->assertSame(-3000, $c->viewData('flows')['net']['cash']);
