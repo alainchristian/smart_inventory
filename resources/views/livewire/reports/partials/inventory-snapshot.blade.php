@@ -1,23 +1,22 @@
 {{--
   Inventory snapshot — stock on hand right now (Daily Report, owner + shop).
-  One half-width card placed LAST in the report grid: the grid packs densely,
-  so it fills whichever row was left with a single card.
+  Two half-width cards placed LAST in the report grid (by location — owner all-shops only —
+  and by category). The grid packs densely, so they fill whichever row was left.
   Vars: $snap (InventoryAnalyticsService::getStockSnapshot), $showCost (owner with profit on),
         $showLocations (owner "All shops" view).
   Opened boxes are ordinary stock (loose sales, exchanges, damage checks…) — shown, not flagged.
 --}}
 @php
     $t     = $snap['totals'];
-    $cols  = 5;
+    $cols  = 4;
     $share = fn ($v) => $t['retail_value'] > 0 ? round($v / $t['retail_value'] * 100) : 0;
     $groups = [];
     if ($showLocations && count($snap['by_location'])) {
-        $groups['By location'] = $snap['by_location'];
+        $groups['by location'] = $snap['by_location'];
     }
-    $groups['By category'] = $snap['by_category'];
+    $groups['by category'] = $snap['by_category'];
     $marginPct = ($showCost && $t['retail_value'] > 0) ? round($t['margin_value'] / $t['retail_value'] * 100, 1) : null;
 @endphp
-<div class="isn">
 <style>
 .isn { background:var(--surface);border-radius:var(--r);box-shadow:var(--shadow-card);min-width:0; }
 .isn-head { padding:14px 20px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap; }
@@ -42,20 +41,19 @@
     .isn-tbl th, .isn-tbl td { padding-left:12px;padding-right:12px; }
 }
 </style>
-
+@foreach($groups as $label => $rows)
+<div class="isn">
 <div class="isn-head">
-    <div class="isn-title">Inventory Snapshot</div>
+    <div class="isn-title">Inventory Snapshot · {{ $label }}</div>
     <div class="isn-meta">Right now · not affected by the date filter</div>
 </div>
 
 <div class="m-scroll">
 <table class="isn-tbl">
     <thead><tr>
-        <th></th><th>Stock value</th><th>Full boxes</th><th>Opened</th><th>Items</th>
+        <th></th><th>Stock value</th><th>Full boxes</th><th>Opened boxes</th>
     </tr></thead>
     <tbody>
-    @foreach($groups as $label => $rows)
-        <tr><td colspan="{{ $cols }}" class="isn-sec">{{ $label }}</td></tr>
         @forelse($rows as $r)
         @php
             $flags = array_filter([
@@ -73,24 +71,22 @@
                 <span class="isn-val">{{ number_format($r['retail_value']) }}</span>
                 <span class="isn-sub">{{ $share($r['retail_value']) }}%@if($showCost) · cost {{ number_format($r['cost_value']) }}@endif</span>
             </td>
-            <td class="isn-num">{{ number_format($r['full_boxes']) }}<span class="isn-sub">{{ number_format($r['full_items']) }} pcs</span></td>
-            <td class="isn-num">{{ number_format($r['opened_boxes']) }}<span class="isn-sub">{{ number_format($r['opened_items']) }} pcs</span></td>
-            <td class="isn-num">{{ number_format($r['items']) }}</td>
+            <td class="isn-num">{{ number_format($r['full_boxes']) }}</td>
+            <td class="isn-num">{{ number_format($r['opened_boxes']) }}</td>
         </tr>
         @empty
         <tr><td colspan="{{ $cols }}" class="isn-note">No stock on hand</td></tr>
         @endforelse
-    @endforeach
         <tr class="isn-total">
             <td>Total</td>
             <td><span class="isn-val">{{ number_format($t['retail_value']) }}</span>@if($showCost)<span class="isn-sub">cost {{ number_format($t['cost_value']) }}</span>@endif</td>
-            <td class="isn-num">{{ number_format($t['full_boxes']) }}<span class="isn-sub">{{ number_format($t['full_items']) }} pcs</span></td>
-            <td class="isn-num">{{ number_format($t['opened_boxes']) }}<span class="isn-sub">{{ number_format($t['opened_items']) }} pcs</span></td>
-            <td class="isn-num">{{ number_format($t['items']) }}</td>
+            <td class="isn-num">{{ number_format($t['full_boxes']) }}</td>
+            <td class="isn-num">{{ number_format($t['opened_boxes']) }}</td>
         </tr>
     </tbody>
 </table>
 </div>
+@if($loop->last)
 <div class="isn-foot">
             {{ number_format($t['products']) }} {{ \Illuminate\Support\Str::plural('product', $t['products']) }} in stock
             · {{ number_format($t['damaged_boxes']) }} damaged {{ \Illuminate\Support\Str::plural('box', $t['damaged_boxes']) }}
@@ -98,4 +94,6 @@
             @if($showCost) · potential margin {{ number_format($t['margin_value']) }} ({{ $marginPct }}%)@endif
             · values at selling price
 </div>
+@endif
 </div>
+@endforeach

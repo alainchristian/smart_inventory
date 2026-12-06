@@ -103,7 +103,7 @@ class InventorySnapshotTest extends TestCase
 
         Livewire::actingAs($owner)->test(OwnerDailyReport::class)
             ->assertSee('Inventory Snapshot')
-            ->assertSee('By location')
+            ->assertSee('by location')
             ->assertDontSee('cost 7,000')
             ->call('toggleProfit')
             ->assertSee('cost 7,000');

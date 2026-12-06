@@ -2969,3 +2969,14 @@ withdrawal behind it, and MoMo got nothing when cash was sent to the owner.
   transaction is lost once `Livewire::test()` runs). Read query params BEFORE
   `Livewire::test()`, which replaces the request. `pkill` doesn't exist in Git
   Bash; stop `artisan serve` by PID from `netstat -ano`.
+
+### Inventory snapshot is two cards, no items (2026-12-07, user)
+Replaces the single "By location + By category" card (screen, print, PDF).
+- Two cards, "Inventory Snapshot · by location" (owner all-locations view only)
+  and "· by category". Each has Stock value, Full boxes, Opened boxes and its
+  own Total row; the **Items column and the "N pcs" sub-lines are gone**.
+  A shop manager or a single location sees only the category card.
+- Screen `inventory-snapshot.blade.php` loops over the groups (the grid is
+  `grid-auto-flow:dense`, so the two half-width cards sit side by side); print
+  and PDF render one full-width table per group, the footnote on the last one.
+- Not checked in a browser (tests only): `InventorySnapshotTest`.
