@@ -178,36 +178,48 @@ tr { page-break-inside:avoid; }
 
 {{-- Where the money is: right after the key figures --}}
 @if(! empty($moneyTrail))
-@php $mtSvc = app(\App\Services\DayClose\MoneyTrailService::class); $mtBlocks = collect($moneyTrail['total'] ? [$moneyTrail['total']] : [])->concat($moneyTrail['shops']); @endphp
+@php $mtSvc = app(\App\Services\DayClose\MoneyTrailService::class); $mtBlocks = $moneyTrail['too_long'] ? collect() : collect($mtSvc->sections($moneyTrail)); @endphp
 <div class="sec" style="page-break-inside:auto;">
     <div class="sec-title">Where the money is</div>
     @if($moneyTrail['too_long'])
         <div class="sec-note">Pick {{ \App\Services\DayClose\MoneyTrailService::MAX_SESSIONS }} days or fewer to see how each channel moved.</div>
     @else
-        <div class="sec-note">Every column adds up: opening + in − out ± moves = balance. MoMo and bank show the money each shop's sales put into the account; the whole-business table adds the shops up and carries the real account balance.</div>
-        @foreach($mtBlocks as $b)
-        @php $mtEst = $b['channels']['cash']['estimated'] || $b['channels']['momo']['estimated'] || $b['channels']['bank']['estimated']; @endphp
+        <div class="sec-note">One table, a section per location. Every column adds up: opening + in − out ± moves = balance. MoMo and bank are one account for the business; the last section adds the locations up and carries the real balance.</div>
         <table class="data blk" style="margin-top:3mm;">
             <thead>
-                <tr class="blk-h"><td colspan="5">{{ $b['shop_name'] }}@if($mtEst) <span class="dim" style="font-weight:normal;">· includes today's open register (expected)</span>@endif</td></tr>
                 <tr><th>&nbsp;</th><th class="r">Cash</th><th class="r">MoMo</th><th class="r">Bank / card</th><th class="r">Total</th></tr>
             </thead>
             <tbody>
+                @foreach($mtBlocks as $b)
+                @php $mtEst = $b['channels']['cash']['estimated'] || $b['channels']['momo']['estimated'] || $b['channels']['bank']['estimated']; @endphp
+                <tr class="blk-h"><td colspan="5">{{ $b['title'] }}@if($mtEst) <span class="dim" style="font-weight:normal;">· includes today's open register (expected)</span>@endif</td></tr>
                 @foreach($mtSvc->rows($b) as $r)
-                <tr class="{{ in_array($r['kind'], ['close', 'net'], true) && $r['kind'] === 'close' ? 'tot' : '' }}">
+                <tr class="{{ $r['kind'] === 'close' ? 'tot' : '' }}">
                     <td class="{{ in_array($r['kind'], ['open', 'close', 'gap'], true) ? 'b' : '' }}">{{ $r['label'] }}</td>
                     @foreach($r['values'] as $v)
-                        <td class="r nw {{ in_array($r['kind'], ['open', 'close', 'gap'], true) ? 'b' : '' }}" @if($r['kind'] === 'gap' && $v !== 0) style="color:var(--red);" @endif>{{ $v === null || ($v === 0 && ! in_array($r['kind'], ['open', 'close', 'net'], true)) ? '—' : ($r['plus'] ? $sg($v) : $n($v)) }}</td>
+                        <td class="r nw {{ in_array($r['kind'], ['open', 'close', 'gap'], true) ? 'b' : '' }}" @if($r['kind'] === 'gap' && $v !== 0 && $v !== null) style="color:var(--red);" @endif>{{ $v === null || ($v === 0 && ! in_array($r['kind'], ['open', 'close', 'net'], true)) ? '—' : ($r['plus'] ? $sg($v) : $n($v)) }}</td>
                     @endforeach
+                </tr>
+                @endforeach
+                @endforeach
+            </tbody>
+        </table>
+        @foreach($mtBlocks as $b)
+            @foreach($mtSvc->notes($b) as [$tone, $text, $link])
+                <div class="sec-note" @if($tone === 'bad') style="color:var(--red);" @endif>{{ $mtBlocks->count() > 1 ? $b['title'] . ': ' : '' }}{{ $text }}</div>
+            @endforeach
+        @endforeach
+        <table class="data blk" style="margin-top:3mm;">
+            <thead><tr><th>Credit</th><th class="r">Given (not money yet)</th><th class="r">Repaid</th><th class="r">Written off</th><th class="r">Still owed today</th><th class="r">Before the system</th></tr></thead>
+            <tbody>
+                @foreach($mtBlocks as $b)
+                <tr class="{{ $b['scope'] === 'business' ? 'tot' : '' }}">
+                    <td>{{ $b['title'] }}</td>
+                    <td class="r nw">{{ $n($b['credit']['given']) }}</td><td class="r nw">{{ $n($b['credit']['repaid']) }}</td><td class="r nw">{{ $n($b['credit']['written_off']) }}</td><td class="r nw">{{ $n($b['credit']['owed_now']) }}</td><td class="r nw">{{ $n($b['credit']['old_owed']) }}</td>
                 </tr>
                 @endforeach
             </tbody>
         </table>
-        @foreach($mtSvc->notes($b) as [$tone, $text, $link])
-            <div class="sec-note" @if($tone === 'bad') style="color:var(--red);" @endif>{{ $text }}</div>
-        @endforeach
-        <div class="sec-note">Credit given (not money yet) {{ $n($b['credit']['given']) }} · repaid {{ $n($b['credit']['repaid']) }} · written off {{ $n($b['credit']['written_off']) }} · still owed today {{ $n($b['credit']['owed_now']) }} (of which from before the system {{ $n($b['credit']['old_owed']) }})</div>
-        @endforeach
     @endif
 </div>
 @endif

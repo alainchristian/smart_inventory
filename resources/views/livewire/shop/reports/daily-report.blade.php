@@ -33,6 +33,18 @@
 
 /* Report grid — pairs narrower tables side by side on wide screens to cut
    down on dead white space; wide/many-column tables span both columns. */
+/* Sold by Product always matches the Summary card's height: it scrolls inside, with a sticky
+   header and a sticky total row. The cell has no height of its own beyond a minimum, so the row
+   is as tall as the Summary. */
+.dr-sold-cell { position:relative;min-height:380px;min-width:0 }
+.dr-sold-cell > .dr-sold { position:absolute;inset:0;display:flex;flex-direction:column;min-height:0 }
+.dr-sold .dr-table-scroll { flex:1 1 auto;min-height:0;overflow:auto;-webkit-overflow-scrolling:touch }
+.dr-sold thead th { position:sticky;top:0;z-index:2;background:var(--surface);box-shadow:inset 0 -1px 0 var(--border) }
+.dr-sold .dr-total-row td { position:sticky;bottom:0;z-index:1;background:var(--surface);box-shadow:inset 0 1px 0 var(--border) }
+@media (max-width:900px) {
+    .dr-sold-cell { min-height:0 }
+    .dr-sold-cell > .dr-sold { position:static;max-height:460px }
+}
 .dr-grid    { display:grid;grid-template-columns:repeat(2, minmax(0,1fr));gap:20px;margin-bottom:20px;
               grid-auto-flow:dense; }
 .dr-span-2  { grid-column:span 2; }
@@ -371,7 +383,8 @@
      the Total here always reconciles with Total Sales above (previously
      this only ever counted full-box lines, so any day with individual-item
      or pack sales looked like those never happened). --}}
-<div class="dr-table-wrap">
+<div class="dr-sold-cell">
+<div class="dr-table-wrap dr-sold">
     <div style="padding:14px 20px;border-bottom:1px solid var(--border)">
         <div style="font-size:13px;font-weight:700;color:var(--text)">Sold by Product</div>
     </div>
@@ -412,6 +425,7 @@
         <div class="dr-empty-sub">Try a different date range.</div>
     </div>
     @endif
+</div>
 </div>
 @endif
 
@@ -660,6 +674,7 @@
     </table>
     </div>
     @endif
+    @include('livewire.reports.partials.cash-check', ['reconciliation' => $reconciliation, 'moneyTrail' => $moneyTrail ?? null])
 </div>
 @endif
 

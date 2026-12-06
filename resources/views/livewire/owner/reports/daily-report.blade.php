@@ -37,6 +37,18 @@
 
 /* Report grid — pairs narrower tables side by side on wide screens to cut
    down on dead white space; wide/many-column tables span both columns. */
+/* Sold by Product always matches the Summary card's height: it scrolls inside, with a sticky
+   header and a sticky total row. The cell has no height of its own beyond a minimum, so the row
+   is as tall as the Summary. */
+.odr-sold-cell { position:relative;min-height:380px;min-width:0 }
+.odr-sold-cell > .odr-sold { position:absolute;inset:0;display:flex;flex-direction:column;min-height:0 }
+.odr-sold .odr-table-scroll { flex:1 1 auto;min-height:0;overflow:auto;-webkit-overflow-scrolling:touch }
+.odr-sold thead th { position:sticky;top:0;z-index:2;background:var(--surface);box-shadow:inset 0 -1px 0 var(--border) }
+.odr-sold .odr-total-row td { position:sticky;bottom:0;z-index:1;background:var(--surface);box-shadow:inset 0 1px 0 var(--border) }
+@media (max-width:900px) {
+    .odr-sold-cell { min-height:0 }
+    .odr-sold-cell > .odr-sold { position:static;max-height:460px }
+}
 .odr-grid    { display:grid;grid-template-columns:repeat(2, minmax(0,1fr));gap:20px;margin-bottom:20px;
               grid-auto-flow:dense; }
 .odr-span-2  { grid-column:span 2; }
@@ -406,7 +418,8 @@
      this only ever counted full-box lines, so any day with individual-item
      or pack sales looked like those never happened). Owner/admin: small eye
      toggle adds cost + profit per product. --}}
-<div class="odr-table-wrap">
+<div class="odr-sold-cell">
+<div class="odr-table-wrap odr-sold">
     <div style="padding:14px 20px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:12px">
         <div style="font-size:13px;font-weight:700;color:var(--text)">Sold by Product</div>
         <button type="button" class="odr-icon-toggle {{ $showProfit ? 'active' : '' }}" wire:click="toggleProfit" title="{{ $showProfit ? 'Hide profit' : 'Show profit' }}" aria-label="{{ $showProfit ? 'Hide profit' : 'Show profit' }}" aria-pressed="{{ $showProfit ? 'true' : 'false' }}">
@@ -490,6 +503,7 @@
         <div class="odr-empty-sub">Try a different date range.</div>
     </div>
     @endif
+</div>
 </div>
 @endif
 
@@ -789,6 +803,7 @@
     </table>
     </div>
     @endif
+    @include('livewire.reports.partials.cash-check', ['reconciliation' => $reconciliation, 'moneyTrail' => $moneyTrail ?? null])
 </div>
 @endif
 

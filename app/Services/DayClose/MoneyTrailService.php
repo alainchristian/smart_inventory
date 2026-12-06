@@ -93,7 +93,9 @@ class MoneyTrailService
             ]);
         }
 
-        $total = $withBusiness ? $this->business($blocks, $byShop, $entries, $anchor, $dateFrom, $dateTo) : null;
+        // Per location only: a single location gets no whole-business table (the real MoMo / bank
+        // balance belongs to all locations together, so it is shown only in the all-locations view).
+        $total = $withBusiness && $shopId === null ? $this->business($blocks, $byShop, $entries, $anchor, $dateFrom, $dateTo) : null;
 
         $shown = collect($blocks)
             ->when($shopId !== null, fn ($c) => $c->only([$shopId]), fn ($c) => $c->filter(fn ($b) => $b['active']))
@@ -176,6 +178,70 @@ class MoneyTrailService
             ],
             'credit' => $credit, 'active' => true,
         ];
+    }
+
+    /**
+     * The blocks of ONE table, in order: every location, then "All locations" (the real
+     * MoMo / bank balance) when the owner looks at all of them.
+     *
+     * @return array<int, array> blocks, each with a 'title'
+     */
+    public function sections(array $trail): array
+    {
+        $out = [];
+        foreach ($trail['shops'] as $b) {
+            $out[] = $b + ['title' => $b['shop_name']];
+        }
+        if (! empty($trail['total'])) {
+            $out[] = $trail['total'] + ['title' => 'All locations'];
+        }
+
+        return $out;
+    }
+
+    /**
+     * Does the Cash Reconciliation agree with itself and with "Where the money is"?
+     * Per location: (1) opening + cash in − cash out = expected on every session (a gap is
+     * the reconciliation's "other adjustments"), and (2) the reconciliation's opening, in,
+     * out and bank deposits equal the cash column of the money table.
+     *
+     * @param \Illuminate\Support\Collection $reconciliation getCashReconciliation()
+     * @param ?array $trail build() result, or null when the money table isn't shown
+     * @return array<int, array{shop_name:string, ok:bool, issues:array<int,string>}>
+     */
+    public function verifyCash($reconciliation, ?array $trail): array
+    {
+        $n = fn (int $v) => number_format(abs($v));
+        $out = [];
+
+        foreach ($reconciliation->groupBy('shop_id') as $shopId => $rows) {
+            $issues = [];
+            foreach ($rows as $rc) {
+                if ($rc->other_adjustments !== 0) {
+                    $issues[] = \Carbon\Carbon::parse($rc->date)->format('d M') . ': the lines are ' . $n($rc->other_adjustments) . ' RWF ' . ($rc->other_adjustments > 0 ? 'short of' : 'over') . ' the expected cash (an entry the lines do not list).';
+                }
+            }
+
+            $cash = $trail['shops'][$shopId]['channels']['cash'] ?? null;
+            if ($cash) {
+                $mine = [
+                    'opening'      => (int) $rows->first()->opening,
+                    'cash in'      => (int) $rows->sum(fn ($r) => $r->cash_sales + $r->cash_repayments),
+                    'cash out'     => (int) $rows->sum(fn ($r) => $r->cash_refunds + $r->cash_expenses + $r->cash_withdrawals),
+                    'deposited to the bank' => (int) $rows->sum('cash_deposits'),
+                ];
+                $theirs = ['opening' => $cash['opening'], 'cash in' => $cash['in'], 'cash out' => $cash['out'], 'deposited to the bank' => $cash['moved']];
+                foreach ($mine as $label => $v) {
+                    if ($v !== (int) $theirs[$label]) {
+                        $issues[] = "Where the money is shows {$label} " . number_format($theirs[$label]) . ' RWF, the reconciliation ' . number_format($v) . ' RWF.';
+                    }
+                }
+            }
+
+            $out[] = ['shop_name' => $rows->first()->shop_name, 'ok' => $issues === [], 'issues' => $issues];
+        }
+
+        return $out;
     }
 
     /**

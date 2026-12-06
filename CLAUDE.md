@@ -2946,3 +2946,26 @@ withdrawal behind it, and MoMo got nothing when cash was sent to the owner.
   the shops' balances add up to the business account.
 - Last row is "Change in the period" (closing − opening); zero prints as 0, a
   dash only ever means "none".
+
+### Daily Report layout: one money table, equal-height cards, cash check (2026-12-07, user)
+- **Sold by Product is always as tall as Summary** (owner `odr-sold-cell`, shop
+  `dr-sold-cell`): the cell has a 380px minimum, the card is absolutely
+  positioned inside it, the list scrolls vertically with a sticky header and a
+  sticky Total row. Below 900px it's a normal card capped at 460px. Checked in
+  Chrome with 45 products (owner report).
+- **Where the money is is ONE table** (`money-trail.blade.php`, print partial
+  and PDF too): a section per location, then "All locations" (the real MoMo /
+  bank balance) only when the owner views all locations; one location = that
+  location only (`build()` returns no `total` when `$shopId` is set). Credit is
+  one table with a row per location. `MoneyTrailService::sections()` is the
+  list every renderer loops over.
+- **Cash Reconciliation has a Verification strip**
+  (`partials/cash-check.blade.php`, `MoneyTrailService::verifyCash()`): per
+  location, opening + cash in − cash out = expected (the reconciliation's
+  "other adjustments" must be 0), and its opening / cash in / cash out / bank
+  deposits must equal the cash column of Where the money is.
+- Screenshot method that worked: a temporary local route that commits sample
+  rows to `smart_inventory_test` and deletes them in `finally` (a rolled-back
+  transaction is lost once `Livewire::test()` runs). Read query params BEFORE
+  `Livewire::test()`, which replaces the request. `pkill` doesn't exist in Git
+  Bash; stop `artisan serve` by PID from `netstat -ano`.

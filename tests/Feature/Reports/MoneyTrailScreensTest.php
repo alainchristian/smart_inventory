@@ -43,12 +43,17 @@ class MoneyTrailScreensTest extends TestCase
     {
         $html = Livewire::actingAs($this->owner)->test(OwnerDailyReport::class)
             ->set('locationFilter', 'shop:' . $this->shopId)->set('dateFrom', $this->date)->set('dateTo', $this->date)
-            ->assertSee('Where the money is')->assertSee('70,000')->assertSee('Record a real balance')
+            ->assertSee('Where the money is')->assertDontSee('All locations')->assertDontSee('Record a real balance')
             ->html();
+
+        // All locations: the table ends with the section that carries the real balance
+        Livewire::actingAs($this->owner)->test(OwnerDailyReport::class)
+            ->set('locationFilter', 'all')->set('dateFrom', $this->date)->set('dateTo', $this->date)
+            ->assertSee('All locations')->assertSee('70,000')->assertSee('Record a real balance');
 
         $summary = strpos($html, '>Summary</div>');
         $trail   = strpos($html, 'Where the money is');
-        $sold    = strpos($html, 'Sold by Product');
+        $sold    = strpos($html, '>Sold by Product</div>');
         $this->assertTrue($summary !== false && $summary < $trail && $trail < $sold, 'order: Summary, Where the money is, Sold by Product');
     }
 

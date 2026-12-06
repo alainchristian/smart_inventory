@@ -184,11 +184,15 @@ class MoneyTrailTest extends TestCase
         $day2 = $svc->build($this->shopId, '2020-04-02', '2020-04-02')['shops'][$this->shopId]['channels']['momo'];
         $this->assertSame([0, 10000, 10000], [$day2['opening'], $day2['in'], $day2['closing']]);
 
-        // Owner view of one shop still gets the business table, and the shop's own block
+        // Per location only: the owner looking at ONE location gets that location, no business table
         $owner = $svc->build($this->shopId, '2020-04-01', '2020-04-01', true);
-        $this->assertSame('business', $owner['total']['scope']);
-        $this->assertSame(120000, $owner['total']['channels']['momo']['closing']);
+        $this->assertNull($owner['total']);
         $this->assertArrayHasKey($this->shopId, $owner['shops']);
+        // ...and all locations together end with the "All locations" section
+        $all = $svc->build(null, '2020-04-01', '2020-04-01', true);
+        $titles = array_column($svc->sections($all), 'title');
+        $this->assertSame('All locations', end($titles));
+        $this->assertSame(120000, $all['total']['channels']['momo']['closing']);
     }
 
     public function test_momo_is_one_account_shared_by_every_shop(): void
@@ -246,5 +250,29 @@ class MoneyTrailTest extends TestCase
         // Nothing is lost across channels: cash −40,000 and MoMo +40,000
         $row = collect(app(MoneyTrailService::class)->rows($b))->firstWhere('label', 'Cash sent to the owner via MoMo');
         $this->assertSame([-40000, 40000, 0], [$row['values']['cash'], $row['values']['momo'], $row['values']['total']]);
+    }
+
+    public function test_cash_verification_flags_a_reconciliation_that_does_not_agree(): void
+    {
+        $this->day('2020-10-01', 1000, ['cash' => 9000], ['expected_cash' => 10000, 'total_sales_cash' => 9000, 'actual_cash_counted' => 10000, 'cash_variance' => 0, 'cash_retained' => 10000]);
+        $svc = app(MoneyTrailService::class);
+        $trail = $svc->build($this->shopId, '2020-10-01', '2020-10-01', true);
+        $recon = app(\App\Services\DayClose\DailySessionService::class)->getCashReconciliation($this->shopId, '2020-10-01', '2020-10-01');
+
+        // Everything agrees
+        $this->assertSame([['shop_name' => $recon->first()->shop_name, 'ok' => true, 'issues' => []]], $svc->verifyCash($recon, $trail));
+
+        // The lines no longer add up to the expected cash (stored total changed behind the lines)
+        $recon->first()->other_adjustments = 700;
+        $bad = $svc->verifyCash($recon, $trail)[0];
+        $this->assertFalse($bad['ok']);
+        $this->assertStringContainsString('700', $bad['issues'][0]);
+
+        // The money table and the reconciliation disagree about cash in
+        $recon->first()->other_adjustments = 0;
+        $recon->first()->cash_sales += 500;
+        $bad = $svc->verifyCash($recon, $trail)[0];
+        $this->assertFalse($bad['ok']);
+        $this->assertStringContainsString('cash in', $bad['issues'][0]);
     }
 }
