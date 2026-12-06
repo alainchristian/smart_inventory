@@ -103,7 +103,7 @@ class MoneyByChannelTest extends TestCase
         $c = Livewire::actingAs($this->manager)
             ->test(SessionActivityFeed::class, ['dailySessionId' => $this->session->id])
             ->assertSee('Opening balance')->assertSee('Change today')->assertSee('Balance now')
-            ->assertSee('kept by the owner');
+            ->assertSee('what the shop still holds');
 
         $rows = $c->viewData('balances')['rows'];
         $this->assertSame(-3000, $c->viewData('flows')['net']['cash']);
@@ -112,10 +112,10 @@ class MoneyByChannelTest extends TestCase
         $expected = app(DailySessionService::class)->computeLiveSummary($this->session)['expected_cash'];
         $this->assertSame(7000, $expected);
         $this->assertSame($expected, $rows['Balance at the end']['values']['cash']);
-        // MoMo / bank are the business's shared account: no balance on a shop's screen
-        $this->assertNull($rows['Opening balance']['values']['momo']);
-        $this->assertNull($rows['Balance at the end']['values']['momo']);
-        $this->assertNull($rows['Balance at the end']['values']['bank']);
+        // MoMo / bank: what this shop's sales brought in today, starting from 0 each day
+        $this->assertSame(0, $rows['Opening balance']['values']['momo']);
+        $this->assertSame(4000, $rows['Balance at the end']['values']['momo']);
+        $this->assertSame(8000, $rows['Balance at the end']['values']['bank']);   // the cash deposited today
         $this->assertSame(4000, $c->viewData('flows')['net']['momo']);
     }
 

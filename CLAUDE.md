@@ -2902,3 +2902,32 @@ recorded" while the account held millions).
 - "Passed on to the owner" is now labelled **"Handed to the owner at close"**.
 Tests: `MoneyTrailTest` (incl. two shops sharing one MoMo account and the
 shop-vs-business split), `MoneyTrailScreensTest`, `MoneyByChannelTest`.
+
+### Each shop counts its own MoMo and bank money (2026-12-07, user)
+Follow-up to the correction above: blanks in the shop tables were replaced.
+Every shop counts the MoMo / bank money ITS sales brought in, and the owner
+sees it reconciled.
+- Shop block, MoMo / bank: Opening + Money in − out − moved − **handed to the
+  owner at close** = Balance (what the shop still holds of that money).
+  Shop manager (`build()` without `$withBusiness`): starts every day at 0, shows
+  only that day's money. Owner: opening carries the shop's net since the owner's
+  last confirmed balance for that channel (`movement(..., $since)`).
+- Whole business: last confirmed balance + the shops' balances (+ owner entries)
+  = the account's expected balance, i.e. the shops add up to the total; a later
+  real count that differs shows as "Not explained".
+- No more "—" for those rows (`tracked` is always true; `rows()` still returns
+  null if a block ever sets `tracked = false`).
+Tests: `MoneyTrailTest::test_the_owner_sees_what_each_shop_still_holds…`.
+
+### What "handed to the owner" means (2026-12-07, user decision)
+- **Settled MoMo / bank** (close wizard "Non-cash settlement") only *confirms
+  the money reached the owner inside the same account*. It clears the shop's
+  own share (shop tables) and **does not lower the business MoMo / bank
+  balance** (`MoneyTrailService::business()` ignores it).
+- **Cash sent to the owner via MoMo** ("Send to owner via MoMo" on the close
+  wizard, `cash_to_owner_momo`) leaves the drawer and **credits the business
+  MoMo account** (row "Cash sent to the owner via MoMo" on the Whole business
+  table: cash −X, MoMo +X, total 0). In a shop's table it is cash −X
+  ("Handed to the owner at close").
+- The Whole business table notes how much of a channel's balance the shops
+  still hold (`shops_hold`); the rest was handed to the owner in the account.

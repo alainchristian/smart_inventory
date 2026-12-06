@@ -88,10 +88,12 @@ class MoneyTrailTest extends TestCase
 
         $this->assertEquals(["opening" => 10000, "in" => 50000, "unexplained" => 0, "passed" => 40000, "closing" => 20000],
             array_intersect_key($b['channels']['cash'], array_flip(['opening', 'in', 'passed', 'closing', 'unexplained'])));
-        // MoMo started from the owner's confirmed 100,000 and everything that came in was passed on
+        // MoMo started from the owner's confirmed 100,000. What came in was settled to the owner
+        // inside the same account, so the account simply holds it: 120,000
         $this->assertSame(100000, $b['channels']['momo']['opening']);
         $this->assertSame(20000, $b['channels']['momo']['in']);
-        $this->assertSame(100000, $b['channels']['momo']['closing']);
+        $this->assertSame(0, $b['channels']['momo']['passed']);
+        $this->assertSame(120000, $b['channels']['momo']['closing']);
         $this->assertTrue($b['channels']['momo']['anchored']);
         $this->assertFalse($b['channels']['bank']['anchored']);
         $this->assertSame(7000, $b['credit']['given']);
@@ -101,11 +103,11 @@ class MoneyTrailTest extends TestCase
     public function test_a_count_below_expected_shows_as_not_explained_until_the_owner_records_a_withdrawal(): void
     {
         $this->twoDays();
-        $this->entry('momo', 'count', '2020-04-02', 105000); // expected 110,000
+        $this->entry('momo', 'count', '2020-04-02', 125000); // expected 130,000
 
         $b = $this->trail('2020-04-01', '2020-04-02');
         $this->assertSame(-5000, $b['channels']['momo']['unexplained']);
-        $this->assertSame(105000, $b['channels']['momo']['closing']);
+        $this->assertSame(125000, $b['channels']['momo']['closing']);
         $this->assertBalances($b);
 
         // The owner remembers: they took 5,000 out themselves
@@ -113,7 +115,7 @@ class MoneyTrailTest extends TestCase
         $b = $this->trail('2020-04-01', '2020-04-02');
         $this->assertSame(0, $b['channels']['momo']['unexplained']);
         $this->assertSame(5000, $b['channels']['momo']['owner_direct']);
-        $this->assertSame(105000, $b['channels']['momo']['closing']);
+        $this->assertSame(125000, $b['channels']['momo']['closing']);
         $this->assertBalances($b);
     }
 
@@ -124,8 +126,8 @@ class MoneyTrailTest extends TestCase
 
         // Day 2 on its own opens with day 1's closing, not with zero
         $b = $this->trail('2020-04-02', '2020-04-02');
-        $this->assertSame(100000, $b['channels']['momo']['opening']);
-        $this->assertSame(105000, $b['channels']['momo']['closing']);
+        $this->assertSame(120000, $b['channels']['momo']['opening']);
+        $this->assertSame(125000, $b['channels']['momo']['closing']);
         $this->assertSame(20000, $b['channels']['cash']['opening']);
         $this->assertBalances($b);
     }
@@ -155,7 +157,7 @@ class MoneyTrailTest extends TestCase
         $this->assertBalances($b);
     }
 
-    public function test_a_shops_own_table_has_cash_but_no_momo_or_bank_balance(): void
+    public function test_a_shops_own_table_counts_its_own_momo_and_bank_money(): void
     {
         $this->twoDays();
         $svc = app(MoneyTrailService::class);
@@ -167,17 +169,22 @@ class MoneyTrailTest extends TestCase
         $this->assertSame(20000, $b['channels']['momo']['in']);
         $this->assertSame(20000, $b['channels']['momo']['passed']);
         $rows = collect($svc->rows($b))->keyBy('label');
-        $this->assertNull($rows['Opening balance']['values']['momo']);
-        $this->assertNull($rows['Balance at the end']['values']['bank']);
+        // The shop counts its own MoMo sales: starts the day at 0, ends with what it still holds
+        $this->assertSame(0, $rows['Opening balance']['values']['momo']);
+        $this->assertSame(0, $rows['Balance at the end']['values']['momo']);   // 20,000 in, all handed over
         $this->assertSame(10000, $rows['Opening balance']['values']['cash']);
         $this->assertSame(20000, $rows['Balance at the end']['values']['cash']);
         $this->assertSame(0, $rows['Net change']['values']['momo']);
         $this->assertSame([], $svc->notes($b));
 
+        // Day 2: only 10,000 came in and none was handed over. A manager sees that day alone...
+        $day2 = $svc->build($this->shopId, '2020-04-02', '2020-04-02')['shops'][$this->shopId]['channels']['momo'];
+        $this->assertSame([0, 10000, 10000], [$day2['opening'], $day2['in'], $day2['closing']]);
+
         // Owner view of one shop still gets the business table, and the shop's own block
         $owner = $svc->build($this->shopId, '2020-04-01', '2020-04-01', true);
         $this->assertSame('business', $owner['total']['scope']);
-        $this->assertSame(100000, $owner['total']['channels']['momo']['closing']);
+        $this->assertSame(120000, $owner['total']['channels']['momo']['closing']);
         $this->assertArrayHasKey($this->shopId, $owner['shops']);
     }
 
@@ -193,8 +200,51 @@ class MoneyTrailTest extends TestCase
         $momo = $this->trail('2020-04-01', '2020-04-01')['channels']['momo'];
         $this->assertSame(100000, $momo['opening']);          // the owner's single count
         $this->assertSame(50000, $momo['in']);                // 20,000 + 30,000 from both shops
-        $this->assertSame(30000, $momo['passed']);            // 20,000 + 10,000 handed over
-        $this->assertSame(120000, $momo['closing']);
+        $this->assertSame(0, $momo['passed']);                // settled inside the same account
+        $this->assertSame(150000, $momo['closing']);
         $this->assertBalances($this->trail('2020-04-01', '2020-04-01'));
+    }
+
+    public function test_the_owner_sees_what_each_shop_still_holds_and_it_adds_up_to_the_account(): void
+    {
+        $this->twoDays();   // count 100,000 on 31 Mar; shop hands over all of day 1, none of day 2
+        $other = DB::table('shops')->insertGetId(['name' => 'Third ' . uniqid(), 'code' => 'Y' . substr(uniqid(), -8), 'is_active' => true, 'created_at' => now(), 'updated_at' => now()]);
+        $saved = $this->shopId;
+        $this->shopId = $other;
+        $this->day('2020-04-01', 0, ['mobile_money' => 30000], ['expected_cash' => 0, 'actual_cash_counted' => 0, 'cash_variance' => 0, 'cash_retained' => 0, 'momo_settled' => 10000]);
+        $this->shopId = $saved;
+
+        $built = app(MoneyTrailService::class)->build(null, '2020-04-02', '2020-04-02', true);
+        $mine  = $built['shops'][$this->shopId]['channels']['momo'];
+
+        // Carried from day 1 (nothing left for this shop), plus day 2's 10,000 not handed over
+        $this->assertSame([0, 10000], [$mine['opening'], $mine['closing']]);
+        // The other shop kept 20,000 of day 1 and had no day 2 (its block only shows when active)
+        $all = app(MoneyTrailService::class)->build(null, '2020-04-01', '2020-04-02', true);
+        $held = $all['shops'][$this->shopId]['channels']['momo']['closing'] + $all['shops'][$other]['channels']['momo']['closing'];
+        $this->assertSame(30000, $held);
+        // The account: last confirmed 100,000 + everything that came in (60,000). The shops still
+        // hold 30,000 of it; the other 30,000 was settled to the owner inside the same account.
+        $this->assertSame(160000, $all['total']['channels']['momo']['closing']);
+        $this->assertSame(30000, $all['total']['channels']['momo']['shops_hold']);
+    }
+
+    public function test_cash_sent_to_the_owner_by_momo_credits_the_momo_account(): void
+    {
+        $this->entry('momo', 'count', '2020-08-31', 50000);
+        $this->day('2020-09-01', 0, ['cash' => 100000], [
+            'expected_cash' => 100000, 'actual_cash_counted' => 100000, 'cash_variance' => 0,
+            'cash_to_owner_momo' => 40000, 'cash_retained' => 60000,
+        ]);
+
+        $b = $this->trail('2020-09-01', '2020-09-01');
+        $this->assertSame(40000, $b['channels']['cash']['passed']);
+        $this->assertSame(60000, $b['channels']['cash']['closing']);
+        $this->assertSame(90000, $b['channels']['momo']['closing']);   // 50,000 + the 40,000 received
+        $this->assertBalances($b);
+
+        // Nothing is lost across channels: cash −40,000 and MoMo +40,000
+        $row = collect(app(MoneyTrailService::class)->rows($b))->firstWhere('label', 'Cash sent to the owner via MoMo');
+        $this->assertSame([-40000, 40000, 0], [$row['values']['cash'], $row['values']['momo'], $row['values']['total']]);
     }
 }

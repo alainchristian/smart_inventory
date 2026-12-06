@@ -62,7 +62,7 @@
                 @if($b['scope'] === 'business')
                     All shops together. MoMo and the bank are one account for the business, so they carry a balance only here.
                 @else
-                    Cash from opening to closing. MoMo and bank show only what this shop took in and paid out (the accounts are shared).
+                    Cash from opening to closing. MoMo and bank count the money this shop's sales brought in, what it paid out and handed to the owner{{ $canRecord ? ', and what the shop still holds of it (since the last balance you recorded)' : '; the balance is what the shop still holds of it today' }}.
                 @endif
                 @if($estimated) · includes today's open register (expected, not counted yet)@endif
             </div>

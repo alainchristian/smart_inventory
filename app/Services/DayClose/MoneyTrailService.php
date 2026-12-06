@@ -18,13 +18,17 @@ use Illuminate\Support\Collection;
  *   closing = opening + in − out − moved − passed_on − owner_direct + adjust + not_explained
  *
  * - Cash opens from the register's opening balance and is checked by the count.
- * - MoMo / Bank are ONE account for the whole business. Only the whole-business
- *   table carries their real balance: it starts at the last confirmed count
+ * - MoMo / Bank are ONE account for the whole business. A shop's own table counts
+ *   the MoMo / bank money its sales brought in and where it went (what it still
+ *   holds: from 0 for a shop manager, carried since the owner's last confirmed
+ *   balance for the owner). Only the whole-business table carries the real balance: it starts at the last confirmed count
  *   (ChannelBalanceEntry kind=count, never tied to a shop) and moves with every
- *   shop's flows, what shops handed over at close, and the owner's own entries.
+ *   shop's flows, cash the shops sent to the owner by MoMo (which credits MoMo), and the
+ *   owner's own entries. MoMo / bank "settled" to the owner stays inside the same account,
+ *   so it only clears the shop's own share and never lowers the business balance.
  *   A later count that differs shows the gap as not_explained; an owner entry
  *   dated before it shrinks that gap. Without any count the opening is 0 and
- *   `anchored` is false. A shop's own table shows only that shop's movement.
+ *   `anchored` is false. Shops' balances add up to the account's expected balance.
  *
  * Money movement itself is never recomputed here: it comes from
  * DailySessionService::computeLiveSummary() + moneyFlows().
@@ -83,7 +87,10 @@ class MoneyTrailService
             if (! $withBusiness && $shopId !== null && $shop->id !== $shopId) {
                 continue;
             }
-            $blocks[$shop->id] = $this->forShop($shop, $byShop[$shop->id] ?? [], $dateFrom, $dateTo);
+            $blocks[$shop->id] = $this->forShop($shop, $byShop[$shop->id] ?? [], $dateFrom, $dateTo, [
+                'momo' => $anchor['momo']?->entry_date->toDateString(),
+                'bank' => $anchor['bank']?->entry_date->toDateString(),
+            ]);
         }
 
         $total = $withBusiness ? $this->business($blocks, $byShop, $entries, $anchor, $dateFrom, $dateTo) : null;
@@ -95,8 +102,15 @@ class MoneyTrailService
         return ['too_long' => false, 'shops' => $shown, 'total' => $total];
     }
 
-    /** One shop: its drawer in full, MoMo / bank as that shop's movement only. */
-    private function forShop(Shop $shop, array $days, string $from, string $to): array
+    /**
+     * One shop: its drawer in full, and the MoMo / bank money ITS sales brought in and
+     * where it went. The shop's own balance is what it still holds of that money: from 0
+     * on a shop manager's screen, or carried since the owner's last confirmed balance
+     * ($since) on the owner's.
+     *
+     * @param array{momo:?string,bank:?string} $since
+     */
+    private function forShop(Shop $shop, array $days, string $from, string $to, array $since): array
     {
         $inRange = collect($days)->filter(fn ($d, $date) => $date >= $from && $date <= $to);
 
@@ -108,8 +122,8 @@ class MoneyTrailService
             'open_day'  => $inRange->contains(fn ($d) => $d['session']->isOpen()),
             'channels'  => [
                 'cash' => $this->cash($days, $from, $to),
-                'momo' => $this->movement('momo', $days, $from, $to),
-                'bank' => $this->movement('bank', $days, $from, $to),
+                'momo' => $this->movement('momo', $days, $from, $to, $since['momo']),
+                'bank' => $this->movement('bank', $days, $from, $to, $since['bank']),
             ],
             'credit'    => $this->credit($shop->id, $days, $from, $to),
             'active'    => $inRange->isNotEmpty(),
@@ -124,6 +138,11 @@ class MoneyTrailService
             foreach ($days as $date => $d) {
                 foreach (['momo', 'bank'] as $ch) {
                     $f = $this->dayFlow($ch, $d);
+                    // MoMo / bank settled to the owner stays inside the same account, so it
+                    // doesn't move the business balance (it only clears the shop's share).
+                    // Cash the shop sent to the owner by MoMo arrives in the account: it
+                    // credits MoMo (a negative "passed" adds to the balance).
+                    $f['passed'] = $ch === 'momo' && ! $d['session']->isOpen() ? -(int) $d['session']->cash_to_owner_momo : 0;
                     $cur = $perDate[$ch][$date] ?? ['in' => 0, 'out' => 0, 'moved' => 0, 'passed' => 0, 'open' => false];
                     foreach (['in', 'out', 'moved', 'passed'] as $k) {
                         $cur[$k] += $f[$k];
@@ -156,8 +175,8 @@ class MoneyTrailService
             'open_day' => collect($blocks)->contains('open_day', true),
             'channels' => [
                 'cash' => $cash,
-                'momo' => $this->walk('momo', $perDate['momo'], $entries, $anchor['momo'], $from, $to),
-                'bank' => $this->walk('bank', $perDate['bank'], $entries, $anchor['bank'], $from, $to),
+                'momo' => $this->walk('momo', $perDate['momo'], $entries, $anchor['momo'], $from, $to) + ['shops_hold' => (int) array_sum(array_map(fn ($b) => $b['channels']['momo']['closing'], $blocks))],
+                'bank' => $this->walk('bank', $perDate['bank'], $entries, $anchor['bank'], $from, $to) + ['shops_hold' => (int) array_sum(array_map(fn ($b) => $b['channels']['bank']['closing'], $blocks))],
             ],
             'credit' => $credit, 'active' => true,
         ];
@@ -180,7 +199,7 @@ class MoneyTrailService
             ['Money in', 'in', 1, true, 'line'],
             ['Money out', 'out', -1, true, 'line'],
             ['Moved to bank', 'moved', -1, false, 'line'],
-            ['Handed to the owner at close', 'passed', -1, true, 'line'],
+            [$block['scope'] === 'business' ? 'Cash sent to the owner via MoMo' : 'Handed to the owner at close', 'passed', -1, true, 'line'],
             ['Owner took directly', 'owner_direct', -1, false, 'line'],
             ['Adjustments', 'adjust', 1, false, 'line'],
             ['Not explained', 'unexplained', 1, false, 'gap'],
@@ -223,6 +242,9 @@ class MoneyTrailService
 
         if ($block['scope'] === 'business') {
             foreach (['momo' => 'MoMo', 'bank' => 'Bank / card'] as $c => $name) {
+                if (($ch[$c]['shops_hold'] ?? 0) > 0) {
+                    $notes[] = ['', "Of the {$name} balance, the shops still hold {$n($ch[$c]['shops_hold'])} RWF; the rest has been confirmed handed to the owner, inside the same account.", null];
+                }
                 if (! $ch[$c]['anchored']) {
                     $notes[] = ['warn', "No real {$name} balance has been recorded, so it starts from 0.", 'record'];
                 }
@@ -305,11 +327,23 @@ class MoneyTrailService
         return $row;
     }
 
-    /** A shop's MoMo / bank for the period: what moved through it, no balance (the account is shared). */
-    private function movement(string $ch, array $days, string $from, string $to): array
+    /**
+     * What a shop's own MoMo / bank sales did in the period. Opening is what the shop still
+     * held after earlier days (days after $since, the owner's last confirmed balance); with
+     * no $since it starts at 0. Closing = opening + net.
+     */
+    private function movement(string $ch, array $days, string $from, string $to, ?string $since = null): array
     {
         $row = $this->blank();
-        $row['tracked'] = false;
+
+        if ($since !== null) {
+            foreach ($days as $date => $d) {
+                if ($date > $since && $date < $from) {
+                    $f = $this->dayFlow($ch, $d);
+                    $row['opening'] += $f['in'] - $f['out'] - $f['moved'] - $f['passed'];
+                }
+            }
+        }
 
         foreach ($days as $date => $d) {
             if ($date < $from || $date > $to) {
@@ -322,6 +356,7 @@ class MoneyTrailService
             $row['estimated'] = $row['estimated'] || $f['open'];
         }
         $row['net'] = $row['in'] - $row['out'] - $row['moved'] - $row['passed'];
+        $row['closing'] = $row['opening'] + $row['net'];
 
         return $row;
     }

@@ -184,7 +184,7 @@ tr { page-break-inside:avoid; }
     @if($moneyTrail['too_long'])
         <div class="sec-note">Pick {{ \App\Services\DayClose\MoneyTrailService::MAX_SESSIONS }} days or fewer to see how each channel moved.</div>
     @else
-        <div class="sec-note">Cash from opening to closing. MoMo and the bank are one account for the whole business, so they carry a balance only in the whole-business table; a shop's table shows its movement.</div>
+        <div class="sec-note">Cash from opening to closing. MoMo and bank count the money each shop's sales brought in and what it still holds of it; the whole-business table adds the shops up and carries the real account balance.</div>
         @foreach($mtBlocks as $b)
         @php $mtEst = $b['channels']['cash']['estimated'] || $b['channels']['momo']['estimated'] || $b['channels']['bank']['estimated']; @endphp
         <table class="data blk" style="margin-top:3mm;">

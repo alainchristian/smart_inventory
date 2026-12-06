@@ -249,7 +249,7 @@
         <span>
             @if ($balances)
                 Credit given today, not yet received
-                <br><span class="af-hint">MoMo and bank balances are kept by the owner. Here you see only today's movement.</span>
+                <br><span class="af-hint">MoMo and bank show the money from this shop's sales today. The balance is what the shop still holds of it.</span>
             @else
                 Change does not include the opening balance, or credit given today (not yet received)
             @endif
