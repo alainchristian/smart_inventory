@@ -48,16 +48,6 @@
                 <td class="r">{{ number_format($t['full_boxes']) }}</td>
                 <td class="r">{{ number_format($t['opened_boxes']) }}</td>
             </tr>
-            @if($loop->last)
-            <tr>
-                <td colspan="4" class="isp-note" style="font-weight:400">
-                    {{ number_format($t['products']) }} {{ \Illuminate\Support\Str::plural('product', $t['products']) }} in stock
-                    · {{ number_format($t['damaged_boxes']) }} damaged {{ \Illuminate\Support\Str::plural('box', $t['damaged_boxes']) }}
-                    · {{ number_format($t['in_transit_boxes']) }} {{ \Illuminate\Support\Str::plural('box', $t['in_transit_boxes']) }} in transit (not counted)
-                    · values at selling price · stock at the time of printing
-                </td>
-            </tr>
-            @endif
         </tfoot>
     </table>
 </div>

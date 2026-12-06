@@ -84,6 +84,30 @@ class MoneyTrailScreensTest extends TestCase
         $this->assertStringNotContainsString(route('owner.finance.balances'), $html);
     }
 
+    public function test_print_and_pdf_start_with_all_locations_and_drop_the_explanations(): void
+    {
+        $other = DB::table('shops')->insertGetId(['name' => 'Other ' . uniqid(), 'code' => 'O' . substr(uniqid(), -8), 'is_active' => true, 'created_at' => now(), 'updated_at' => now()]);
+        DailySession::forceCreate([
+            'shop_id' => $other, 'session_date' => $this->date, 'opening_balance' => 100, 'opened_by' => $this->owner->id, 'opened_at' => $this->date . ' 05:00:00',
+            'status' => 'closed', 'closed_by' => $this->owner->id, 'closed_at' => $this->date . ' 16:00:00', 'expected_cash' => 100, 'actual_cash_counted' => 100, 'cash_variance' => 0, 'cash_retained' => 100,
+        ]);
+        $q = ['date_from' => $this->date, 'date_to' => $this->date, 'shop' => 'all'];
+
+        $html = $this->actingAs($this->owner)->get(route('owner.reports.daily.print', $q))->assertOk()->getContent();
+        $this->assertLessThan(strpos($html, 'Screen '), strpos($html, 'All locations'));
+        $this->assertStringNotContainsString('Cash is checked by the count at close', $html);
+        $this->assertStringNotContainsString('in transit (not counted)', $html);
+
+        $pdf = $this->actingAs($this->owner)->get(route('owner.reports.daily.print', $q));
+        $data = collect(['summary', 'cashRegister', 'position', 'isAllShops', 'shopName', 'dateFrom', 'dateTo', 'viewMode', 'reconciliation', 'comparison', 'checks', 'generatedBy', 'inventorySnapshot', 'moneyTrail'])
+            ->mapWithKeys(fn ($k) => [$k => $pdf->viewData($k)])->all();
+        $data['shop'] = $data['shopName'];
+        $pdfHtml = view('pdf.daily-report', $data)->render();
+        $this->assertLessThan(strpos($pdfHtml, 'Screen '), strpos($pdfHtml, 'All locations'));
+        $this->assertStringNotContainsString('One table, a section per location', $pdfHtml);
+        $this->assertStringNotContainsString('in transit (not counted)', $pdfHtml);
+    }
+
     public function test_print_and_pdf_carry_it_for_the_summary_only(): void
     {
         $q = ['date_from' => $this->date, 'date_to' => $this->date];

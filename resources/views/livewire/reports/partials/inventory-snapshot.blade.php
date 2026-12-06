@@ -106,15 +106,6 @@
     </tbody>
 </table>
 </div>
-@if($loop->last)
-<div class="isn-foot">
-            {{ number_format($t['products']) }} {{ \Illuminate\Support\Str::plural('product', $t['products']) }} in stock
-            · {{ number_format($t['damaged_boxes']) }} damaged {{ \Illuminate\Support\Str::plural('box', $t['damaged_boxes']) }}
-            · {{ number_format($t['in_transit_boxes']) }} {{ \Illuminate\Support\Str::plural('box', $t['in_transit_boxes']) }} in transit (not counted)
-            @if($showCost) · potential margin {{ number_format($t['margin_value']) }} ({{ $marginPct }}%)@endif
-            · values at selling price
-</div>
-@endif
 </div>
 @if($isnPair)</div>@endif
 @endforeach

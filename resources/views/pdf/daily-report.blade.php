@@ -106,6 +106,7 @@ td, th { padding:1.5mm 2.4mm; vertical-align:middle; }
 .data th.r { text-align:right; }
 .data td { border-bottom:1px solid var(--border); }
 .data tr.tot td { font-weight:bold; border-top:1.5px solid var(--border); border-bottom:none; }
+.data tr.tot.nb td.r { font-weight:normal; }
 .data tr.alt td { background:var(--surface2); }
 thead { display:table-header-group; }
 tr { page-break-inside:avoid; }
@@ -178,13 +179,12 @@ tr { page-break-inside:avoid; }
 
 {{-- Where the money is: right after the key figures --}}
 @if(! empty($moneyTrail))
-@php $mtSvc = app(\App\Services\DayClose\MoneyTrailService::class); $mtBlocks = $moneyTrail['too_long'] ? collect() : collect($mtSvc->sections($moneyTrail)); @endphp
+@php $mtSvc = app(\App\Services\DayClose\MoneyTrailService::class); $mtBlocks = $moneyTrail['too_long'] ? collect() : collect($mtSvc->sections($moneyTrail))->sortByDesc(fn ($b) => $b['scope'] === 'business')->values(); @endphp
 <div class="sec" style="page-break-inside:auto;">
     <div class="sec-title">Where the money is</div>
     @if($moneyTrail['too_long'])
         <div class="sec-note">Pick {{ \App\Services\DayClose\MoneyTrailService::MAX_SESSIONS }} days or fewer to see how each channel moved.</div>
     @else
-        <div class="sec-note">One table, a section per location. Every column adds up: opening + in − out ± moves = balance. MoMo and bank are one account for the business; the last section adds the locations up and carries the real balance.</div>
         <table class="data blk" style="margin-top:3mm;">
             <thead>
                 <tr><th>&nbsp;</th><th class="r">Cash</th><th class="r">MoMo</th><th class="r">Bank / card</th><th class="r">Total</th></tr>
@@ -194,10 +194,10 @@ tr { page-break-inside:avoid; }
                 @php $mtEst = $b['channels']['cash']['estimated'] || $b['channels']['momo']['estimated'] || $b['channels']['bank']['estimated']; @endphp
                 <tr class="blk-h"><td colspan="5">{{ $b['title'] }}@if($mtEst) <span class="dim" style="font-weight:normal;">· includes today's open register (expected)</span>@endif</td></tr>
                 @foreach($mtSvc->rows($b) as $r)
-                <tr class="{{ $r['kind'] === 'close' ? 'tot' : '' }}">
+                <tr class="{{ $r['kind'] === 'close' ? 'tot nb' : '' }}">
                     <td class="{{ in_array($r['kind'], ['open', 'close', 'gap'], true) ? 'b' : '' }}">{{ $r['label'] }}</td>
                     @foreach($r['values'] as $v)
-                        <td class="r nw {{ in_array($r['kind'], ['open', 'close', 'gap'], true) ? 'b' : '' }}" @if($r['kind'] === 'gap' && $v !== 0 && $v !== null) style="color:var(--red);" @endif>{{ $v === null || ($v === 0 && ! in_array($r['kind'], ['open', 'close', 'net'], true)) ? '—' : ($r['plus'] ? $sg($v) : $n($v)) }}</td>
+                        <td class="r nw" @if($r['kind'] === 'gap' && $v !== 0 && $v !== null) style="color:var(--red);" @endif>{{ $v === null || ($v === 0 && ! in_array($r['kind'], ['open', 'close', 'net'], true)) ? '—' : ($r['plus'] ? $sg($v) : $n($v)) }}</td>
                     @endforeach
                 </tr>
                 @endforeach
@@ -205,7 +205,7 @@ tr { page-break-inside:avoid; }
             </tbody>
         </table>
         @foreach($mtBlocks as $b)
-            @foreach($mtSvc->notes($b) as [$tone, $text, $link])
+            @foreach(collect($mtSvc->notes($b))->filter(fn ($n) => in_array($n[0], ['warn', 'bad'], true)) as [$tone, $text, $link])
                 <div class="sec-note" @if($tone === 'bad') style="color:var(--red);" @endif>{{ $mtBlocks->count() > 1 ? $b['title'] . ': ' : '' }}{{ $text }}</div>
             @endforeach
         @endforeach
@@ -213,7 +213,7 @@ tr { page-break-inside:avoid; }
             <thead><tr><th>Credit</th><th class="r">Given (not money yet)</th><th class="r">Repaid</th><th class="r">Written off</th><th class="r">Still owed today</th><th class="r">Before the system</th></tr></thead>
             <tbody>
                 @foreach($mtBlocks as $b)
-                <tr class="{{ $b['scope'] === 'business' ? 'tot' : '' }}">
+                <tr class="{{ $b['scope'] === 'business' ? 'tot nb' : '' }}">
                     <td>{{ $b['title'] }}</td>
                     <td class="r nw">{{ $n($b['credit']['given']) }}</td><td class="r nw">{{ $n($b['credit']['repaid']) }}</td><td class="r nw">{{ $n($b['credit']['written_off']) }}</td><td class="r nw">{{ $n($b['credit']['owed_now']) }}</td><td class="r nw">{{ $n($b['credit']['old_owed']) }}</td>
                 </tr>
@@ -458,7 +458,6 @@ tr { page-break-inside:avoid; }
             </tr>
         </tbody>
     </table>
-    @if($loop->last)<div class="sec-note">{{ $n($snapT['products']) }} {{ \Illuminate\Support\Str::plural('product', $snapT['products']) }} in stock · {{ $n($snapT['damaged_boxes']) }} damaged {{ \Illuminate\Support\Str::plural('box', $snapT['damaged_boxes']) }} · {{ $n($snapT['in_transit_boxes']) }} {{ \Illuminate\Support\Str::plural('box', $snapT['in_transit_boxes']) }} in transit (not counted)</div>@endif
 </div>
 @endforeach
 

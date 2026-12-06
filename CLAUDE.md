@@ -2996,3 +2996,10 @@ button). Only warning / error notes are kept (no explanation text, no footer
 paragraph). Numbers are regular weight; only labels and the opening / change /
 balance rows' labels are bold. Checked in Chrome collapsed and expanded (the
 static preview has no Alpine: strip `x-show="shops" x-cloak` to see expanded).
+- **Print and PDF follow it (2026-12-07, user):** "All locations" first, then each
+  shop (a page can't expand, so every section prints); explanation text and the
+  footer paragraph are gone, only warning / error notes remain, and figures are
+  regular weight (labels carry the emphasis; PDF `tr.tot.nb`). The Inventory
+  Snapshot footnote ("N products in stock · damaged · in transit · values at
+  selling price", and the owner's potential margin) was removed from the screen,
+  print and PDF. Test: `MoneyTrailScreensTest::test_print_and_pdf_start_with_all_locations…`.

@@ -6,13 +6,15 @@
     $mt   = app(\App\Services\DayClose\MoneyTrailService::class);
     $mtF  = fn ($v, $plus) => ($v < 0 ? '−' : ($plus && $v > 0 ? '+' : '')) . number_format(abs($v));
     $mtBlocks = $trail['too_long'] ? [] : $mt->sections($trail);
+    usort($mtBlocks, fn ($a, $b) => ($b['scope'] === 'business') <=> ($a['scope'] === 'business')); // All locations first
 @endphp
 <style>
 .mtp td, .mtp th { white-space:nowrap; text-align:right; }
 .mtp td:first-child, .mtp th:first-child { text-align:left; }
-.mtp tr.mtp-strong td { font-weight:700; }
+.mtp tr.mtp-strong td:first-child { font-weight:700; }
 .mtp tr.mtp-sec td { font-weight:800; text-transform:uppercase; letter-spacing:.4px; text-align:left; border-bottom:1px solid var(--line); padding-top:10px; }
-.mtp tr.mtp-close td { font-weight:800; border-top:2px solid var(--line); }
+.mtp tr.mtp-close td { border-top:2px solid var(--line); }
+.mtp tr.mtp-close td:first-child { font-weight:800; }
 .mtp .mtp-note { font-size:11px; padding:6px 14px 0; white-space:normal; text-align:left; }
 .mtp .mtp-credit { font-size:11px; padding:8px 14px 10px; white-space:normal; text-align:left; }
 </style>
@@ -45,7 +47,7 @@
         </tbody>
     </table>
     @foreach($mtBlocks as $b)
-        @foreach($mt->notes($b) as [$tone, $text, $link])<div class="mtp-note">{{ count($mtBlocks) > 1 ? $b['title'] . ': ' : '' }}{{ $text }}</div>@endforeach
+        @foreach(collect($mt->notes($b))->filter(fn ($n) => in_array($n[0], ['warn', 'bad'], true)) as [$tone, $text, $link])<div class="mtp-note">{{ count($mtBlocks) > 1 ? $b['title'] . ': ' : '' }}{{ $text }}</div>@endforeach
     @endforeach
     <table style="margin-top:10px">
         <thead><tr><th>Credit</th><th>Given (not money yet)</th><th>Repaid</th><th>Written off</th><th>Still owed today</th><th>Before the system</th></tr></thead>
