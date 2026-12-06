@@ -2980,3 +2980,9 @@ Replaces the single "By location + By category" card (screen, print, PDF).
   `grid-auto-flow:dense`, so the two half-width cards sit side by side); print
   and PDF render one full-width table per group, the footnote on the last one.
 - Not checked in a browser (tests only): `InventorySnapshotTest`.
+- **Equal height (2026-12-07, user):** in the owner pair, "by category" takes the
+  height of "by location" (`.isn-follow` absolute inside a grid cell; the pair has a
+  300px minimum row so two locations don't squeeze it to one row) and scrolls with a
+  sticky header and Total row. Below 900px the cards stack, the category one capped at
+  460px. Alone (shop manager) the card is capped at 460px and scrolls the same way.
+  Checked in Chrome with 14 categories, owner and shop manager at 1440px.
