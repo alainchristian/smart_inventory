@@ -102,7 +102,6 @@
     .rf-search-wrap { min-width:0;max-width:none;flex:1 1 100% }
     .rf-search, .rf-select, .rf-textarea { font-size:16px }
     .rf-prod { max-width:200px }
-    .rf-table.m-sticky-first tr.added td:first-child { background:color-mix(in srgb, var(--accent) 7%, var(--surface)) }
 }
 @keyframes rf-spin { to { transform:rotate(360deg) } }
 </style>
@@ -157,7 +156,7 @@
             <div class="rf-empty">No products match "{{ $search }}".</div>
         @else
             <div class="m-scroll">
-                <table class="rf-table m-sticky-first" style="min-width:640px">
+                <table class="rf-table" style="min-width:640px">
                     <thead>
                         <tr>
                             <th>Product</th>
