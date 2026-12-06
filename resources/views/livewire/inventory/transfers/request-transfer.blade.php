@@ -19,7 +19,8 @@
              color:var(--text);outline:none;box-sizing:border-box;font-family:var(--font) }
 .rf-search:focus, .rf-select:focus, .rf-textarea:focus { border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-dim) }
 
-.rf-table { width:100%;border-collapse:collapse }
+.rf-table { width:100%;border-collapse:collapse;min-width:640px }
+.rf-meta-mob, .rf-shop-mob { display:none }
 .rf-table thead tr { border-bottom:2px solid var(--border) }
 .rf-table th { padding:10px 16px;text-align:left;font-size:11px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:var(--text-dim);white-space:nowrap }
 .rf-table td { padding:11px 16px;font-size:13px;color:var(--text-sub);vertical-align:middle;white-space:nowrap }
@@ -101,7 +102,13 @@
     .rf-basket { margin:0 -12px;padding:4px 12px }
     .rf-search-wrap { min-width:0;max-width:none;flex:1 1 100% }
     .rf-search, .rf-select, .rf-textarea { font-size:16px }
-    .rf-prod { max-width:200px }
+    .rf-table { min-width:440px }
+    .rf-col-shop { display:none }
+    .rf-prod, .rf-subline { max-width:210px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap }
+    .rf-meta-desk { display:none }
+    .rf-meta-mob, .rf-shop-mob { display:inline }
+    .rf-shop-mob.has { color:var(--accent);font-weight:600 }
+    .rf-shop-mob.none { color:var(--red);font-weight:600 }
 }
 @keyframes rf-spin { to { transform:rotate(360deg) } }
 </style>
@@ -156,12 +163,12 @@
             <div class="rf-empty">No products match "{{ $search }}".</div>
         @else
             <div class="m-scroll">
-                <table class="rf-table" style="min-width:640px">
+                <table class="rf-table">
                     <thead>
                         <tr>
                             <th>Product</th>
                             <th class="rf-r">In warehouse</th>
-                            <th class="rf-r">In your shop</th>
+                            <th class="rf-r rf-col-shop">In your shop</th>
                             <th class="rf-r"></th>
                         </tr>
                     </thead>
@@ -177,7 +184,11 @@
                                 @if($has) wire:click="addProductToCart({{ $product->id }})" @endif>
                                 <td>
                                     <div class="rf-prod" title="{{ $product->name }}">{{ $product->name }}</div>
-                                    <div class="rf-sub">{{ collect([$product->sku, $product->category?->name, $product->items_per_box . '/box'])->filter()->implode(' · ') }}</div>
+                                    <div class="rf-sub rf-subline">
+                                        <span class="rf-meta-desk">{{ collect([$product->sku, $product->category?->name, $product->items_per_box . '/box'])->filter()->implode(' · ') }}</span>
+                                        <span class="rf-meta-mob">{{ $product->items_per_box }}/box</span>
+                                        <span class="rf-shop-mob {{ $here ? 'has' : 'none' }}"> · In shop: {{ $here ? $here['boxes'] . ' ' . Str::plural('box', $here['boxes']) : 'None' }}</span>
+                                    </div>
                                 </td>
                                 <td class="rf-r">
                                     @if($has)
@@ -187,7 +198,7 @@
                                         <span class="rf-n none">Out of stock</span>
                                     @endif
                                 </td>
-                                <td class="rf-r">
+                                <td class="rf-r rf-col-shop">
                                     @if($here)
                                         <span class="rf-n">{{ $here['boxes'] }}</span> <span class="rf-sub">{{ Str::plural('box', $here['boxes']) }}</span>
                                         <div class="rf-sub">{{ number_format($here['items']) }} items</div>
