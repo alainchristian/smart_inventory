@@ -3,12 +3,8 @@
 namespace App\Livewire\Shop\Returns;
 
 use App\Enums\ReturnReason;
-use App\Enums\AlertSeverity;
 use App\Models\Sale;
 use App\Models\Shop;
-use App\Models\User;
-use App\Models\Alert;
-use App\Models\ReturnModel;
 use App\Services\Returns\ReturnService;
 use Livewire\Component;
 use Livewire\Attributes\Locked;
@@ -58,12 +54,12 @@ class ProcessReturn extends Component
         'customerName' => 'nullable|string|max:255',
         'customerPhone' => 'nullable|string|max:20',
         'isExchange' => 'boolean',
-        'refundMethod' => 'required_if:isExchange,false|in:cash,card,mobile_money,store_credit,credit_balance',
+        'refundMethod' => 'required_if:isExchange,false|in:cash,card,mobile_money,bank_transfer,credit_balance',
         'notes' => 'nullable|string',
         'items' => 'required|array|min:1',
-        'items.*.product_id' => 'required|exists:products,id',
-        'items.*.quantity_returned' => 'required|integer|min:1',
-        'items.*.quantity_damaged' => 'required|integer|min:0',
+        'items.*.original_sale_item_id' => 'required|integer',
+        'items.*.qty_returned' => 'required|integer|min:1',
+        'items.*.qty_damaged' => 'required|integer|min:0',
         'items.*.condition' => 'required|in:good,partially_damaged,fully_damaged',
     ];
 
@@ -142,9 +138,10 @@ class ProcessReturn extends Component
         $this->saleSearchResults = Sale::where('shop_id', $this->shopId)
             ->whereNull('voided_at')
             ->where(function ($query) {
-                $query->where('sale_number', 'like', '%' . $this->saleSearch . '%')
-                    ->orWhere('customer_name', 'like', '%' . $this->saleSearch . '%')
-                    ->orWhere('customer_phone', 'like', '%' . $this->saleSearch . '%');
+                $term = '%' . addcslashes($this->saleSearch, '\\%_') . '%';
+                $query->where('sale_number', 'ilike', $term)
+                    ->orWhere('customer_name', 'ilike', $term)
+                    ->orWhere('customer_phone', 'ilike', $term);
             })
             ->with(['items.product', 'soldBy'])
             ->latest()
@@ -157,7 +154,7 @@ class ProcessReturn extends Component
                     'customer_name' => $sale->customer_name,
                     'customer_phone' => $sale->customer_phone,
                     'total' => $sale->total ?? 0,
-                    'created_at' => $sale->created_at->format('M d, Y'),
+                    'created_at' => local_time($sale->sale_date)->format('M d, Y'),
                     'items_count' => $sale->items->count(),
                     'sold_by' => $sale->soldBy?->name ?? null,
                 ];
@@ -180,12 +177,15 @@ class ProcessReturn extends Component
 
         $query = Sale::where('shop_id', $this->shopId)->whereNull('voided_at');
 
-        match ($period) {
-            'yesterday'  => $query->whereDate('sale_date', today()->subDay()),
-            'this_week'  => $query->whereBetween('sale_date', [now()->startOfWeek(), now()->endOfWeek()]),
-            'this_month' => $query->whereMonth('sale_date', now()->month)->whereYear('sale_date', now()->year),
-            default      => $query->whereDate('sale_date', today()),
+        // Business-day bounds (Kigali), converted to UTC for the timestamp column
+        $today = business_today();
+        [$from, $to] = match ($period) {
+            'yesterday'  => [$today->copy()->subDay(), $today->copy()],
+            'this_week'  => [$today->copy()->startOfWeek(), $today->copy()->addDay()],
+            'this_month' => [$today->copy()->startOfMonth(), $today->copy()->addDay()],
+            default      => [$today->copy(), $today->copy()->addDay()],
         };
+        $query->where('sale_date', '>=', $from->copy()->utc())->where('sale_date', '<', $to->copy()->utc());
 
         $this->saleSearchResults = $query
             ->with(['items.product', 'soldBy'])
@@ -198,7 +198,7 @@ class ProcessReturn extends Component
                 'customer_name'  => $sale->customer_name,
                 'customer_phone' => $sale->customer_phone,
                 'total'          => $sale->total ?? 0,
-                'created_at'     => $sale->sale_date->format('d M Y · g:i A'),
+                'created_at'     => local_time($sale->sale_date)->format('d M Y · g:i A'),
                 'items_count'    => $sale->items->count(),
                 'sold_by'        => $sale->soldBy?->name ?? null,
             ])
@@ -215,22 +215,17 @@ class ProcessReturn extends Component
             ->first();
 
         if ($sale) {
-            // Check for existing returns
-            $existingReturn = \App\Models\ReturnModel::where('sale_id', $saleId)
-                ->whereNull('deleted_at')
-                ->first();
-
-            if ($existingReturn) {
-                $this->existingReturnWarning = "This sale already has a return ({$existingReturn->return_number}). Creating multiple returns for one sale may cause inventory issues.";
-            } else {
-                $this->existingReturnWarning = null;
-            }
+            // Earlier returns (including ones waiting for the owner) already use up part of the sale
+            $existingReturn = \App\Models\ReturnModel::where('sale_id', $saleId)->latest('id')->first();
+            $this->existingReturnWarning = $existingReturn
+                ? "This sale already has a return ({$existingReturn->return_number}). Only what has not been returned yet can be returned now."
+                : null;
 
             // Check sale age against settings
             $saleAge = $sale->sale_date->diffInDays(now());
             $maxDays = app(\App\Services\SettingsService::class)->maxReturnDays();
             if ($maxDays > 0 && $saleAge > $maxDays) {
-                session()->flash('error', "Returns cannot be processed for sales older than {$maxDays} days.");
+                $this->toast('error', "Returns cannot be processed for sales older than {$maxDays} days.");
                 return;
             }
             $this->saleAgeWarning = $saleAge > 7;
@@ -240,6 +235,10 @@ class ProcessReturn extends Component
             $this->showSaleSearchDropdown = false;
             $this->saleSearchResults = [];
             $this->showQuickSales = false;
+
+            // Refund back the way the customer paid
+            $used = app(ReturnService::class)->methodsUsedOnSale($sale);
+            $this->refundMethod = $used[0] ?? 'cash';
 
             // Pre-fill customer details
             $this->customerName = $sale->customer_name ?? '';
@@ -251,7 +250,7 @@ class ProcessReturn extends Component
             // Move to step 2
             $this->currentStep = 2;
         } else {
-            session()->flash('error', 'Sale not found or already voided.');
+            $this->toast('error', 'Sale not found or already voided.');
         }
     }
 
@@ -292,31 +291,27 @@ class ProcessReturn extends Component
             if ($saleItem) {
                 $product   = $saleItem->product;
                 $ipb       = max(1, (int) ($product->items_per_box ?? 1));
-                $itemsSold = max(1, (int) $saleItem->quantity_sold);
+                $soldTotal = max(1, (int) $saleItem->quantity_sold);
 
-                // quantity_sold is always in ITEMS.
-                // For full-box sales: actual_unit_price = box price, not per-item.
-                // For individual sales: actual_unit_price = per-item price.
-                // For pack sales (Dozen…): actual_unit_price = pack price, so the
-                // piece price comes from the line itself (line_total / pieces).
-                if ($saleItem->is_full_box) {
-                    $boxesSold = max(1, (int) round($itemsSold / $ipb));
-                    $boxPrice  = $saleItem->actual_unit_price ?? 0;
-                    $itemPrice = $ipb > 0 ? (int) round($boxPrice / $ipb) : $boxPrice;
-                } else {
-                    $itemPrice = $saleItem->isPackLine()
-                        ? (int) round($saleItem->pricePerPiece())
-                        : ($saleItem->actual_unit_price ?? 0);
-                    // Whole boxes only — a dozen out of a box of 72 is 0 boxes,
-                    // so the line can only be returned by the piece.
-                    $boxesSold = intdiv($itemsSold, $ipb);
-                    $boxPrice  = $itemPrice * $ipb;
+                // Earlier returns (also ones the owner hasn't approved yet) use up part of the line
+                $done      = app(ReturnService::class)->alreadyReturned([$saleItem->id])[$saleItem->id];
+                $itemsSold = $soldTotal - $done['pieces'];     // pieces still returnable
+                if ($itemsSold <= 0) {
+                    $this->toast('error', "{$product->name} on this sale has already been returned in full.");
+                    return;
                 }
+                $leftValue = max(0, (int) $saleItem->line_total - $done['refunded']);
+
+                // Piece / box prices are only for the on-screen estimate: the server prices the refund itself
+                $itemPrice = (int) round($leftValue / $itemsSold);
+                $boxesSold = intdiv($itemsSold, $ipb);
+                $boxPrice  = (int) round($leftValue * $ipb / $itemsSold);
 
                 // Default: return the line the way it was sold, good condition
-                $type = $saleItem->is_full_box ? 'box' : 'item';
+                $type = $saleItem->is_full_box && $boxesSold > 0 ? 'box' : 'item';
                 $qty  = $type === 'box' ? $boxesSold : $itemsSold;
                 $this->items[] = [
+                    'original_sale_item_id'  => $saleItem->id,
                     'product_id'             => $saleItem->product_id,
                     'product_name'           => $product->name,
                     'is_full_box'            => (bool) $saleItem->is_full_box,
@@ -325,20 +320,17 @@ class ProcessReturn extends Component
                     'items_sold'             => $itemsSold,
                     'box_price'              => $boxPrice,
                     'item_price'             => $itemPrice,
-                    'line_total'             => (int) $saleItem->line_total,
+                    'line_total'             => $leftValue,
                     'return_type'            => $type,
                     'condition'              => 'good',
                     'qty_returned'           => $qty,
                     'qty_damaged'            => 0,
-                    // Always in items for DB
                     'quantity_returned'      => $type === 'box' ? $qty * $ipb : $qty,
                     'quantity_damaged'       => 0,
                     'quantity_good'          => $type === 'box' ? $qty * $ipb : $qty,
                     'unit_price'             => $itemPrice,
                     'condition_notes'        => '',
-                    'is_replacement'         => false,
                     'replacement_product_id' => null,
-                    'original_sale_item_id'  => $saleItem->id,
                 ];
             }
         }
@@ -456,11 +448,11 @@ class ProcessReturn extends Component
     public function goToStep($step)
     {
         if ($step > 1 && !$this->linkedSaleId) {
-            session()->flash('error', 'Please select a sale first.');
+            $this->toast('error', 'Please select a sale first.');
             return;
         }
         if ($step > 2 && count($this->items) === 0) {
-            session()->flash('error', 'Please select at least one item to return.');
+            $this->toast('error', 'Please select at least one item to return.');
             return;
         }
 
@@ -495,123 +487,154 @@ class ProcessReturn extends Component
     {
         $this->validate();
 
-        if (! $this->isExchange && $this->refundMethod === 'credit_balance') {
-            $owed = $this->creditRefundAvailable;
-            if ($owed <= 0) {
-                $this->addError('refundMethod', 'This sale has no outstanding credit at this shop to reduce.');
-                $this->showConfirmation = false;
-                return;
-            }
-            if ($this->getEstimatedRefund() > $owed) {
-                $this->addError('refundMethod', 'The refund (' . number_format($this->getEstimatedRefund()) . ' RWF) is more than the '
-                    . number_format($owed) . ' RWF the customer owes this shop. Choose another refund method.');
-                $this->showConfirmation = false;
-                return;
-            }
-        }
+        $service = app(ReturnService::class);
 
         try {
-            // Check if requires approval (large refunds)
-            $estimatedRefund = $this->getEstimatedRefund();
-            $requiresApproval = false;
-
-            $settings = app(\App\Services\SettingsService::class);
-            $threshold = $settings->returnApprovalThreshold();
-            if (!auth()->user()->isOwner()
-                && !$settings->allowSellerReturns()) {
-                session()->flash('error', 'Returns must be processed by the owner.');
-                return;
-            }
-            if ($estimatedRefund > $threshold && !auth()->user()->isOwner()) {
-                $requiresApproval = true;
-            }
-
-            $returnService = app(ReturnService::class);
-
-            $itemsWithPhotos = $this->items;
-            foreach ($itemsWithPhotos as &$item) {
-                $item['photo_path'] = null;
-            }
-
-            $data = [
-                'shop_id' => $this->shopId,
-                'sale_id' => $this->linkedSaleId,
-                'reason' => $this->reason,
-                'customer_name' => $this->customerName,
+            $return = $service->processReturn([
+                'shop_id'        => $this->shopId,
+                'sale_id'        => $this->linkedSaleId,
+                'reason'         => $this->reason,
+                'customer_name'  => $this->customerName,
                 'customer_phone' => $this->customerPhone,
-                'is_exchange' => $this->isExchange,
-                'refund_method' => $this->isExchange ? null : $this->refundMethod,
-                'notes' => $this->notes,
-                'items' => $itemsWithPhotos,
-                'requires_approval' => $requiresApproval,
-                'estimated_refund' => $estimatedRefund,
-            ];
-
-            $return = $returnService->processReturn($data, auth()->user());
-
-            // Auto-approve small returns, require owner approval for large ones
-            if (!$requiresApproval) {
-                // Auto-approve small returns
-                $returnService->approveReturn($return, auth()->user());
-                session()->flash('success', "Return {$return->return_number} processed and approved successfully.");
-            } else {
-                // Create alert for owner to approve large returns
-                $owner = \App\Models\User::where('role', 'owner')->first();
-                if ($owner) {
-                    \App\Models\Alert::create([
-                        'title' => 'Large Return Requires Approval',
-                        'message' => "Return {$return->return_number} with refund of RWF " . number_format($estimatedRefund) . " needs your approval",
-                        'severity' => \App\Enums\AlertSeverity::WARNING,
-                        'entity_type' => 'return',
-                        'entity_id' => $return->id,
-                        'user_id' => $owner->id,
-                        'action_url' => route('shop.returns.index') . '?pending_approval=1',
-                        'action_label' => 'Review & Approve',
-                    ]);
-                }
-
-                session()->flash('success', "Return {$return->return_number} processed successfully. Awaiting owner approval due to large refund amount (>RWF 500).");
-            }
-
-            return redirect()->route('shop.returns.index');
-
-        } catch (\Exception $e) {
-            session()->flash('error', 'Failed to process return: ' . $e->getMessage());
+                'is_exchange'    => $this->isExchange,
+                'refund_method'  => $this->isExchange ? null : $this->refundMethod,
+                'notes'          => $this->notes,
+                // Only WHICH lines come back and how many: the server prices and checks everything
+                'items'          => collect($this->items)->map(fn ($i) => [
+                    'original_sale_item_id'  => $i['original_sale_item_id'] ?? null,
+                    'mode'                   => $i['return_type'] ?? 'item',
+                    'qty'                    => (int) ($i['qty_returned'] ?? 0),
+                    'qty_damaged'            => (int) ($i['qty_damaged'] ?? 0),
+                    'condition_notes'        => $i['condition_notes'] ?? null,
+                    'replacement_product_id' => $this->isExchange ? ($i['replacement_product_id'] ?? null) : null,
+                ])->all(),
+            ], auth()->user());
+        } catch (\DomainException $e) {
             $this->showConfirmation = false;
+            $this->toast('error', $e->getMessage());
+            return;
+        } catch (\Throwable $e) {
+            report($e);
+            $this->showConfirmation = false;
+            $this->toast('error', 'The return could not be saved. Nothing was changed - please try again.');
+            return;
         }
+
+        session()->flash('success', $return->approved_at
+            ? "Return {$return->return_number} processed and approved."
+            : "Return {$return->return_number} sent to the owner for approval. Nothing is refunded or restocked until it is approved.");
+
+        return redirect()->route('shop.returns.index');
     }
 
+    /** Why this return will wait for the owner (same rules the server applies), or null. */
+    public function getHoldNoticeProperty(): ?string
+    {
+        if (count($this->items) === 0) {
+            return null;
+        }
+        $settings = app(\App\Services\SettingsService::class);
+        $value    = $this->returnValue();
+
+        if (! $settings->allowSellerReturns()) {
+            return 'The owner approves every return before it is refunded or restocked.';
+        }
+        if ($value > $settings->returnApprovalThreshold()) {
+            return 'Above the approval limit of ' . number_format($settings->returnApprovalThreshold()) . ' RWF: the owner must approve before anything is refunded or restocked.';
+        }
+        $sale = $this->getLinkedSale();
+        if ($sale && ! $this->isExchange && $this->refundMethod !== 'credit_balance'
+            && ! in_array($this->refundMethod, app(ReturnService::class)->methodsUsedOnSale($sale), true)) {
+            return 'This refund method is not how the customer paid: the owner must approve it.';
+        }
+
+        return null;
+    }
+
+    /** Refund methods to offer: the ones the sale used first, then the shop's enabled ones. */
+    public function getRefundMethodOptionsProperty(): array
+    {
+        $settings = app(\App\Services\SettingsService::class);
+        $labels   = ['cash' => 'Cash', 'mobile_money' => 'MoMo', 'card' => 'Card', 'bank_transfer' => 'Bank transfer'];
+        $sale     = $this->getLinkedSale();
+        $used     = $sale ? app(ReturnService::class)->methodsUsedOnSale($sale) : [];
+
+        $options = [];
+        foreach ($labels as $key => $label) {
+            $enabled = match ($key) {
+                'card'          => $settings->allowCardPayment(),
+                'bank_transfer' => $settings->allowBankTransferPayment(),
+                default         => true,
+            };
+            if ($enabled || in_array($key, $used, true)) {
+                $options[$key] = ['label' => $label, 'paid_with' => in_array($key, $used, true)];
+            }
+        }
+
+        return $options;
+    }
+
+    /** Products the shop can hand over in an exchange (in stock, sold at this shop). */
+    public function getReplacementOptionsProperty(): array
+    {
+        if (! $this->isExchange) {
+            return [];
+        }
+        $shop = Shop::find($this->shopId);
+
+        $rows = \Illuminate\Support\Facades\DB::table('boxes')
+            ->join('products', 'products.id', '=', 'boxes.product_id')
+            ->where('boxes.location_type', 'shop')->where('boxes.location_id', $this->shopId)
+            ->whereIn('boxes.status', ['full', 'partial'])->where('boxes.items_remaining', '>', 0)
+            ->where('products.is_active', true)
+            ->groupBy('products.id', 'products.name', 'products.category_id')
+            ->orderBy('products.name')
+            ->selectRaw('products.id, products.name, products.category_id, SUM(boxes.items_remaining) as pieces')
+            ->limit(400)->get();
+
+        return $rows->filter(fn ($r) => ! $shop || $shop->sellsCategory($r->category_id ? (int) $r->category_id : null))
+            ->map(fn ($r) => ['id' => (int) $r->id, 'name' => $r->name, 'pieces' => (int) $r->pieces])
+            ->values()->all();
+    }
+
+    protected function toast(string $type, string $message): void
+    {
+        $this->dispatch('notification', ['type' => $type, 'message' => $message]);
+    }
+
+    protected function returnValue(): int
+    {
+        $total = 0;
+        foreach ($this->items as $item) {
+            $total += self::itemRefund($item);
+        }
+
+        return $total;
+    }
+
+    /** What the customer gets back (an estimate: the server prices the real refund). */
     public function getEstimatedRefund(): int
     {
         if ($this->isExchange || count($this->items) === 0) {
             return 0;
         }
 
-        $total = 0;
-        foreach ($this->items as $item) {
-            if (($item['return_type'] ?? 'box') === 'box') {
-                $total += ($item['box_price'] ?? 0) * ($item['qty_returned'] ?? 0);
-            } else {
-                $total += self::itemRefund($item);
-            }
-        }
-        return $total;
+        return $this->returnValue();
     }
 
     /**
-     * Refund for pieces of a line: their share of what the line actually cost,
-     * so returning a whole dozen refunds exactly the dozen price (rounding the
-     * piece price first gave 417 × 12 = 5,004 for a 5,000 dozen).
+     * Value of the pieces of a line that come back: their share of what is left of
+     * the line's price, so returning everything left refunds exactly the rest.
      */
     public static function itemRefund(array $item): int
     {
-        $qty  = (int) ($item['qty_returned'] ?? 0);
-        $sold = (int) ($item['items_sold'] ?? 0);
-        if (isset($item['line_total']) && $sold > 0) {
-            return (int) round($item['line_total'] * min($qty, $sold) / $sold);
+        $pieces = (int) ($item['quantity_returned'] ?? 0);
+        $left   = (int) ($item['items_sold'] ?? 0);
+        if ($left > 0 && isset($item['line_total'])) {
+            return (int) round($item['line_total'] * min($pieces, $left) / $left);
         }
 
-        return (int) ($item['item_price'] ?? 0) * $qty;
+        return (int) ($item['item_price'] ?? 0) * $pieces;
     }
 
     public function getSaleAgeDays()
@@ -634,6 +657,7 @@ class ProcessReturn extends Component
             'totalDamaged' => array_sum(array_column($this->items, 'quantity_damaged')),
             'totalGood' => array_sum(array_column($this->items, 'quantity_good')),
             'estimatedRefund' => $this->getEstimatedRefund(),
+            'returnedMap' => $linkedSale ? app(ReturnService::class)->alreadyReturned($linkedSale->items->pluck('id')) : [],
         ]);
     }
 }

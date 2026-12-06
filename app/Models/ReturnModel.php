@@ -23,21 +23,32 @@ class ReturnModel extends Model
         'customer_name',
         'customer_phone',
         'refund_amount',
+        'requested_refund',
         'refund_method',
         'is_exchange',
         'processed_by',
         'processed_at',
+        'requested_at',
         'approved_by',
         'approved_at',
+        'effects_applied_at',
+        'approval_reason',
+        'rejected_at',
+        'rejected_by',
+        'rejection_reason',
         'notes',
     ];
 
     protected $casts = [
         'reason' => ReturnReason::class,
         'refund_amount' => 'integer',
+        'requested_refund' => 'integer',
         'is_exchange' => 'boolean',
         'processed_at' => 'datetime',
         'approved_at' => 'datetime',
+        'requested_at' => 'datetime',
+        'effects_applied_at' => 'datetime',
+        'rejected_at' => 'datetime',
     ];
 
     // Relationships
@@ -61,6 +72,11 @@ class ReturnModel extends Model
         return $this->belongsTo(User::class, 'approved_by');
     }
 
+    public function rejectedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'rejected_by');
+    }
+
     public function items(): HasMany
     {
         return $this->hasMany(ReturnItem::class, 'return_id');
@@ -74,7 +90,24 @@ class ReturnModel extends Model
 
     public function needsApproval(): bool
     {
-        return $this->approved_at === null;
+        return $this->approved_at === null && $this->rejected_at === null;
+    }
+
+    public function isRejected(): bool
+    {
+        return $this->rejected_at !== null;
+    }
+
+    /** Waiting for the owner, with nothing done yet (stock, cash, reports). */
+    public function isHeld(): bool
+    {
+        return $this->approved_at === null && $this->rejected_at === null && $this->effects_applied_at === null;
+    }
+
+    /** What the customer asked for / got: the held amount while pending, the paid amount after. */
+    public function amount(): int
+    {
+        return (int) ($this->refund_amount ?: ($this->requested_refund ?? 0));
     }
 
     // Scopes

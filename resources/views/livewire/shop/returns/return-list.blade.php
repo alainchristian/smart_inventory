@@ -72,6 +72,18 @@
 .rl-tbl td[colspan] { white-space:normal }
 
 /* ── Badges & pills ─────────────────────────────────────────────────── */
+.rl-reject-btn { padding:4px 12px;border-radius:7px;border:1.5px solid var(--red);background:transparent;color:var(--red);font-size:12px;font-weight:600;cursor:pointer;font-family:var(--font);transition:all var(--tr);white-space:nowrap }
+.rl-reject-btn:hover { background:var(--red);color:#fff }
+.rl-modal-bg { position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:200;display:flex;align-items:center;justify-content:center;padding:16px }
+.rl-modal { background:var(--surface);border-radius:var(--r);box-shadow:var(--shadow-card);width:100%;max-width:440px;padding:22px }
+.rl-modal-ttl { font-size:16px;font-weight:700;color:var(--text);margin-bottom:4px }
+.rl-modal-sub { font-size:12px;color:var(--text-dim);margin-bottom:14px;line-height:1.5 }
+.rl-modal-ta { width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;background:var(--surface);color:var(--text);font-family:var(--font);box-sizing:border-box;resize:vertical;outline:none }
+.rl-modal-ta:focus { border-color:var(--accent) }
+.rl-modal-btns { display:flex;gap:10px;margin-top:16px }
+.rl-modal-cancel { padding:11px 18px;background:transparent;border:1.5px solid var(--border);color:var(--text-sub);border-radius:10px;font-size:13px;font-weight:600;cursor:pointer;font-family:var(--font) }
+.rl-modal-red { flex:1;padding:11px;background:var(--red);color:#fff;border:none;border-radius:10px;font-size:13px;font-weight:700;cursor:pointer;font-family:var(--font) }
+.rl-modal-red:disabled { opacity:.5;cursor:not-allowed }
 .rl-badge { display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:700;
             padding:3px 9px;border-radius:6px;white-space:nowrap }
 .rl-pill  { display:inline-flex;align-items:center;font-size:11px;font-weight:600;
@@ -212,6 +224,7 @@
                 <option value="all">All Status</option>
                 <option value="pending_approval">Pending Approval</option>
                 <option value="approved">Approved</option>
+                <option value="rejected">Rejected</option>
             </select>
         </div>
 
@@ -414,9 +427,12 @@
                                 <span style="font-size:13px;color:var(--text-dim)">—</span>
                             @else
                                 <span style="font-family:var(--mono);font-weight:700;color:var(--red)">
-                                    {{ number_format($return->refund_amount) }}
+                                    {{ number_format($return->amount()) }}
                                     <span style="font-size:10px;color:var(--text-dim);font-weight:400;font-family:var(--font)">RWF</span>
                                 </span>
+                                @if($return->isHeld())
+                                    <div style="font-size:10px;color:var(--amber);font-weight:600;margin-top:2px">not paid yet</div>
+                                @endif
                             @endif
                         </td>
 
@@ -456,7 +472,9 @@
 
                         <td>
                             <div @click.stop style="display:flex;align-items:center;gap:6px">
-                                @if($isOwner && !$return->approved_at)
+                                @if($return->isRejected())
+                                    <span class="rl-badge" style="background:var(--red-dim);color:var(--red)">Rejected</span>
+                                @elseif($isOwner && !$return->approved_at)
                                     <button class="rl-approve-btn"
                                             wire:click="approveReturn({{ $return->id }})"
                                             wire:confirm="Approve return {{ $return->return_number }}?"
@@ -465,6 +483,9 @@
                                         <span wire:loading.remove wire:target="approveReturn({{ $return->id }})">Approve</span>
                                         <span wire:loading wire:target="approveReturn({{ $return->id }})" style="display:none">…</span>
                                     </button>
+                                    @if($return->isHeld())
+                                        <button class="rl-reject-btn" wire:click="openReject({{ $return->id }})">Reject</button>
+                                    @endif
                                 @elseif($return->approved_at)
                                     <span class="rl-badge" style="background:var(--green-dim);color:var(--green)">
                                         <svg width="9" height="9" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24">
@@ -507,7 +528,7 @@
                                                         @endif
                                                         @if(!$return->is_exchange && $item->unit_price > 0)
                                                             <div style="font-size:10px;color:var(--text-dim);margin-top:1px">
-                                                                = <span style="color:var(--green);font-weight:600">{{ number_format($item->refund_amount) }} RWF</span>
+                                                                = <span style="color:var(--green);font-weight:600">{{ number_format($item->lineRefund()) }} RWF</span>
                                                             </div>
                                                         @endif
                                                     </div>
@@ -563,9 +584,24 @@
                                                         By {{ $return->approvedBy->name ?? '—' }} · {{ $return->approved_at->format('d M Y') }}
                                                     </div>
                                                 </div>
+                                            @elseif($return->isRejected())
+                                                <div style="padding:10px 12px;border-radius:8px;background:var(--red-dim);border:1px solid var(--red)">
+                                                    <div style="font-size:12px;font-weight:700;color:var(--red)">Rejected</div>
+                                                    <div style="font-size:11px;color:var(--text-dim);margin-top:4px">
+                                                        By {{ $return->rejectedBy->name ?? '—' }} · {{ local_time($return->rejected_at)->format('d M Y H:i') }}
+                                                    </div>
+                                                    <div style="font-size:12px;color:var(--text-sub);margin-top:6px">{{ $return->rejection_reason }}</div>
+                                                    <div style="font-size:11px;color:var(--text-dim);margin-top:6px">Nothing was refunded or restocked.</div>
+                                                </div>
                                             @else
                                                 <div style="padding:10px 12px;border-radius:8px;background:var(--amber-dim);border:1px solid var(--amber)">
                                                     <div style="font-size:12px;font-weight:600;color:var(--amber)">Pending approval</div>
+                                                    @if($return->approval_reason)
+                                                        <div style="font-size:11px;color:var(--text-sub);margin-top:4px">{{ $return->approval_reason }}</div>
+                                                    @endif
+                                                    @if($return->isHeld())
+                                                        <div style="font-size:11px;color:var(--text-dim);margin-top:4px">No stock moved and no refund counted yet.</div>
+                                                    @endif
                                                     @if($isOwner)
                                                         <button class="rl-approve-btn"
                                                                 style="margin-top:8px;width:100%;padding:7px;display:block;text-align:center"
@@ -576,6 +612,9 @@
                                                             <span wire:loading.remove wire:target="approveReturn({{ $return->id }})">Approve Now</span>
                                                             <span wire:loading wire:target="approveReturn({{ $return->id }})" style="display:none">Approving…</span>
                                                         </button>
+                                                        @if($return->isHeld())
+                                                            <button class="rl-reject-btn" style="margin-top:6px;width:100%;padding:7px;display:block;text-align:center" wire:click="openReject({{ $return->id }})">Reject…</button>
+                                                        @endif
                                                     @else
                                                         <div style="font-size:11px;color:var(--text-dim);margin-top:4px">Awaiting owner review</div>
                                                     @endif
@@ -625,6 +664,24 @@
     @endif
 
 </div>{{-- end table card --}}
+
+@if($rejectingId)
+    <div class="rl-modal-bg" wire:key="reject-modal" wire:click.self="cancelReject">
+        <div class="rl-modal">
+            <div class="rl-modal-ttl">Reject this return?</div>
+            <div class="rl-modal-sub">Nothing has been refunded or restocked yet, so nothing is undone. The shop is told why.</div>
+            <textarea class="rl-modal-ta" rows="3" wire:model="rejectReason" placeholder="Reason (required)…"></textarea>
+            @error('rejectReason') <div style="font-size:12px;color:var(--red);margin-top:6px">{{ $message }}</div> @enderror
+            <div class="rl-modal-btns">
+                <button type="button" class="rl-modal-cancel" wire:click="cancelReject">Cancel</button>
+                <button type="button" class="rl-modal-red" wire:click="confirmReject" wire:loading.attr="disabled" wire:target="confirmReject">
+                    <span wire:loading.remove wire:target="confirmReject">Reject return</span>
+                    <span wire:loading wire:target="confirmReject" style="display:none">Rejecting…</span>
+                </button>
+            </div>
+        </div>
+    </div>
+@endif
 
 </div>{{-- end page --}}
 @endif

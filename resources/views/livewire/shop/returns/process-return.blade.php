@@ -363,6 +363,7 @@
                                         $_bprice = $_iprice * $_ipb;
                                     }
                                     $_isold = $saleItem->quantity_sold;
+                                    $_retPcs = (int) ($returnedMap[$saleItem->id]['pieces'] ?? 0);
                                     $_soldAs = $saleItem->is_full_box
                                         ? $_bsold . ' ' . ($_bsold === 1 ? 'box' : 'boxes') . ' sold · ' . number_format($_bprice) . ' RWF/box'
                                         : ($saleItem->isPackLine()
@@ -384,6 +385,9 @@
                                                 <div style="font-size:13px;font-weight:700">{{ $saleItem->product->name ?? 'Unknown' }}</div>
                                                 <div style="font-size:11px;color:var(--text-dim);margin-top:2px">
                                                     {{ $_soldAs }} · {{ $_ipb }} items/box
+                                                    @if($_retPcs > 0)
+                                                        · <span style="color:{{ $_retPcs >= $_isold ? 'var(--red)' : 'var(--amber)' }};font-weight:700">{{ $_retPcs >= $_isold ? 'already returned in full' : $_retPcs . ' already returned' }}</span>
+                                                    @endif
                                                 </div>
                                             </div>
                                         </div>
@@ -407,7 +411,7 @@
                                             $selMaxQty    = $selType === 'box' ? $selBoxesSold : $selItemsSold;
                                             $selUnitLabel = $selType === 'box' ? 'box' : 'item';
                                             $selUnitPrice = $selType === 'box' ? $selBoxPrice : $selItemPrice;
-                                            $selLineRefund = $selType === 'box' ? $selUnitPrice * $selQtyRet : \App\Livewire\Shop\Returns\ProcessReturn::itemRefund($item);
+                                            $selLineRefund = \App\Livewire\Shop\Returns\ProcessReturn::itemRefund($item);
                                             $selGoodItems  = $selType === 'box' ? $selQtyGood * $selIpb : $selQtyGood;
                                             $selDmgItems   = $selType === 'box' ? $selQtyDmg  * $selIpb : $selQtyDmg;
                                         @endphp
@@ -592,6 +596,31 @@
                 </div>
             @endif
 
+            @if($currentStep === 3 && $isExchange)
+                <div class="pr-card">
+                    <div class="pr-card-head">
+                        <div class="pr-card-ttl">What does the customer take instead?</div>
+                    </div>
+                    <div class="pr-card-body">
+                        <div style="font-size:12px;color:var(--text-dim);margin-bottom:12px;line-height:1.5">
+                            An exchange is a like-for-like swap of the same value. If the new product costs more or less, refund this return and sell the new product instead.
+                        </div>
+                        @foreach($items as $ri => $ritem)
+                            <div class="pr-field">
+                                <label class="pr-lbl">In place of {{ $ritem['product_name'] }} ({{ $ritem['qty_returned'] }} {{ ($ritem['return_type'] ?? 'item') === 'box' ? 'box(es)' : 'piece(s)' }}) <span>*</span></label>
+                                <select wire:model="items.{{ $ri }}.replacement_product_id" class="pr-inp">
+                                    <option value="">Choose a product…</option>
+                                    @foreach($this->replacementOptions as $opt)
+                                        <option value="{{ $opt['id'] }}">{{ $opt['name'] }} — {{ number_format($opt['pieces']) }} in stock</option>
+                                    @endforeach
+                                </select>
+                                @error('items.' . $ri . '.replacement_product_id') <div style="font-size:12px;color:var(--red);margin-top:4px">{{ $message }}</div> @enderror
+                            </div>
+                        @endforeach
+                    </div>
+                </div>
+            @endif
+
             {{-- Navigation --}}
             <div style="display:flex;justify-content:space-between;gap:12px">
                 @if($currentStep > 1)
@@ -637,11 +666,12 @@
                     @if(!$isExchange)
                         <div class="pr-mth-lbl">Refund Method</div>
                         <div class="pr-mth-seg">
-                            @foreach(['cash' => 'Cash', 'card' => 'Card', 'mobile_money' => 'MoMo', 'store_credit' => 'Credit'] as $val => $lbl)
+                            @foreach($this->refundMethodOptions as $val => $opt)
                                 <button type="button"
                                         wire:click="$set('refundMethod', '{{ $val }}')"
-                                        class="pr-mth-btn {{ $refundMethod === $val ? 'on' : '' }}">
-                                    {{ $lbl }}
+                                        class="pr-mth-btn {{ $refundMethod === $val ? 'on' : '' }}"
+                                        @if($opt['paid_with']) title="The customer paid this way" @endif>
+                                    {{ $opt['label'] }}@if($opt['paid_with']) ✓@endif
                                 </button>
                             @endforeach
                             @if($this->creditRefundAvailable > 0)
@@ -688,10 +718,7 @@
                         $sumRefund  = 0;
                         if (!$isExchange) {
                             foreach ($items as $itm) {
-                                $retType = $itm['return_type'] ?? 'box';
-                                $sumRefund += ($retType === 'box')
-                                    ? (($itm['box_price']  ?? 0) * ($itm['qty_returned'] ?? 0))
-                                    : \App\Livewire\Shop\Returns\ProcessReturn::itemRefund($itm);
+                                $sumRefund += \App\Livewire\Shop\Returns\ProcessReturn::itemRefund($itm);
                             }
                         }
                         // Unit labels — derive from actual return types
@@ -749,12 +776,13 @@
                             <div class="pr-ref-total">
                                 <div class="pr-ref-lbl">Estimated Refund</div>
                                 <div class="pr-ref-amt">{{ number_format($sumRefund) }} <span style="font-size:14px;font-weight:500;color:var(--text-dim)">RWF</span></div>
-                                @if($sumRefund > 50000)
-                                    <div class="pr-ref-warn">
-                                        <svg width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-1.964-1.333-2.732 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
-                                        Requires owner approval
-                                    </div>
-                                @endif
+                            </div>
+                        @endif
+
+                        @if($this->holdNotice)
+                            <div class="pr-ref-warn" style="align-items:flex-start;line-height:1.45;margin:10px 0 0">
+                                <svg width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" style="flex-shrink:0;margin-top:2px"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-1.964-1.333-2.732 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+                                <span>{{ $this->holdNotice }}</span>
                             </div>
                         @endif
 
@@ -772,7 +800,7 @@
                                 </button>
                             @else
                                 <div class="pr-confirm">
-                                    <div class="pr-conf-ttl">Confirm this return?</div>
+                                    <div class="pr-conf-ttl">{{ $this->holdNotice ? 'Send this return to the owner?' : 'Confirm this return?' }}</div>
                                     <div class="pr-conf-sub">
                                         {{ $isExchange ? 'Exchange' : 'Refund' }} · {{ $sumQty }} {{ $sumQty === 1 ? $sumUnit : $sumUnitPlural }}
                                         @if(!$isExchange && $sumRefund > 0)

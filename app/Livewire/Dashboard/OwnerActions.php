@@ -66,7 +66,7 @@ class OwnerActions extends Component
         $pendingReturns  = ReturnModel::whereNull('approved_at')
             ->whereNull('deleted_at')
             ->when($returnThreshold > 0, fn($q) =>
-                $q->where('refund_amount', '>=', $returnThreshold)
+                $q->where('requested_refund', '>=', $returnThreshold)
             )
             ->with(['processedBy', 'shop'])
             ->orderByDesc('created_at')
@@ -86,10 +86,10 @@ class OwnerActions extends Component
                     'title'       => $r->return_number,
                     'subtitle'    => ($r->shop?->name ?? 'Unknown shop')
                                    . ' · processed by ' . ($r->processedBy?->name ?? '—'),
-                    'value'       => number_format($r->refund_amount) . ' RWF',
+                    'value'       => number_format($r->amount()) . ' RWF',
                     'value_color' => 'var(--violet)',
                     'age'         => $r->created_at->diffForHumans(),
-                    'link'        => route('owner.returns.index'),
+                    'link'        => route('owner.returns.index') . '?statusFilter=pending',
                 ])->toArray(),
             ];
         }
@@ -257,10 +257,10 @@ class OwnerActions extends Component
                                    . $r->created_at->diffForHumans(),
                     'value'       => $r->is_exchange
                                      ? 'Exchange'
-                                     : number_format($r->refund_amount) . ' RWF',
+                                     : number_format($r->amount()) . ' RWF',
                     'value_color' => $r->is_exchange ? 'var(--accent)' : 'var(--red)',
                     'age'         => $r->created_at->diffForHumans(),
-                    'link'        => route('shop.returns.index') . '?statusFilter=pending_approval',
+                    'link'        => route('owner.returns.index') . '?statusFilter=pending',
                 ])->toArray(),
             ];
         }

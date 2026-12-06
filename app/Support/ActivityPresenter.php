@@ -89,6 +89,9 @@ class ActivityPresenter
             $log->entity_type === 'ReturnModel' && $log->action === 'approved'
                 => "{$who} approved return {$ref}" . (isset($d['refund_amount']) && ! ($d['is_exchange'] ?? false) ? ' (' . $rwf($d['refund_amount']) . ')' : ''),
 
+            $log->entity_type === 'ReturnModel' && $log->action === 'rejected'
+                => "{$who} rejected return {$ref}" . (! empty($d['reason']) ? " ({$d['reason']})" : ''),
+
             $log->action === 'customer_registered' => "{$who} registered customer {$ref}",
             $log->action === 'customer_updated'    => "{$who} updated customer {$ref}" . $this->changedFields($log),
 

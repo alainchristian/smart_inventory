@@ -265,41 +265,5 @@ class AuditDetailTest extends TestCase
         $this->assertSame('warning', $log->severity);
     }
 
-    // ── Returns ──────────────────────────────────────────────────────────────
-
-    public function test_a_return_is_logged_with_sale_method_customer_and_products(): void
-    {
-        $shop = $this->shop('Remera');
-        $mgr  = $this->user('shop_manager', $shop);
-        $now  = now();
-        $categoryId = DB::table('categories')->insertGetId(['name' => 'Cat ' . uniqid(), 'code' => 'C' . substr(uniqid(), -8), 'created_at' => $now, 'updated_at' => $now]);
-        $productId = DB::table('products')->insertGetId([
-            'sku' => 'SKU' . uniqid(), 'name' => 'Air Max', 'items_per_box' => 10, 'is_active' => true, 'category_id' => $categoryId,
-            'purchase_price' => 1000, 'selling_price' => 3000, 'box_selling_price' => 28000, 'created_at' => $now, 'updated_at' => $now,
-        ]);
-
-        // The stock-moving parts are not what is under test: the real return and its audit entry are
-        $service = new class extends ReturnService {
-            protected function returnItemsToInventory(...$args): void {}
-            protected function createDamagedGoodsRecord(...$args): void {}
-        };
-
-        $return = $service->processReturn([
-            'shop_id' => $shop->id, 'reason' => 'customer_request', 'refund_method' => 'cash',
-            'customer_name' => 'Aline', 'customer_phone' => '0788123456',
-            'estimated_refund' => 6000,
-            'items' => [['product_id' => $productId, 'quantity_returned' => 2, 'quantity_damaged' => 1, 'unit_price' => 3000]],
-        ], $mgr);
-
-        $log = ActivityLog::where('action', 'processed')->where('entity_id', $return->id)->firstOrFail();
-
-        $this->assertSame('returns', $log->module);
-        $this->assertSame($mgr->id, $log->user_id);
-        $this->assertSame('Remera', $log->location_name);
-        $this->assertSame('cash', $log->details['refund_method']);
-        $this->assertSame('Aline · 0788123456', $log->details['customer']);
-        $this->assertSame([['product' => 'Air Max', 'returned' => 2, 'damaged' => 1]], $log->details['products']);
-        $this->assertSame(6000, $log->new_values['refund_amount']);
-        $this->assertStringContainsString('refunding 6,000 RWF by Cash', (new ActivityPresenter())->summary($log));
-    }
+    // Returns are logged in tests/Feature/Returns/ReturnFlowTest.php (real sale, real stock).
 }

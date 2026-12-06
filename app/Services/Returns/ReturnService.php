@@ -2,176 +2,218 @@
 
 namespace App\Services\Returns;
 
-use App\Support\RowLock;
+use App\Enums\AlertSeverity;
 use App\Enums\BoxStatus;
 use App\Enums\DispositionType;
 use App\Enums\LocationType;
 use App\Enums\ReturnReason;
-use App\Enums\AlertSeverity;
-use App\Models\ActivityLog;
 use App\Models\Alert;
 use App\Models\Box;
 use App\Models\BoxMovement;
+use App\Models\DailySession;
 use App\Models\DamagedGood;
 use App\Models\Product;
+use App\Models\ReturnItem;
 use App\Models\ReturnModel;
 use App\Models\Sale;
+use App\Models\SaleItem;
+use App\Models\Shop;
 use App\Models\User;
 use App\Services\AuditLogger;
+use App\Services\SettingsService;
+use App\Support\RowLock;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
+/**
+ * Customer returns of goods sold by a shop.
+ *
+ * The browser only says WHICH sale lines come back, how many and in what
+ * condition. Everything that matters (prices, refund, what is left to return,
+ * whether the owner must approve) is worked out here from the database.
+ *
+ * Returns above the approval limit are HELD: the record exists, but no stock
+ * moves, no money is counted and no report sees a refund until the owner
+ * approves (approveReturn) or rejects (rejectReturn).
+ */
 class ReturnService
 {
+    public const REFUND_METHODS = ['cash', 'card', 'mobile_money', 'bank_transfer', 'credit_balance'];
+
     public function generateReturnNumber(): string
     {
-        $date = now()->format('Ymd');
-        $count = ReturnModel::whereDate('created_at', today())->count() + 1;
-        $sequence = str_pad($count, 5, '0', STR_PAD_LEFT);
+        RowLock::named('return-number');
 
-        return "RET-{$date}-{$sequence}";
+        $date   = business_today()->format('Ymd');
+        $prefix = "RET-{$date}-";
+        $count  = ReturnModel::withTrashed()->where('return_number', 'like', $prefix . '%')->count() + 1;
+
+        return $prefix . str_pad((string) $count, 5, '0', STR_PAD_LEFT);
     }
 
     /**
-     * Process a return.
+     * Payment methods a refund may go back by without asking the owner:
+     * the ones the sale was actually paid with.
      *
-     * @param array $data Expected keys:
-     *   - shop_id (int)
-     *   - sale_id (int|null) - Optional link to existing sale
-     *   - reason (ReturnReason|string)
-     *   - customer_name (string|null)
-     *   - customer_phone (string|null)
-     *   - is_exchange (bool)
-     *   - notes (string|null)
-     *   - items (array) - Array of items with keys:
-     *     - product_id (int)
-     *     - quantity_returned (int)
-     *     - quantity_damaged (int)
-     *     - condition_notes (string|null)
-     *     - original_sale_item_id (int|null)
-     *     - is_replacement (bool) - For exchanges
-     *     - replacement_product_id (int|null) - For exchanges
-     * @param User $processedBy
-     * @return ReturnModel
+     * @return array<int,string>
+     */
+    public function methodsUsedOnSale(Sale $sale): array
+    {
+        $used = $sale->payments()->pluck('payment_method')
+            ->map(fn ($m) => $m instanceof \BackedEnum ? $m->value : (string) $m)
+            ->unique()->values()->all();
+
+        return array_values(array_diff($used, ['credit']));
+    }
+
+    /**
+     * What is still left to return on each sale line.
+     *
+     * @param  iterable<int>  $saleItemIds
+     * @return array<int,array{pieces:int,refunded:int}>  keyed by sale item id
+     */
+    public function alreadyReturned(iterable $saleItemIds): array
+    {
+        $ids = collect($saleItemIds)->map(fn ($i) => (int) $i)->values()->all();
+        if ($ids === []) {
+            return [];
+        }
+
+        $rows = DB::table('return_items')
+            ->join('returns', 'returns.id', '=', 'return_items.return_id')
+            ->whereIn('return_items.original_sale_item_id', $ids)
+            ->whereNull('returns.deleted_at')          // a rejected return is soft-deleted
+            ->groupBy('return_items.original_sale_item_id')
+            ->selectRaw('return_items.original_sale_item_id as id,
+                         SUM(return_items.quantity_returned) as pieces,
+                         SUM(COALESCE(return_items.refund_amount, return_items.unit_price * return_items.quantity_returned)) as refunded')
+            ->get();
+
+        $out = array_fill_keys($ids, ['pieces' => 0, 'refunded' => 0]);
+        foreach ($rows as $r) {
+            $out[(int) $r->id] = ['pieces' => (int) $r->pieces, 'refunded' => (int) $r->refunded];
+        }
+
+        return $out;
+    }
+
+    /**
+     * Create a return.
+     *
+     * @param array $data
+     *   shop_id, sale_id (required), reason, customer_name, customer_phone,
+     *   is_exchange, refund_method, notes,
+     *   items: [[
+     *     original_sale_item_id, mode ('box'|'item'), qty (boxes or pieces),
+     *     qty_damaged (same unit), condition_notes, photo_path,
+     *     replacement_product_id (exchanges)
+     *   ]]
+     *
+     * @throws \DomainException when a rule is broken (shown to the manager as-is)
      */
     public function processReturn(array $data, User $processedBy): ReturnModel
     {
         return DB::transaction(function () use ($data, $processedBy) {
+            $shopId     = (int) $data['shop_id'];
+            $isExchange = (bool) ($data['is_exchange'] ?? false);
+            $settings   = app(SettingsService::class);
+            $privileged = $processedBy->isOwner() || $processedBy->isAdmin();
 
-            // Convert reason to enum if it's a string
+            if (! $privileged && ! ($processedBy->isShopManager() && (int) $processedBy->location_id === $shopId)) {
+                throw new \DomainException('You can only process returns for your own shop.');
+            }
+
             $reason = $data['reason'];
             if (is_string($reason)) {
-                $reason = ReturnReason::from($reason);
+                $reason = ReturnReason::tryFrom($reason) ?? throw new \DomainException('Choose a valid reason.');
             }
 
-            // Calculate refund amount if not provided and not an exchange
-            $refundAmount = 0;
-            if (!($data['is_exchange'] ?? false)) {
-                // Use estimated refund if provided, otherwise calculate from items
-                if (isset($data['estimated_refund'])) {
-                    $refundAmount = $data['estimated_refund'];
-                } elseif (isset($data['items']) && is_array($data['items'])) {
-                    // Calculate from returned items
-                    foreach ($data['items'] as $item) {
-                        if (isset($item['unit_price']) && isset($item['quantity_returned'])) {
-                            $refundAmount += $item['unit_price'] * $item['quantity_returned'];
-                        }
+            // One return at a time per sale: two devices can't return the same goods together.
+            $sale = Sale::whereKey($data['sale_id'] ?? 0)->lockForUpdate()->first();
+            if (! $sale || (int) $sale->shop_id !== $shopId) {
+                throw new \DomainException('Sale not found at this shop.');
+            }
+            if ($sale->voided_at) {
+                throw new \DomainException('This sale was voided, so nothing can be returned from it.');
+            }
+
+            $maxDays = $settings->maxReturnDays();
+            if ($maxDays > 0 && $sale->sale_date->diffInDays(now()) > $maxDays) {
+                throw new \DomainException("Returns cannot be processed for sales older than {$maxDays} days.");
+            }
+
+            $lines = $this->resolveLines($sale, $data['items'] ?? [], $isExchange);
+            if ($lines === []) {
+                throw new \DomainException('Choose at least one item to return.');
+            }
+
+            $value = array_sum(array_column($lines, 'refund'));
+
+            // Refund method
+            $method = $isExchange ? null : (string) ($data['refund_method'] ?? '');
+            if (! $isExchange) {
+                if (! in_array($method, self::REFUND_METHODS, true)) {
+                    throw new \DomainException('Choose how the refund is paid.');
+                }
+                if ($method === 'credit_balance') {
+                    $owed = $this->creditOwed($sale);
+                    if ($owed <= 0) {
+                        throw new \DomainException('This sale has no outstanding credit at this shop to reduce.');
+                    }
+                    if ($value > $owed) {
+                        throw new \DomainException('The refund (' . number_format($value) . ' RWF) is more than the '
+                            . number_format($owed) . ' RWF the customer owes this shop. Choose another refund method.');
                     }
                 }
             }
 
-            // Create return record
+            // Does the owner have to say yes first?
+            $holdReason = null;
+            if (! $privileged) {
+                if (! $settings->allowSellerReturns()) {
+                    $holdReason = 'Shop managers may not approve their own returns (owner setting)';
+                } elseif ($value > $settings->returnApprovalThreshold()) {
+                    $holdReason = 'Above the approval limit of ' . number_format($settings->returnApprovalThreshold()) . ' RWF';
+                } elseif (! $isExchange && $method !== 'credit_balance' && ! in_array($method, $this->methodsUsedOnSale($sale), true)) {
+                    $holdReason = 'Refund method differs from how the sale was paid';
+                }
+            }
+            $held = $holdReason !== null;
+
             $return = ReturnModel::create([
-                'return_number' => $this->generateReturnNumber(),
-                'sale_id' => $data['sale_id'] ?? null,
-                'shop_id' => $data['shop_id'],
-                'reason' => $reason,
-                'customer_name' => $data['customer_name'] ?? null,
-                'customer_phone' => $data['customer_phone'] ?? null,
-                'refund_amount' => $refundAmount,
-                'refund_method' => $data['refund_method'] ?? null,
-                'is_exchange' => $data['is_exchange'] ?? false,
-                'processed_by' => $processedBy->id,
-                'processed_at' => now(),
-                'notes' => $data['notes'] ?? null,
+                'return_number'    => $this->generateReturnNumber(),
+                'sale_id'          => $sale->id,
+                'shop_id'          => $shopId,
+                'reason'           => $reason,
+                'customer_name'    => $data['customer_name'] ?? $sale->customer_name,
+                'customer_phone'   => $data['customer_phone'] ?? $sale->customer_phone,
+                'refund_amount'    => 0,                       // becomes real when approved
+                'requested_refund' => $isExchange ? 0 : $value,
+                'refund_method'    => $method,
+                'is_exchange'      => $isExchange,
+                'processed_by'     => $processedBy->id,
+                'processed_at'     => now(),
+                'requested_at'     => now(),
+                'approval_reason'  => $holdReason,
+                'notes'            => $data['notes'] ?? null,
             ]);
 
-            // Process return items
-            foreach ($data['items'] as $itemData) {
-                $product = Product::findOrFail($itemData['product_id']);
-                $quantityReturned = $itemData['quantity_returned'];
-                $quantityDamaged = $itemData['quantity_damaged'] ?? 0;
-                $quantityGood = $quantityReturned - $quantityDamaged;
-
-                // Create return item record
-                $returnItem = $return->items()->create([
-                    'product_id' => $product->id,
-                    'quantity_returned' => $quantityReturned,
-                    'quantity_damaged' => $quantityDamaged,
-                    'quantity_good' => $quantityGood,
-                    'unit_price' => $itemData['unit_price'] ?? 0,
-                    'original_sale_item_id' => $itemData['original_sale_item_id'] ?? null,
-                    'is_replacement' => $itemData['is_replacement'] ?? false,
-                    'condition_notes' => $itemData['condition_notes'] ?? null,
-                    'photo_path' => $itemData['photo_path'] ?? null,
+            foreach ($lines as $l) {
+                $return->items()->create([
+                    'product_id'             => $l['product']->id,
+                    'quantity_returned'      => $l['pieces'],
+                    'quantity_damaged'       => $l['damaged'],
+                    'quantity_good'          => $l['pieces'] - $l['damaged'],
+                    'unit_price'             => $l['pieces'] > 0 ? (int) round($l['refund'] / $l['pieces']) : 0,
+                    'refund_amount'          => $l['refund'],
+                    'original_sale_item_id'  => $l['sale_item']->id,
+                    'is_replacement'         => $l['replacement'] !== null,
+                    'replacement_product_id' => $l['replacement']?->id,
+                    'condition_notes'        => $l['notes'],
+                    'photo_path'             => $l['photo'],
                 ]);
-
-                // Return good items to inventory
-                if ($quantityGood > 0) {
-                    $this->returnItemsToInventory(
-                        $product,
-                        $data['shop_id'],
-                        $quantityGood,
-                        $return,
-                        $processedBy
-                    );
-                }
-
-                // Create damaged goods records for damaged items
-                if ($quantityDamaged > 0) {
-                    $this->createDamagedGoodsRecord(
-                        $product,
-                        $data['shop_id'],
-                        $quantityDamaged,
-                        $return,
-                        $processedBy,
-                        $itemData['condition_notes'] ?? 'Returned damaged',
-                        $itemData['photo_path'] ?? null,
-                        $itemData['unit_price'] ?? null
-                    );
-                }
-
-                // Handle exchange replacements
-                if (($itemData['is_replacement'] ?? false) && isset($itemData['replacement_product_id'])) {
-                    $replacementProduct = Product::find($itemData['replacement_product_id']);
-                    if ($replacementProduct) {
-                        // Select a box for the replacement
-                        $replacementBox = Box::where('product_id', $replacementProduct->id)
-                            ->where('location_type', LocationType::SHOP)
-                            ->where('location_id', $data['shop_id'])
-                            ->whereIn('status', [BoxStatus::FULL, BoxStatus::PARTIAL])
-                            ->where('items_remaining', '>=', $quantityReturned)
-                            ->orderBy('received_at', 'asc')
-                            ->first();
-
-                        if ($replacementBox) {
-                            // Update return item with replacement box
-                            $returnItem->update([
-                                'replacement_box_id' => $replacementBox->id,
-                            ]);
-
-                            // Consume items from replacement box
-                            $replacementBox->consumeItems(
-                                $quantityReturned,
-                                "Exchange replacement for return: {$return->return_number}",
-                                $return->id,
-                                'return'
-                            );
-                        }
-                    }
-                }
             }
 
-            // Log activity: who, how much, how it was paid out, which sale and which products
             AuditLogger::log([
                 'actor'             => $processedBy,
                 'action'            => 'processed',
@@ -184,36 +226,37 @@ class ReturnService
                     'shop_id'       => $return->shop_id,
                     'reason'        => $return->reason->value,
                     'is_exchange'   => $return->is_exchange,
-                    'refund_amount' => $return->refund_amount,
+                    'refund_amount' => $return->requested_refund,
                 ],
                 'details'           => [
-                    'items_count'    => count($data['items']),
-                    'total_quantity' => array_sum(array_column($data['items'], 'quantity_returned')),
-                    'sale_number'    => $return->sale_id ? Sale::whereKey($return->sale_id)->value('sale_number') : null,
+                    'items_count'    => count($lines),
+                    'total_quantity' => array_sum(array_column($lines, 'pieces')),
+                    'sale_number'    => $sale->sale_number,
                     'customer'       => trim(($return->customer_name ?? '') . ($return->customer_phone ? ' · ' . $return->customer_phone : '')) ?: null,
                     'refund_method'  => $return->refund_method,
-                    'products'       => $return->items()->with('product:id,name')->get()->map(fn ($i) => [
-                        'product'  => $i->product?->name,
-                        'returned' => $i->quantity_returned,
-                        'damaged'  => $i->quantity_damaged,
-                    ])->all(),
+                    'held_for_owner' => $held ? $holdReason : null,
+                    'products'       => array_map(fn ($l) => [
+                        'product'  => $l['product']->name,
+                        'returned' => $l['pieces'],
+                        'damaged'  => $l['damaged'],
+                    ], $lines),
                     'notes'          => $return->notes,
                 ],
             ]);
 
-            // Note: Large return alerts are now handled in ProcessReturn component
-            // This legacy alert code is commented out to avoid duplication
+            if ($held) {
+                $this->alertOwners($return, $holdReason);
+            } else {
+                $this->approveReturn($return, $processedBy);
+            }
 
-            return $return;
+            return $return->fresh();
         });
     }
 
     /**
-     * Approve a return.
-     *
-     * @param ReturnModel $return
-     * @param User $approvedBy
-     * @return ReturnModel
+     * Owner (or anyone with a small, in-policy return) says yes: stock goes back,
+     * the refund is counted in today's figures, a credit refund reduces the debt.
      */
     public function approveReturn(ReturnModel $return, User $approvedBy): ReturnModel
     {
@@ -226,24 +269,44 @@ class ReturnService
             if ($return->approved_at) {
                 throw new \Exception('Return is already approved');
             }
+            if ($return->rejected_at) {
+                throw new \Exception('This return was rejected.');
+            }
 
-            $return->update([
-                'approved_by' => $approvedBy->id,
-                'approved_at' => now(),
-            ]);
+            $wasHeld = $return->effects_applied_at === null;
+
+            if ($wasHeld) {
+                // Cash leaves a drawer: it must be an open one.
+                $amount = (int) ($return->requested_refund ?? $return->refund_amount);
+                if ($amount > 0 && ! $return->is_exchange && $return->refund_method === 'cash'
+                    && (int) $return->processed_by !== (int) $approvedBy->id
+                    && ! DailySession::where('shop_id', $return->shop_id)->where('status', 'open')
+                        ->whereDate('session_date', business_today()->toDateString())->exists()) {
+                    throw new \DomainException("The shop's register is not open today, so a cash refund can't be paid out. Ask the shop to open it first.");
+                }
+
+                $this->applyEffects($return, $approvedBy);
+
+                $return->refund_amount       = $return->is_exchange ? 0 : (int) ($return->requested_refund ?? $return->refund_amount);
+                $return->processed_at        = now();          // the day the money actually moves
+                $return->effects_applied_at  = now();
+            }
+
+            $return->approved_by = $approvedBy->id;
+            $return->approved_at = now();
+            $return->save();
 
             // "Reduce credit balance" refunds are taken off what the customer
             // owes the shop that sold on credit, instead of being paid out.
             $creditReduced = 0;
             if (! $return->is_exchange && $return->refund_method === 'credit_balance' && $return->sale_id) {
-                $sale = \App\Models\Sale::with('customer')->find($return->sale_id);
+                $sale = Sale::with('customer')->find($return->sale_id);
                 if ($sale?->customer && $sale->shop_id) {
                     $creditReduced = app(\App\Services\Sales\CustomerCreditLedger::class)
                         ->reverse($sale->customer, $sale->shop_id, (int) $return->refund_amount);
                 }
             }
 
-            // Log activity
             AuditLogger::log([
                 'actor'             => $approvedBy,
                 'action'            => 'approved',
@@ -251,10 +314,7 @@ class ReturnService
                 'entity_type'       => 'ReturnModel',
                 'entity_id'         => $return->id,
                 'entity_identifier' => $return->return_number,
-                'old_values'        => [
-                    'approved_at' => null,
-                    'approved_by' => null,
-                ],
+                'old_values'        => ['approved_at' => null, 'approved_by' => null],
                 'new_values'        => [
                     'approved_at' => $return->approved_at->toIso8601String(),
                     'approved_by' => $approvedBy->id,
@@ -268,18 +328,90 @@ class ReturnService
                     'is_exchange'    => $return->is_exchange,
                     'credit_reduced' => $creditReduced,
                     'processed_by'   => $return->processed_by,
+                    'was_held'       => $wasHeld && $return->approval_reason !== null,
                 ],
             ]);
 
-            // Create alert for shop manager
+            $this->resolveAlerts($return, $approvedBy);
+
+            // Tell the shop manager, unless they approved it themselves
+            if ((int) $return->processed_by !== (int) $approvedBy->id) {
+                Alert::create([
+                    'title'        => 'Return Approved',
+                    'message'      => "Return {$return->return_number} has been approved",
+                    'severity'     => AlertSeverity::INFO,
+                    'entity_type'  => 'return',
+                    'entity_id'    => $return->id,
+                    'user_id'      => $return->processed_by,
+                    'action_url'   => route('shop.returns.index'),
+                    'action_label' => 'View Returns',
+                ]);
+            }
+
+            return $return;
+        });
+    }
+
+    /**
+     * Owner says no. Nothing had happened yet, so nothing is undone; the return is
+     * kept (soft-deleted, so no report or stock figure counts it) with the reason.
+     */
+    public function rejectReturn(ReturnModel $return, User $rejectedBy, string $reason): ReturnModel
+    {
+        $reason = trim($reason);
+        if (mb_strlen($reason) < 3) {
+            throw new \DomainException('Give a reason so the shop knows why.');
+        }
+        if (! ($rejectedBy->isOwner() || $rejectedBy->isAdmin())) {
+            throw new \DomainException('Only the owner can reject a return.');
+        }
+
+        return DB::transaction(function () use ($return, $rejectedBy, $reason) {
+            RowLock::fresh($return);
+
+            if ($return->approved_at) {
+                throw new \DomainException('This return was already approved.');
+            }
+            if ($return->rejected_at) {
+                throw new \DomainException('This return was already rejected.');
+            }
+            if ($return->effects_applied_at !== null) {
+                throw new \DomainException('This return was processed before approval was held back, so its stock and refund already happened. Approve it, or correct it with a stock adjustment.');
+            }
+
+            $return->update([
+                'rejected_at'      => now(),
+                'rejected_by'      => $rejectedBy->id,
+                'rejection_reason' => $reason,
+            ]);
+            $return->delete();
+
+            AuditLogger::log([
+                'actor'             => $rejectedBy,
+                'action'            => 'rejected',
+                'module'            => 'returns',
+                'entity_type'       => 'ReturnModel',
+                'entity_id'         => $return->id,
+                'entity_identifier' => $return->return_number,
+                'new_values'        => ['rejected_at' => $return->rejected_at->toIso8601String()],
+                'details'           => [
+                    'shop_id'       => $return->shop_id,
+                    'refund_amount' => $return->requested_refund,
+                    'reason'        => $reason,
+                    'processed_by'  => $return->processed_by,
+                ],
+            ]);
+
+            $this->resolveAlerts($return, $rejectedBy);
+
             Alert::create([
-                'title' => 'Return Approved',
-                'message' => "Return {$return->return_number} has been approved",
-                'severity' => AlertSeverity::INFO,
-                'entity_type' => 'return',
-                'entity_id' => $return->id,
-                'user_id' => $return->processed_by,
-                'action_url' => route('shop.returns.index'),
+                'title'        => 'Return Rejected',
+                'message'      => "Return {$return->return_number} was rejected: {$reason}",
+                'severity'     => AlertSeverity::WARNING,
+                'entity_type'  => 'return',
+                'entity_id'    => $return->id,
+                'user_id'      => $return->processed_by,
+                'action_url'   => route('shop.returns.index') . '?statusFilter=rejected',
                 'action_label' => 'View Returns',
             ]);
 
@@ -287,120 +419,322 @@ class ReturnService
         });
     }
 
+    // ───────────────────────── lines ─────────────────────────
+
     /**
-     * Return items to inventory by finding or creating partial boxes.
+     * Turn what the browser asked for into trusted lines, or refuse.
+     *
+     * @return array<int,array<string,mixed>>
      */
-    protected function returnItemsToInventory(
-        Product $product,
-        int $shopId,
-        int $quantity,
-        ReturnModel $return,
-        User $processedBy
-    ): void {
-        // Find partial boxes first (LIFO - most recently used)
-        $boxes = Box::where('product_id', $product->id)
-            ->where('location_type', LocationType::SHOP)
-            ->where('location_id', $shopId)
-            ->where('status', BoxStatus::PARTIAL)
-            ->where('items_remaining', '<', DB::raw('items_total'))
-            ->orderBy('received_at', 'desc')
-            ->get();
-
-        $remaining = $quantity;
-
-        foreach ($boxes as $box) {
-            if ($remaining <= 0) break;
-
-            $canReturn = min($remaining, $box->items_total - $box->items_remaining);
-
-            if ($canReturn > 0) {
-                $box->increment('items_remaining', $canReturn);
-
-                // Update box status
-                if ($box->items_remaining >= $box->items_total) {
-                    $box->update(['status' => BoxStatus::FULL]);
-                } else {
-                    $box->update(['status' => BoxStatus::PARTIAL]);
-                }
-
-                // Log box movement
-                BoxMovement::create([
-                    'box_id' => $box->id,
-                    'from_location_type' => null,
-                    'from_location_id' => null,
-                    'to_location_type' => $box->location_type,
-                    'to_location_id' => $box->location_id,
-                    'movement_type' => 'return',
-                    'moved_by' => $processedBy->id,
-                    'moved_at' => now(),
-                    'reference_type' => 'return',
-                    'reference_id' => $return->id,
-                    'reason' => "Return: {$return->return_number}",
-                    'items_moved' => $canReturn,
-                    'notes' => "Returned {$canReturn} items. Remaining: " . ($box->items_remaining - $canReturn) . " → {$box->items_remaining}",
-                ]);
-
-                $remaining -= $canReturn;
-            }
+    private function resolveLines(Sale $sale, array $items, bool $isExchange): array
+    {
+        $ids = collect($items)->pluck('original_sale_item_id')->filter()->map(fn ($i) => (int) $i)->all();
+        if (count($ids) !== count(array_unique($ids))) {
+            throw new \DomainException('The same sale line was chosen twice.');
         }
 
-        // If still have remaining items, note in activity log
-        // In production, you might want to create a new partial box or alert for manager review
-        if ($remaining > 0) {
-            ActivityLog::create([
-                'user_id' => $processedBy->id,
-                'user_name' => $processedBy->name,
-                'action' => 'return_overflow',
-                'entity_type' => 'ReturnModel',
-                'entity_id' => $return->id,
-                'entity_identifier' => $return->return_number,
-                'old_values' => null,
-                'new_values' => [
-                    'product_id' => $product->id,
-                    'quantity_not_returned' => $remaining,
-                ],
-                'details' => [
-                    'message' => "Could not return {$remaining} items of {$product->name} - no partial boxes available",
-                ],
-                'ip_address' => request()->ip(),
-                'user_agent' => request()->header('User-Agent'),
-            ]);
+        $saleItems = SaleItem::with('product')->where('sale_id', $sale->id)->whereIn('id', $ids)->get()->keyBy('id');
+        $returned  = $this->alreadyReturned($ids);
+        $shop      = Shop::find($sale->shop_id);
+        $settings  = app(SettingsService::class);
+
+        $lines = [];
+        foreach ($items as $row) {
+            $saleItem = $saleItems->get((int) ($row['original_sale_item_id'] ?? 0));
+            if (! $saleItem || ! $saleItem->product) {
+                throw new \DomainException('One of the chosen items is not on this sale.');
+            }
+            $product = $saleItem->product;
+            $ipb     = max(1, (int) $product->items_per_box);
+            $sold    = max(1, (int) $saleItem->quantity_sold);
+            $done    = $returned[$saleItem->id] ?? ['pieces' => 0, 'refunded' => 0];
+            $left    = $sold - $done['pieces'];
+
+            $mode = ($row['mode'] ?? 'item') === 'box' ? 'box' : 'item';
+            $qty  = (int) ($row['qty'] ?? 0);
+            $dmg  = (int) ($row['qty_damaged'] ?? 0);
+
+            if ($left <= 0) {
+                throw new \DomainException("{$product->name} on this sale has already been returned in full.");
+            }
+            if ($qty < 1) {
+                throw new \DomainException("Enter how many of {$product->name} come back.");
+            }
+            if ($dmg < 0 || $dmg > $qty) {
+                throw new \DomainException("Damaged quantity of {$product->name} can't be more than what is returned.");
+            }
+
+            $unit   = $mode === 'box' ? $ipb : 1;
+            $pieces = $qty * $unit;
+            if ($pieces > $left) {
+                throw new \DomainException("Only {$left} piece" . ($left === 1 ? '' : 's') . " of {$product->name} can still be returned from this sale"
+                    . ($done['pieces'] > 0 ? ' (the rest was returned before).' : '.'));
+            }
+
+            // What the line really cost, shared out by pieces; the last pieces take the remainder
+            $lineTotal = (int) $saleItem->line_total;
+            $refund    = $pieces === $left
+                ? max(0, $lineTotal - $done['refunded'])
+                : (int) round($lineTotal * $pieces / $sold);
+            $refund    = min($refund, max(0, $lineTotal - $done['refunded']));
+
+            $replacement = null;
+            if ($isExchange) {
+                $replacementId = (int) ($row['replacement_product_id'] ?? 0);
+                if ($replacementId < 1) {
+                    throw new \DomainException("Choose the product the customer takes instead of {$product->name}.");
+                }
+                $replacement = Product::find($replacementId);
+                if (! $replacement || ! $replacement->is_active) {
+                    throw new \DomainException('The replacement product is not available.');
+                }
+                if ($shop && ! $shop->sellsProduct($replacement)) {
+                    throw new \DomainException("{$replacement->name} is not sold at this shop.");
+                }
+                if ($mode === 'item'
+                    && ! $settings->categoryAllowsIndividualSales($replacement->category_id ? (int) $replacement->category_id : null)) {
+                    throw new \DomainException("{$replacement->name} is sold by full box only, so it can't replace loose items.");
+                }
+
+                // Value-neutral swap: a price difference has to go through a refund + a new sale
+                $replacementValue = $mode === 'box'
+                    ? $qty * $replacement->calculateBoxPrice()
+                    : $pieces * (int) $replacement->selling_price;
+                if (abs($replacementValue - $refund) > max(1, (int) round($refund * 0.01))) {
+                    throw new \DomainException("{$replacement->name} is worth " . number_format($replacementValue) . " RWF but the returned goods were "
+                        . number_format($refund) . " RWF. An exchange must be the same value: refund the return and sell the new product instead.");
+                }
+            }
+
+            $lines[] = [
+                'sale_item'   => $saleItem,
+                'product'     => $product,
+                'mode'        => $mode,
+                'pieces'      => $pieces,
+                'damaged'     => $dmg * $unit,
+                'refund'      => $refund,
+                'replacement' => $replacement,
+                'notes'       => isset($row['condition_notes']) && $row['condition_notes'] !== '' ? (string) $row['condition_notes'] : null,
+                'photo'       => $row['photo_path'] ?? null,
+            ];
+        }
+
+        return $lines;
+    }
+
+    private function creditOwed(Sale $sale): int
+    {
+        if (! $sale->customer_id || ! $sale->payments()->where('payment_method', 'credit')->exists()) {
+            return 0;
+        }
+
+        return app(\App\Services\Sales\CustomerCreditLedger::class)->balanceAt($sale->customer_id, (int) $sale->shop_id);
+    }
+
+    // ───────────────────────── stock ─────────────────────────
+
+    /** Put goods back, hand out replacements, record damaged ones. Runs once, when the return is approved. */
+    private function applyEffects(ReturnModel $return, User $by): void
+    {
+        $items = $return->items()->with(['product', 'originalSaleItem'])->get();
+
+        foreach ($items as $item) {
+            $product = $item->product;
+
+            if ($item->quantity_good > 0) {
+                $this->restock($product, (int) $return->shop_id, $item->quantity_good, $item->originalSaleItem, $return, $by);
+            }
+
+            if ($item->quantity_damaged > 0) {
+                $this->createDamagedGoodsRecord(
+                    $product, (int) $return->shop_id, $item->quantity_damaged, $return, $by,
+                    $item->condition_notes ?: 'Returned damaged', $item->photo_path, (int) $item->unit_price, $item->id
+                );
+            }
+
+            if ($item->is_replacement && $item->replacement_product_id) {
+                $replacement = Product::findOrFail($item->replacement_product_id);
+                $firstBox = $this->takeFromShop($replacement, (int) $return->shop_id, $item->quantity_returned, $return);
+                $item->update(['replacement_box_id' => $firstBox]);
+            }
         }
     }
 
     /**
-     * Create a damaged goods record.
+     * Give returned pieces a home, in this order: the box they were sold from,
+     * then boxes of that product at the shop with room (opened ones first for loose
+     * pieces, emptied ones first for whole boxes), and only then a new box.
+     * Never loses stock: the refund was paid, so the goods must be countable.
      */
-    protected function createDamagedGoodsRecord(
-        Product $product,
-        int $shopId,
-        int $quantity,
-        ReturnModel $return,
-        User $processedBy,
-        string $description,
-        ?string $photoPath = null,
-        ?int $unitPrice = null
-    ): void {
-        // Use the selling price that was refunded so estimated_loss matches what the owner sees
-        $estimatedLoss = ($unitPrice ?? $product->selling_price) * $quantity;
+    private function restock(Product $product, int $shopId, int $pieces, ?SaleItem $saleItem, ReturnModel $return, User $by): void
+    {
+        $remaining = $pieces;
+        $wholeBoxes = $pieces >= max(1, (int) $product->items_per_box) && $pieces % max(1, (int) $product->items_per_box) === 0;
 
-        $photos = $photoPath ? [$photoPath] : null;
+        $base = fn () => Box::where('product_id', $product->id)
+            ->where('location_type', LocationType::SHOP)->where('location_id', $shopId)
+            ->whereIn('status', [BoxStatus::EMPTY, BoxStatus::PARTIAL, BoxStatus::FULL])
+            ->whereColumn('items_remaining', '<', 'items_total')
+            ->lockForUpdate();
+
+        $order = [];
+        if ($saleItem?->box_id) {
+            $order[] = $base()->whereKey($saleItem->box_id)->get();
+        }
+        $emptied = $base()->where('status', BoxStatus::EMPTY)->orderByDesc('received_at')->get();
+        $opened  = $base()->where('status', BoxStatus::PARTIAL)->orderByDesc('received_at')->get();
+        $order[] = $wholeBoxes ? $emptied->concat($opened) : $opened->concat($emptied);
+
+        $seen = [];
+        foreach ($order as $group) {
+            foreach ($group as $box) {
+                if ($remaining <= 0 || isset($seen[$box->id])) {
+                    continue;
+                }
+                $seen[$box->id] = true;
+                $remaining -= $this->refill($box, $remaining, $return, $by);
+            }
+        }
+
+        // No room anywhere: make a box for them rather than lose them.
+        $ipb = max(1, (int) $product->items_per_box);
+        while ($remaining > 0) {
+            $put = min($remaining, $ipb);
+            $box = Box::create([
+                'product_id'      => $product->id,
+                'box_code'        => 'RTN-' . strtoupper(Str::random(12)),
+                'status'          => $put >= $ipb ? BoxStatus::FULL : BoxStatus::PARTIAL,
+                'items_total'     => $ipb,
+                'items_remaining' => $put,
+                'location_type'   => LocationType::SHOP,
+                'location_id'     => $shopId,
+                'received_by'     => $by->id,
+                'received_at'     => now(),
+                'damage_notes'    => null,
+            ]);
+            $this->logReturnMovement($box, $put, $return, $by, "Return {$return->return_number}: no box had room, new box created");
+            $remaining -= $put;
+        }
+    }
+
+    private function refill(Box $box, int $want, ReturnModel $return, User $by): int
+    {
+        $room = (int) $box->items_total - (int) $box->items_remaining;
+        $add  = min($want, $room);
+        if ($add <= 0) {
+            return 0;
+        }
+
+        $before = (int) $box->items_remaining;
+        $box->items_remaining = $before + $add;
+        $box->status = $box->items_remaining >= $box->items_total ? BoxStatus::FULL : BoxStatus::PARTIAL;
+        $box->save();
+
+        $this->logReturnMovement($box, $add, $return, $by, "Return: {$return->return_number}", "Returned {$add} items. Remaining: {$before} → {$box->items_remaining}");
+
+        return $add;
+    }
+
+    private function logReturnMovement(Box $box, int $items, ReturnModel $return, User $by, string $reason, ?string $notes = null): void
+    {
+        BoxMovement::create([
+            'box_id'             => $box->id,
+            'from_location_type' => null,
+            'from_location_id'   => null,
+            'to_location_type'   => $box->location_type,
+            'to_location_id'     => $box->location_id,
+            'movement_type'      => 'return',
+            'moved_by'           => $by->id,
+            'moved_at'           => now(),
+            'reference_type'     => 'return',
+            'reference_id'       => $return->id,
+            'reason'             => $reason,
+            'items_moved'        => $items,
+            'notes'              => $notes ?? "Returned {$items} items.",
+        ]);
+    }
+
+    /** Hand the customer replacement goods out of the shop's stock (opened boxes first). Returns the first box used. */
+    private function takeFromShop(Product $product, int $shopId, int $pieces, ReturnModel $return): ?int
+    {
+        $boxes = Box::where('product_id', $product->id)
+            ->where('location_type', LocationType::SHOP)->where('location_id', $shopId)
+            ->whereIn('status', [BoxStatus::PARTIAL, BoxStatus::FULL])
+            ->where('items_remaining', '>', 0)
+            ->orderByRaw("CASE WHEN status = 'partial' THEN 0 ELSE 1 END")
+            ->orderBy('received_at')->orderBy('id')
+            ->lockForUpdate()->get();
+
+        if ($boxes->sum('items_remaining') < $pieces) {
+            throw new \DomainException("The shop only has {$boxes->sum('items_remaining')} of {$product->name} to give as the replacement (needs {$pieces}).");
+        }
+
+        $first = null;
+        $need  = $pieces;
+        foreach ($boxes as $box) {
+            if ($need <= 0) {
+                break;
+            }
+            $take = min($need, (int) $box->items_remaining);
+            $box->consumeItems($take, "Exchange replacement for return: {$return->return_number}", $return->id, 'return');
+            $first ??= $box->id;
+            $need -= $take;
+        }
+
+        return $first;
+    }
+
+    private function createDamagedGoodsRecord(
+        Product $product, int $shopId, int $quantity, ReturnModel $return, User $by,
+        string $description, ?string $photoPath = null, ?int $unitPrice = null, int $lineId = 0
+    ): void {
+        // Valued at the price the customer was refunded, like every other damaged-goods source
+        $estimatedLoss = ($unitPrice ?: (int) $product->selling_price) * $quantity;
 
         DamagedGood::create([
-            'damage_reference' => "RET-DMG-{$return->return_number}",
-            'source_type' => 'return',
-            'source_id' => $return->id,
-            'product_id' => $product->id,
-            'quantity_damaged' => $quantity,
-            'box_id' => null,
-            'location_type' => LocationType::SHOP,
-            'location_id' => $shopId,
-            'disposition' => DispositionType::PENDING,
+            'damage_reference'   => "RD-{$return->return_number}-{$lineId}",
+            'source_type'        => 'return',
+            'source_id'          => $return->id,
+            'product_id'         => $product->id,
+            'quantity_damaged'   => $quantity,
+            'box_id'             => null,
+            'location_type'      => LocationType::SHOP,
+            'location_id'        => $shopId,
+            'disposition'        => DispositionType::PENDING,
             'damage_description' => $description,
-            'photos' => $photos,
-            'estimated_loss' => $estimatedLoss,
-            'recorded_by' => $processedBy->id,
-            'recorded_at' => now(),
+            'photos'             => $photoPath ? [$photoPath] : null,
+            'estimated_loss'     => $estimatedLoss,
+            'recorded_by'        => $by->id,
+            'recorded_at'        => now(),
         ]);
+    }
+
+    // ───────────────────────── alerts ─────────────────────────
+
+    private function alertOwners(ReturnModel $return, string $why): void
+    {
+        $owners = User::where('role', 'owner')->where('is_active', true)->get();
+        $amount = $return->is_exchange ? 'an exchange' : 'a refund of RWF ' . number_format((int) $return->requested_refund);
+
+        foreach ($owners as $owner) {
+            Alert::create([
+                'title'        => 'Return Needs Your Approval',
+                'message'      => "Return {$return->return_number} ({$amount}) is waiting: {$why}. Nothing has happened yet.",
+                'severity'     => AlertSeverity::WARNING,
+                'entity_type'  => 'return',
+                'entity_id'    => $return->id,
+                'user_id'      => $owner->id,
+                'action_url'   => route('owner.returns.index') . '?statusFilter=pending',
+                'action_label' => 'Review & Approve',
+            ]);
+        }
+    }
+
+    private function resolveAlerts(ReturnModel $return, User $by): void
+    {
+        Alert::where('entity_type', 'return')->where('entity_id', $return->id)
+            ->where('is_resolved', false)
+            ->whereIn('title', ['Return Needs Your Approval', 'Large Return Requires Approval'])
+            ->update(['is_resolved' => true, 'resolved_at' => now(), 'resolved_by' => $by->id]);
     }
 }

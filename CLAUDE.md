@@ -3029,3 +3029,61 @@ the left and **Balance frozen on the right** while the middle columns scroll
 wrap, figures are 12.5px. **Inventory Snapshot** fits its three number columns
 on a phone (category names and headings wrap). Tables still scroll sideways
 rather than collapse (user rule). Not checked on a phone: print / PDF.
+
+---
+
+## Returns: server-priced, held for the owner, stock never lost (2026-12-08)
+
+Review of the whole return flow (shop form, list, `ReturnService`). Decisions
+made with the user's "go with your best option":
+
+- **The browser only says which sale lines come back, how many, and the
+  condition.** `ReturnService::processReturn()` takes
+  `items: [{original_sale_item_id, mode box|item, qty, qty_damaged, condition_notes,
+  replacement_product_id}]` and works out prices, refund, product and what is
+  left to return from the database. `ProcessReturn::$items` still carries
+  prices for the on-screen estimate, but they are never trusted (they were: a
+  tampered request could refund any amount for any product). Don't pass
+  prices or `estimated_refund` into the service again.
+- **A line can't be refunded twice.** Quantity left = sold − `return_items`
+  of non-deleted returns (`alreadyReturned()`); held returns reserve their
+  goods, rejected ones (soft-deleted) free them. The last pieces of a line take
+  the rounding remainder, so part-returns add up to `line_total`.
+  `return_items.refund_amount` stores the line's refund (older rows fall back to
+  `unit_price × quantity`; use `ReturnItem::lineRefund()`).
+- **Held returns.** A seller's return waits for the owner when its value is above
+  `return_approval_threshold`, when `allow_seller_returns` is off, or when the
+  refund method is not one the sale was paid with (`approval_reason` says which).
+  Nothing happens while held: no stock, no refund counted
+  (`refund_amount = 0`, the ask is in `requested_refund`), no damaged-goods record.
+  `approveReturn()` applies the effects once (`effects_applied_at`), sets
+  `refund_amount`, and moves `processed_at` to the approval time, which is the
+  day the money really moves, so day close / reports need no change. A cash
+  refund can only be approved while the shop's register is open.
+  Rows from before this change have `effects_applied_at = processed_at`
+  (migration backfill), so approving them doesn't redo stock.
+- **Reject** (`rejectReturn`, owner only, reason required): only held returns;
+  sets `rejected_*` and soft-deletes, so every report and stock figure ignores
+  it. The list shows them under status "Rejected". Old already-applied returns
+  can't be rejected.
+- **Stock always has a home** (`restock()`): the box the line was sold from,
+  then boxes with room (emptied ones first for whole boxes, opened ones first for
+  loose pieces), then a new `RTN-…` box. The old code only refilled partial
+  boxes and logged "overflow", so full-box returns lost their stock.
+- **Exchanges** now take a replacement product per line from shop stock
+  (opened boxes first). It must be worth the same as the returned goods (±1%);
+  a price difference goes through a refund + a new sale. Failure on approval
+  rolls everything back.
+- Refund methods: cash / MoMo / card / bank transfer / reduce debt. The
+  unimplemented `store_credit` is no longer offered.
+- Return numbers use the business date and a named lock, counting soft-deleted
+  rows. Alerts go to every active owner and are resolved on approve / reject;
+  the manager is alerted on reject (and on approve when someone else did it).
+- Dead `ReturnPolicy` (pointed at a class that doesn't exist) and
+  `process-return.backup.blade.php` removed. Damaged return goods are still
+  valued at the refunded price, like every other damaged-goods source.
+- **Not done:** photo upload for damaged goods (column + `fillable` are wired,
+  no upload UI).
+- **Production:** run `php artisan migrate --force` (migration
+  `2026_12_08_000001`) before deploying this.
+Tests: `tests/Feature/Returns/ReturnFlowTest.php` (26).

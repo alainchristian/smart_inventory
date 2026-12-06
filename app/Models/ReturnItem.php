@@ -17,8 +17,11 @@ class ReturnItem extends Model
         'quantity_damaged',
         'quantity_good',
         'unit_price',
+        'refund_amount',
+        'photo_path',
         'original_sale_item_id',
         'is_replacement',
+        'replacement_product_id',
         'replacement_box_id',
         'condition_notes',
     ];
@@ -28,12 +31,14 @@ class ReturnItem extends Model
         'quantity_damaged' => 'integer',
         'quantity_good' => 'integer',
         'unit_price' => 'integer',
+        'refund_amount' => 'integer',
         'is_replacement' => 'boolean',
     ];
 
-    public function getRefundAmountAttribute(): int
+    /** What this line refunded (older rows only stored a per-piece price). */
+    public function lineRefund(): int
     {
-        return $this->unit_price * $this->quantity_returned;
+        return (int) ($this->attributes['refund_amount'] ?? ($this->unit_price * $this->quantity_returned));
     }
 
     // Relationships

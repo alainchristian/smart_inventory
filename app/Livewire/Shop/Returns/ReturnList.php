@@ -27,6 +27,10 @@ class ReturnList extends Component
     public $dateTo = '';
     public $search = '';
 
+    // Owner: reject with a reason
+    public $rejectingId = null;
+    public $rejectReason = '';
+
     protected $queryString = [
         'statusFilter' => ['except' => 'all'],
         'typeFilter' => ['except' => 'all'],
@@ -64,10 +68,10 @@ class ReturnList extends Component
 
         // Default date range to last 30 days
         if (empty($this->dateFrom)) {
-            $this->dateFrom = now()->subDays(30)->format('Y-m-d');
+            $this->dateFrom = business_today()->subDays(30)->format('Y-m-d');
         }
         if (empty($this->dateTo)) {
-            $this->dateTo = now()->format('Y-m-d');
+            $this->dateTo = business_today()->format('Y-m-d');
         }
 
         // Auto-filter pending approval if coming from alert
@@ -111,10 +115,29 @@ class ReturnList extends Component
         $this->statusFilter = 'all';
         $this->typeFilter = 'all';
         $this->shopFilter = 'all';
-        $this->dateFrom = now()->subDays(30)->format('Y-m-d');
-        $this->dateTo = now()->format('Y-m-d');
+        $this->dateFrom = business_today()->subDays(30)->format('Y-m-d');
+        $this->dateTo = business_today()->format('Y-m-d');
         $this->search = '';
         $this->resetPage();
+    }
+
+    /** Business-day (Kigali) range as UTC instants, for the timestamp column. */
+    private function applyDates($query)
+    {
+        $tz = config('tenant.timezone');
+        if ($this->dateFrom) {
+            $query->where('processed_at', '>=', \Illuminate\Support\Carbon::parse($this->dateFrom, $tz)->startOfDay()->utc());
+        }
+        if ($this->dateTo) {
+            $query->where('processed_at', '<', \Illuminate\Support\Carbon::parse($this->dateTo, $tz)->addDay()->startOfDay()->utc());
+        }
+
+        return $query;
+    }
+
+    private function toast(string $type, string $message): void
+    {
+        $this->dispatch('notification', ['type' => $type, 'message' => $message]);
     }
 
     public function approveReturn(int $returnId): void
@@ -128,12 +151,55 @@ class ReturnList extends Component
         $return = ReturnModel::findOrFail($returnId);
 
         try {
-            app(\App\Services\Returns\ReturnService::class)
-                ->approveReturn($return, $user);
+            app(\App\Services\Returns\ReturnService::class)->approveReturn($return, $user);
 
-            session()->flash('success', 'Return ' . $return->return_number . ' approved.');
+            $this->toast('success', 'Return ' . $return->return_number . ' approved.');
         } catch (\Exception $e) {
-            session()->flash('error', $e->getMessage());
+            $this->toast('error', $e->getMessage());
+        }
+    }
+
+    public function openReject(int $returnId): void
+    {
+        if (! auth()->user()->isOwner()) {
+            abort(403);
+        }
+        $this->rejectingId  = $returnId;
+        $this->rejectReason = '';
+        $this->resetErrorBag();
+    }
+
+    public function cancelReject(): void
+    {
+        $this->rejectingId = null;
+        $this->rejectReason = '';
+    }
+
+    public function confirmReject(): void
+    {
+        $user = auth()->user();
+        if (! $user->isOwner()) {
+            abort(403);
+        }
+
+        $this->validate(['rejectReason' => 'required|string|min:3|max:500'], [
+            'rejectReason.required' => 'Give a reason so the shop knows why.',
+            'rejectReason.min'      => 'Give a reason so the shop knows why.',
+        ]);
+
+        $return = ReturnModel::find($this->rejectingId);
+        if (! $return) {
+            $this->toast('error', 'This return no longer exists.');
+            $this->cancelReject();
+            return;
+        }
+
+        try {
+            app(\App\Services\Returns\ReturnService::class)->rejectReturn($return, $user, $this->rejectReason);
+            $this->toast('success', 'Return ' . $return->return_number . ' rejected. Nothing was refunded or restocked.');
+            $this->cancelReject();
+        } catch (\DomainException $e) {
+            $this->addError('rejectReason', $e->getMessage());
         }
     }
 
@@ -153,13 +219,7 @@ class ReturnList extends Component
             $baseQuery->where('shop_id', $this->shopId);
         }
 
-        // Apply date range to KPIs
-        if ($this->dateFrom) {
-            $baseQuery->whereDate('processed_at', '>=', $this->dateFrom);
-        }
-        if ($this->dateTo) {
-            $baseQuery->whereDate('processed_at', '<=', $this->dateTo);
-        }
+        $this->applyDates($baseQuery);
 
         // Every card and footer figure in one pass over the filtered returns
         $pending = 'approved_at IS NULL AND approved_by IS NULL';
@@ -173,7 +233,7 @@ class ReturnList extends Component
                 COUNT(*) FILTER (WHERE refund_method = 'credit_balance' AND NOT is_exchange) AS reduced_debt_count,
                 COUNT(*) FILTER (WHERE is_exchange)                                    AS exchange_count,
                 COUNT(*) FILTER (WHERE is_exchange AND {$pending})                     AS exchange_pending,
-                COALESCE(SUM(refund_amount) FILTER (WHERE NOT is_exchange AND {$pending}), 0) AS pending_refund_value,
+                COALESCE(SUM(COALESCE(requested_refund, refund_amount)) FILTER (WHERE NOT is_exchange AND {$pending}), 0) AS pending_refund_value,
                 MIN(processed_at) FILTER (WHERE {$pending})                            AS oldest_pending_at
             ")->first();
 
@@ -192,7 +252,7 @@ class ReturnList extends Component
     public function render()
     {
         $query = ReturnModel::query()
-            ->with(['processedBy', 'approvedBy', 'items', 'sale', 'shop'])
+            ->with(['processedBy', 'approvedBy', 'rejectedBy', 'items.product', 'sale', 'shop'])
             ->latest('processed_at');
 
         // Apply shop filter
@@ -208,7 +268,9 @@ class ReturnList extends Component
         }
 
         // Apply status filter
-        if ($this->statusFilter === 'pending_approval' || $this->statusFilter === 'pending') {
+        if ($this->statusFilter === 'rejected') {
+            $query->onlyTrashed()->whereNotNull('rejected_at');
+        } elseif ($this->statusFilter === 'pending_approval' || $this->statusFilter === 'pending') {
             $query->whereNull('approved_at')->whereNull('approved_by');
         } elseif ($this->statusFilter === 'approved') {
             $query->approved();
@@ -221,20 +283,15 @@ class ReturnList extends Component
             $query->exchanges();
         }
 
-        // Apply date range filter
-        if ($this->dateFrom) {
-            $query->whereDate('processed_at', '>=', $this->dateFrom);
-        }
-        if ($this->dateTo) {
-            $query->whereDate('processed_at', '<=', $this->dateTo);
-        }
+        $this->applyDates($query);
 
         // Apply search
         if ($this->search) {
-            $query->where(function ($q) {
-                $q->where('return_number', 'like', '%' . $this->search . '%')
-                  ->orWhere('customer_name', 'like', '%' . $this->search . '%')
-                  ->orWhere('customer_phone', 'like', '%' . $this->search . '%');
+            $term = '%' . addcslashes($this->search, '\\%_') . '%';
+            $query->where(function ($q) use ($term) {
+                $q->where('return_number', 'ilike', $term)
+                  ->orWhere('customer_name', 'ilike', $term)
+                  ->orWhere('customer_phone', 'ilike', $term);
             });
         }
 

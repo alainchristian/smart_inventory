@@ -1,0 +1,508 @@
+<?php
+
+namespace Tests\Feature\Returns;
+
+use App\Livewire\Shop\Returns\ProcessReturn;
+use App\Livewire\Shop\Returns\ReturnList;
+use App\Models\ActivityLog;
+use App\Models\Box;
+use App\Models\DailySession;
+use App\Models\Product;
+use App\Models\ReturnModel;
+use App\Models\Sale;
+use App\Models\User;
+use App\Services\DayClose\DailySessionService;
+use App\Services\Returns\ReturnService;
+use App\Services\Sales\SaleService;
+use App\Services\SettingsService;
+use App\Support\ActivityPresenter;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\DB;
+use Livewire\Livewire;
+use Tests\TestCase;
+
+/**
+ * Customer returns: the server prices and checks everything, big returns are held
+ * for the owner, and returned goods always find a home.
+ * Runs on smart_inventory_test only (phpunit.xml + TestCase guard).
+ */
+class ReturnFlowTest extends TestCase
+{
+    use DatabaseTransactions;
+
+    private int $shopId;
+    private int $warehouseId;
+    private User $seller;
+    private User $owner;
+    private int $cat;
+    private Product $plates;   // 24 per box, 500 a piece, 11,000 a box, Dozen = 5,000
+    private Product $cups;     // same prices
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $u   = uniqid();
+        $now = now()->toDateTimeString();
+
+        $this->warehouseId = DB::table('warehouses')->insertGetId(['name' => "WH $u", 'code' => 'W' . substr($u, -8), 'created_at' => $now, 'updated_at' => $now]);
+        $this->shopId = DB::table('shops')->insertGetId([
+            'name' => "Shop $u", 'code' => 'S' . substr($u, -8), 'is_active' => true,
+            'default_warehouse_id' => $this->warehouseId, 'created_at' => $now, 'updated_at' => $now,
+        ]);
+        $this->seller = User::forceCreate([
+            'name' => 'Seller', 'email' => "rs$u@example.test", 'password' => 'x', 'is_active' => true, 'must_change_password' => false,
+            'role' => 'shop_manager', 'location_type' => 'shop', 'location_id' => $this->shopId,
+        ]);
+        $this->owner = User::forceCreate([
+            'name' => 'Owner', 'email' => "ro$u@example.test", 'password' => 'x', 'is_active' => true, 'must_change_password' => false,
+            'role' => 'owner',
+        ]);
+        DailySession::forceCreate([
+            'shop_id' => $this->shopId, 'session_date' => business_today()->toDateString(), 'status' => 'open',
+            'opening_balance' => 0, 'opened_by' => $this->seller->id, 'opened_at' => now(),
+        ]);
+
+        $this->cat = DB::table('categories')->insertGetId(['name' => "Kitchen $u", 'code' => 'KI' . substr($u, -7), 'created_at' => $now, 'updated_at' => $now]);
+        $s = app(SettingsService::class);
+        $s->set('allow_individual_item_sales', true);
+        $s->set('individual_sale_category_ids', [$this->cat]);
+        $s->set('price_override_threshold', 20);
+        $s->set('allow_seller_returns', true);
+        $s->set('return_approval_threshold', 100000);
+        $s->set('max_return_days', 30);
+
+        $this->plates = $this->product('Plate', $u);
+        $this->plates->sellUnits()->create(['name' => 'Dozen', 'size' => 12, 'price' => 5000]);
+        $this->cups = $this->product('Cup', $u);
+    }
+
+    private function product(string $name, string $u): Product
+    {
+        return Product::forceCreate([
+            'sku' => strtoupper(substr($name, 0, 2)) . $u, 'name' => "$name $u", 'items_per_box' => 24, 'category_id' => $this->cat,
+            'purchase_price' => 300, 'selling_price' => 500, 'box_selling_price' => 11000, 'is_active' => true,
+            'low_stock_threshold' => 10, 'reorder_point' => 20,
+        ]);
+    }
+
+    private function box(Product $p, int $remaining): int
+    {
+        return DB::table('boxes')->insertGetId([
+            'product_id' => $p->id, 'box_code' => 'B' . uniqid(), 'items_total' => 24, 'items_remaining' => $remaining,
+            'status' => $remaining >= 24 ? 'full' : 'partial', 'location_type' => 'shop', 'location_id' => $this->shopId,
+            'received_by' => $this->seller->id, 'received_at' => '2026-01-01', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+    }
+
+    private function sell(array $line, string $pay = 'cash'): Sale
+    {
+        $this->actingAs($this->seller);
+
+        return (new SaleService())->createMixedSale([
+            'shop_id'  => $this->shopId,
+            'payments' => [['method' => $pay, 'amount' => $line['qty'] * $line['price'], 'reference' => null]],
+            'items'    => [$line + [
+                'product_id' => $this->plates->id, 'source' => 'shop', 'source_id' => $this->shopId,
+                'mode' => 'item', 'items_per_box' => 24, 'price_modified' => false,
+            ]],
+        ]);
+    }
+
+    private function sellDozen(): Sale
+    {
+        $this->box($this->plates, 24);
+        return $this->sell(['qty' => 1, 'unit_size' => 12, 'price' => 5000]);
+    }
+
+    private function ret(Sale $sale, array $line = [], array $extra = [], ?User $by = null): ReturnModel
+    {
+        $item = $sale->items()->firstOrFail();
+
+        return app(ReturnService::class)->processReturn($extra + [
+            'shop_id' => $this->shopId, 'sale_id' => $sale->id, 'reason' => 'customer_request', 'refund_method' => 'cash',
+            'items'   => [$line + ['original_sale_item_id' => $item->id, 'mode' => 'item', 'qty' => 12, 'qty_damaged' => 0]],
+        ], $by ?? $this->seller);
+    }
+
+    private function stock(Product $p): int
+    {
+        return (int) Box::where('product_id', $p->id)->where('location_type', 'shop')->where('location_id', $this->shopId)
+            ->whereIn('status', ['full', 'partial'])->sum('items_remaining');
+    }
+
+    // ── The server decides the money ────────────────────────────────────
+
+    public function test_a_forged_price_in_the_browser_does_not_change_the_refund(): void
+    {
+        $sale = $this->sellDozen();
+        $line = $sale->items()->first();
+
+        $c = Livewire::actingAs($this->seller)->test(ProcessReturn::class)
+            ->call('selectSale', $sale->id)->call('toggleItem', $line->id)
+            ->set('items.0.line_total', 99999999)->set('items.0.box_price', 99999999)->set('items.0.item_price', 99999999)->set('items.0.unit_price', 99999999)
+            ->set('refundMethod', 'cash')
+            ->call('submitReturn');
+
+        $return = ReturnModel::where('sale_id', $sale->id)->firstOrFail();
+        $this->assertSame(5000, $return->refund_amount, 'the refund is the real price of the dozen');
+        $this->assertNotNull($return->approved_at);
+    }
+
+    public function test_the_same_goods_cannot_be_refunded_twice(): void
+    {
+        $sale = $this->sellDozen();
+        $this->ret($sale);
+
+        $this->expectException(\DomainException::class);
+        $this->expectExceptionMessage('already been returned in full');
+        $this->ret($sale);
+    }
+
+    public function test_two_part_returns_add_up_to_exactly_the_line_price(): void
+    {
+        $sale = $this->sellDozen();
+        $a = $this->ret($sale, ['qty' => 5]);
+        $b = $this->ret($sale, ['qty' => 7]);
+
+        $this->assertSame(2083, $a->refund_amount);
+        $this->assertSame(2917, $b->refund_amount);
+        $this->assertSame(5000, $a->refund_amount + $b->refund_amount);
+
+        $this->expectException(\DomainException::class);
+        $this->ret($sale, ['qty' => 1]);
+    }
+
+    public function test_a_line_that_is_not_on_the_sale_is_refused(): void
+    {
+        $sale  = $this->sellDozen();
+        $other = $this->sell(['qty' => 1, 'unit_size' => 12, 'price' => 5000]);
+
+        $this->expectException(\DomainException::class);
+        app(ReturnService::class)->processReturn([
+            'shop_id' => $this->shopId, 'sale_id' => $sale->id, 'reason' => 'defective', 'refund_method' => 'cash',
+            'items' => [['original_sale_item_id' => $other->items()->first()->id, 'mode' => 'item', 'qty' => 1, 'qty_damaged' => 0]],
+        ], $this->seller);
+    }
+
+    public function test_another_shop_cannot_return_this_sale(): void
+    {
+        $sale = $this->sellDozen();
+        $now = now()->toDateTimeString();
+        $otherShop = DB::table('shops')->insertGetId(['name' => 'Other ' . uniqid(), 'code' => 'O' . substr(uniqid(), -8), 'is_active' => true,
+            'default_warehouse_id' => $this->warehouseId, 'created_at' => $now, 'updated_at' => $now]);
+
+        $this->expectException(\DomainException::class);
+        $this->ret($sale, [], ['shop_id' => $otherShop]);
+    }
+
+    public function test_return_numbers_are_unique_and_use_the_business_date(): void
+    {
+        $sale = $this->sellDozen();
+        $a = $this->ret($sale, ['qty' => 6]);
+        $b = $this->ret($sale, ['qty' => 6]);
+
+        $this->assertNotSame($a->return_number, $b->return_number);
+        $this->assertStringStartsWith('RET-' . business_today()->format('Ymd') . '-', $a->return_number);
+    }
+
+    // ── Stock always finds a home ───────────────────────────────────────
+
+    public function test_returned_pieces_go_back_into_the_box_they_came_from(): void
+    {
+        $boxId = $this->box($this->plates, 24);
+        $sale  = $this->sell(['qty' => 1, 'unit_size' => 12, 'price' => 5000]);   // takes 12 from that box
+        $this->assertSame(12, $this->stock($this->plates));
+
+        $this->ret($sale);
+
+        $this->assertSame(24, $this->stock($this->plates));
+        $this->assertSame(24, Box::find($boxId)->items_remaining);
+        $this->assertSame('full', Box::find($boxId)->status->value);
+    }
+
+    public function test_a_whole_box_comes_back_as_a_sealed_box_even_when_the_box_was_emptied(): void
+    {
+        $boxId = $this->box($this->plates, 24);
+        $sale  = $this->sell(['qty' => 1, 'mode' => 'box', 'price' => 11000]);
+        $this->assertSame('empty', Box::find($boxId)->status->value);
+
+        $this->ret($sale, ['mode' => 'box', 'qty' => 1]);
+
+        $this->assertSame('full', Box::find($boxId)->fresh()->status->value);
+        $this->assertSame(24, $this->stock($this->plates));
+        $this->assertSame(1, Box::where('product_id', $this->plates->id)->count(), 'no extra box was invented');
+    }
+
+    public function test_stock_is_never_lost_when_the_original_box_has_left_the_shop(): void
+    {
+        $boxId = $this->box($this->plates, 24);
+        $sale  = $this->sell(['qty' => 1, 'unit_size' => 12, 'price' => 5000]);
+        Box::whereKey($boxId)->update(['location_type' => 'warehouse', 'location_id' => $this->warehouseId]);
+
+        $this->ret($sale);
+
+        $this->assertSame(12, $this->stock($this->plates), 'the 12 pieces are countable at the shop again');
+        $this->assertSame(1, Box::where('box_code', 'like', 'RTN-%')->where('product_id', $this->plates->id)->count());
+    }
+
+    public function test_damaged_pieces_do_not_go_back_to_stock(): void
+    {
+        $sale = $this->sellDozen();
+        $r = $this->ret($sale, ['qty_damaged' => 4]);
+
+        $this->assertSame(24 - 4, $this->stock($this->plates));
+        $this->assertSame(4, (int) DB::table('damaged_goods')->where('source_type', 'return')->where('source_id', $r->id)->sum('quantity_damaged'));
+    }
+
+    // ── Held returns ────────────────────────────────────────────────────
+
+    private function holdEverything(): void
+    {
+        app(SettingsService::class)->set('return_approval_threshold', 1000);
+    }
+
+    public function test_a_big_return_is_held_nothing_moves_until_the_owner_approves(): void
+    {
+        $this->holdEverything();
+        $sale  = $this->sellDozen();
+        $after = $this->stock($this->plates);
+
+        $r = $this->ret($sale);
+
+        $this->assertNull($r->approved_at);
+        $this->assertNull($r->effects_applied_at);
+        $this->assertSame(0, $r->refund_amount);
+        $this->assertSame(5000, $r->requested_refund);
+        $this->assertSame($after, $this->stock($this->plates), 'stock has not moved');
+        $session = DailySession::where('shop_id', $this->shopId)->firstOrFail();
+        $this->assertSame(0, app(DailySessionService::class)->computeLiveSummary($session)['total_refunds_cash'], 'the drawer has not paid anything');
+
+        // the owner is told, once
+        $this->assertSame(1, \App\Models\Alert::where('entity_type', 'return')->where('entity_id', $r->id)->where('user_id', $this->owner->id)->count());
+
+        app(ReturnService::class)->approveReturn($r, $this->owner);
+
+        $r->refresh();
+        $this->assertSame(5000, $r->refund_amount);
+        $this->assertNotNull($r->effects_applied_at);
+        $this->assertSame($after + 12, $this->stock($this->plates));
+        $this->assertSame(5000, app(DailySessionService::class)->computeLiveSummary($session)['total_refunds_cash']);
+        $this->assertSame(0, \App\Models\Alert::where('entity_type', 'return')->where('entity_id', $r->id)->where('is_resolved', false)
+            ->where('title', 'Return Needs Your Approval')->count(), 'the approval alert is resolved');
+    }
+
+    public function test_approving_twice_does_not_restock_twice(): void
+    {
+        $this->holdEverything();
+        $r = $this->ret($this->sellDozen());
+        app(ReturnService::class)->approveReturn($r, $this->owner);
+        $stock = $this->stock($this->plates);
+
+        try {
+            app(ReturnService::class)->approveReturn(ReturnModel::find($r->id), $this->owner);
+        } catch (\Exception) {
+        }
+
+        $this->assertSame($stock, $this->stock($this->plates));
+    }
+
+    public function test_rejecting_a_held_return_changes_nothing_and_frees_the_goods(): void
+    {
+        $this->holdEverything();
+        $sale = $this->sellDozen();
+        $stock = $this->stock($this->plates);
+        $r = $this->ret($sale);
+
+        app(ReturnService::class)->rejectReturn($r, $this->owner, 'Customer wore them');
+
+        $this->assertNotNull(ReturnModel::withTrashed()->find($r->id)->rejected_at);
+        $this->assertNull(ReturnModel::find($r->id), 'a rejected return is out of every list and report');
+        $this->assertSame($stock, $this->stock($this->plates));
+        $this->assertSame('Customer wore them', ReturnModel::withTrashed()->find($r->id)->rejection_reason);
+        $this->assertSame(1, \App\Models\Alert::where('entity_type', 'return')->where('entity_id', $r->id)->where('user_id', $this->seller->id)->where('title', 'Return Rejected')->count());
+
+        // the goods can be returned again (this time within the limit)
+        app(SettingsService::class)->set('return_approval_threshold', 100000);
+        $again = $this->ret($sale);
+        $this->assertSame(5000, $again->refund_amount);
+    }
+
+    public function test_only_the_owner_can_reject_and_a_reason_is_needed(): void
+    {
+        $this->holdEverything();
+        $r = $this->ret($this->sellDozen());
+
+        try {
+            app(ReturnService::class)->rejectReturn($r, $this->seller, 'no');
+            $this->fail('seller rejected');
+        } catch (\DomainException) {
+        }
+        $this->expectException(\DomainException::class);
+        app(ReturnService::class)->rejectReturn($r, $this->owner, ' ');
+    }
+
+    public function test_a_return_already_processed_cannot_be_rejected(): void
+    {
+        $r = $this->ret($this->sellDozen());   // auto-approved
+        $this->expectException(\DomainException::class);
+        app(ReturnService::class)->rejectReturn($r, $this->owner, 'too late');
+    }
+
+    public function test_a_cash_refund_needs_an_open_register_when_the_owner_approves(): void
+    {
+        $this->holdEverything();
+        $r = $this->ret($this->sellDozen());
+        DailySession::where('shop_id', $this->shopId)->update(['status' => 'closed']);
+
+        $this->expectException(\DomainException::class);
+        $this->expectExceptionMessage('register is not open');
+        app(ReturnService::class)->approveReturn($r, $this->owner);
+    }
+
+    public function test_refunding_by_a_method_the_customer_did_not_pay_with_waits_for_the_owner(): void
+    {
+        $sale = $this->sellDozen();   // paid cash
+        $r = $this->ret($sale, [], ['refund_method' => 'mobile_money']);
+
+        $this->assertNull($r->approved_at);
+        $this->assertStringContainsString('differs from how the sale was paid', $r->approval_reason);
+    }
+
+    public function test_when_managers_may_not_self_approve_every_return_waits(): void
+    {
+        app(SettingsService::class)->set('allow_seller_returns', false);
+        $r = $this->ret($this->sellDozen());
+
+        $this->assertNull($r->approved_at);
+        $this->assertSame(0, $r->refund_amount);
+    }
+
+    // ── Exchanges ───────────────────────────────────────────────────────
+
+    private function exchange(Sale $sale, ?int $replacementId, int $qty = 2): ReturnModel
+    {
+        return $this->ret($sale, ['qty' => $qty, 'replacement_product_id' => $replacementId], ['is_exchange' => true, 'refund_method' => null]);
+    }
+
+    public function test_an_exchange_hands_out_the_replacement_from_shop_stock(): void
+    {
+        $this->box($this->plates, 24);
+        $this->box($this->cups, 24);
+        $sale = $this->sell(['qty' => 2, 'price' => 500]);               // 2 single plates, 1,000
+        $this->assertSame(22, $this->stock($this->plates));
+
+        $r = $this->exchange($sale, $this->cups->id);
+
+        $this->assertSame(0, $r->refund_amount);
+        $this->assertSame(24, $this->stock($this->plates), 'the plates are back');
+        $this->assertSame(22, $this->stock($this->cups), 'two cups left with the customer');
+        $this->assertNotNull($r->items()->first()->replacement_box_id);
+    }
+
+    public function test_an_exchange_for_something_worth_a_different_amount_is_refused(): void
+    {
+        $this->box($this->plates, 24);
+        $this->box($this->cups, 24);
+        $this->cups->update(['selling_price' => 700]);
+        $sale = $this->sell(['qty' => 2, 'price' => 500]);
+
+        $this->expectException(\DomainException::class);
+        $this->expectExceptionMessage('must be the same value');
+        $this->exchange($sale, $this->cups->id);
+    }
+
+    public function test_an_exchange_without_a_replacement_or_without_stock_is_refused_and_leaves_no_trace(): void
+    {
+        $this->box($this->plates, 24);
+        $sale = $this->sell(['qty' => 2, 'price' => 500]);
+        $before = ReturnModel::withTrashed()->count();
+
+        try {
+            $this->exchange($sale, null);
+            $this->fail('no replacement chosen');
+        } catch (\DomainException) {
+        }
+
+        $this->holdEverything();   // held first, then the stock check happens on approval
+        app(SettingsService::class)->set('return_approval_threshold', 0);
+        $held = $this->exchange($sale, $this->cups->id);          // cups have no stock
+        $this->assertNull($held->approved_at);
+        try {
+            app(ReturnService::class)->approveReturn($held, $this->owner);
+            $this->fail('no stock to give');
+        } catch (\DomainException $e) {
+            $this->assertStringContainsString('only has 0', $e->getMessage());
+        }
+
+        $this->assertNull(ReturnModel::find($held->id)->approved_at, 'a failed approval changes nothing');
+        $this->assertSame(22, $this->stock($this->plates), 'the plates were not restocked either');
+        $this->assertSame($before + 1, ReturnModel::withTrashed()->count());
+    }
+
+    // ── Screens, audit ──────────────────────────────────────────────────
+
+    public function test_the_owner_sees_and_rejects_held_returns_in_the_list(): void
+    {
+        $this->holdEverything();
+        $r = $this->ret($this->sellDozen());
+
+        Livewire::actingAs($this->owner)->test(ReturnList::class)
+            ->assertSee($r->return_number)->assertSee('not paid yet')
+            ->call('openReject', $r->id)->assertSet('rejectingId', $r->id)
+            ->call('confirmReject')->assertHasErrors('rejectReason')
+            ->set('rejectReason', 'Not our product')->call('confirmReject')->assertHasNoErrors()
+            ->assertSet('rejectingId', null)
+            ->set('statusFilter', 'rejected')->assertSee($r->return_number)->assertSee('Not our product');
+    }
+
+    public function test_a_shop_manager_cannot_reject_or_approve_in_the_list(): void
+    {
+        $this->holdEverything();
+        $r = $this->ret($this->sellDozen());
+
+        Livewire::actingAs($this->seller)->test(ReturnList::class)->call('openReject', $r->id)->assertForbidden();
+    }
+
+    public function test_the_return_form_warns_when_the_owner_will_have_to_approve(): void
+    {
+        $this->holdEverything();
+        $sale = $this->sellDozen();
+        $line = $sale->items()->first();
+
+        Livewire::actingAs($this->seller)->test(ProcessReturn::class)
+            ->call('selectSale', $sale->id)->call('toggleItem', $line->id)->call('goToStep', 3)
+            ->assertSee('the owner must approve');
+    }
+
+    public function test_the_form_does_not_offer_a_line_that_was_already_returned(): void
+    {
+        $sale = $this->sellDozen();
+        $this->ret($sale);
+        $line = $sale->items()->first();
+
+        Livewire::actingAs($this->seller)->test(ProcessReturn::class)
+            ->call('selectSale', $sale->id)->call('toggleItem', $line->id)
+            ->assertSet('items', [])->assertSee('already returned in full');
+    }
+
+    public function test_the_audit_entry_names_the_method_amount_and_whether_it_was_held(): void
+    {
+        $r = $this->ret($this->sellDozen());
+        $log = ActivityLog::where('action', 'processed')->where('entity_id', $r->id)->firstOrFail();
+
+        $this->assertSame('returns', $log->module);
+        $this->assertSame('cash', $log->details['refund_method']);
+        $this->assertNull($log->details['held_for_owner']);
+        $this->assertSame(5000, $log->new_values['refund_amount']);
+        $this->assertStringContainsString('refunding 5,000 RWF by Cash', (new ActivityPresenter())->summary($log));
+        $this->assertNotNull($log->location_name);
+
+        $this->holdEverything();
+        $held = $this->ret($this->sell(['qty' => 1, 'unit_size' => 12, 'price' => 5000]));
+        $this->assertNotNull(ActivityLog::where('action', 'processed')->where('entity_id', $held->id)->firstOrFail()->details['held_for_owner']);
+
+        app(ReturnService::class)->rejectReturn($held, $this->owner, 'Not allowed');
+        $rej = ActivityLog::where('action', 'rejected')->where('entity_id', $held->id)->firstOrFail();
+        $this->assertStringContainsString('rejected return', (new ActivityPresenter())->summary($rej));
+    }
+}

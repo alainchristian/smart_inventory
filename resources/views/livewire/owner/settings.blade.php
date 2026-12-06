@@ -440,7 +440,7 @@
         <div class="settings-kpi-label">Returns</div>
         <div class="settings-kpi-val {{ $allowSellerReturns ? 'on' : 'off' }}">
             <span class="settings-kpi-dot {{ $allowSellerReturns ? 'on' : 'off' }}"></span>
-            {{ $allowSellerReturns ? 'Allowed' : 'Blocked' }}
+            {{ $allowSellerReturns ? 'Allowed' : 'Owner approves all' }}
         </div>
     </div>
     <div class="settings-kpi">
@@ -589,10 +589,10 @@
 
     <div class="st-row">
         <div>
-            <div class="st-label">Allow shop managers to process returns</div>
+            <div class="st-label">Shop managers can finish returns on their own</div>
             <div class="st-hint">
-                When disabled, only the owner can process customer returns.
-                Shop managers will see a message directing them to contact the owner.
+                When disabled, a shop manager can still record a return, but it waits for you:
+                nothing is refunded, restocked or counted until you approve it.
             </div>
         </div>
         <label class="st-toggle">
@@ -605,8 +605,8 @@
         <div>
             <div class="st-label">Approval threshold</div>
             <div class="st-hint">
-                Returns above this refund amount require owner approval before finalising.
-                Set to&nbsp;0 to require approval on all returns regardless of amount.
+                Returns worth more than this wait for your approval: nothing is refunded, restocked or counted until you approve.
+                A refund by a method the customer did not pay with also waits. Set to&nbsp;0 to approve every return.
             </div>
         </div>
         <div>

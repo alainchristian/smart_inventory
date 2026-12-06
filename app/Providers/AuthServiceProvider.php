@@ -21,7 +21,6 @@ use App\Policies\ExpensePolicy;
 use App\Policies\ExpenseRequestPolicy;
 use App\Policies\OwnerWithdrawalPolicy;
 use App\Policies\ProductPolicy;
-use App\Policies\ReturnPolicy;
 use App\Policies\SalePolicy;
 use App\Policies\TransferPolicy;
 use App\Services\AuditLogger;
@@ -39,7 +38,6 @@ class AuthServiceProvider extends ServiceProvider
     protected $policies = [
         Transfer::class     => TransferPolicy::class,
         Sale::class         => SalePolicy::class,
-        ReturnModel::class  => ReturnPolicy::class,
         Box::class          => BoxPolicy::class,
         Product::class      => ProductPolicy::class,
         DamagedGood::class  => DamagedGoodPolicy::class,
