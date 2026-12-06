@@ -523,6 +523,28 @@
         </div>
     @endif
 
+    @php
+        $momoCarried = $this->momoCarried;
+        $showMomoBalance = collect($ncChannels)->contains(fn ($c) => $c[1] === 'momoSettled') || $momoCarried['tracked'];
+        $momoLeft = $momoCarried['closing'] - (int) $momoSettled;
+    @endphp
+    @if ($showMomoBalance)
+        <div class="cw-card">
+            <div class="cw-card-body">
+                <label class="cw-label" for="cw-momo-balance">MoMo balance now <em>(optional)</em></label>
+                <x-money-input id="cw-momo-balance" class="cw-num" wire:model.blur="momoBalance" placeholder="What the MoMo phone shows" />
+                <p class="cw-hint" style="margin:8px 0 0">
+                    @if ($momoCarried['anchored'])
+                        After what you pass on, the shop's figures say about <strong>{{ number_format(max(0, $momoLeft)) }}</strong> should still be on the phone. Enter what it really shows, so the owner can see any gap in the Daily Report.
+                    @else
+                        No real MoMo balance has been recorded yet. What you enter here becomes the starting balance the Daily Report carries forward.
+                    @endif
+                </p>
+                @error('momoBalance')<div class="cw-error" style="margin-top:6px">{{ $message }}</div>@enderror
+            </div>
+        </div>
+    @endif
+
     <div class="cw-card">
         <div class="cw-card-body">
             <label class="cw-label" for="cw-notes">Closing notes @if ($settleDiffs->isNotEmpty())<span style="color:var(--red)">*</span>@else<em>(optional)</em>@endif</label>

@@ -2847,8 +2847,16 @@ per shop with activity.
   `Owner\Finance\ChannelBalances`, prefix `cb-`; Finance → MoMo & Bank
   Balances): add a count / withdrawal / adjustment, see the last count per
   shop, remove with a reason. Owner/admin only; audited
-  (`channel_balance_recorded` / `_removed`). Shop managers can read the block
-  but cannot record entries (not built yet).
+  (`channel_balance_recorded` / `_removed`). Shop managers read the block but
+  use no page of their own: they enter the MoMo balance in the close wizard.
+- **MoMo balance at close** (step 4, optional "MoMo balance now",
+  `CloseWizard::$momoBalance`): saved as a `count` for the session's date with
+  note "Counted at close" (`ChannelBalanceEntry::recordAtClose()`; same shop /
+  date / note is updated, never duplicated) and audited. The hint shows what
+  the shop's figures say should be on the phone after what is passed on, or
+  that the entry will become the starting balance when none exists. Reopening
+  the day removes that close count (`forgetAtClose()`), never the owner's own
+  entries. Bank has no such field: the shop can't see the bank account.
 - **Cost:** one `computeLiveSummary()` per session (~20 queries), capped at
   `MoneyTrailService::MAX_SESSIONS` (62) including days since the last count;
   over that the block asks for a shorter period.
