@@ -18,11 +18,13 @@ use Illuminate\Support\Collection;
  *   closing = opening + in − out − moved − passed_on − owner_direct + adjust + not_explained
  *
  * - Cash opens from the register's opening balance and is checked by the count.
- * - MoMo / Bank carry a real balance: it starts at the last confirmed count
- *   (ChannelBalanceEntry kind=count) and moves with the day's flows, what was
- *   passed on to the owner at close, and the owner's own entries. A later count
- *   that differs shows the gap as not_explained; an owner entry dated before it
- *   shrinks that gap. Without any count the opening is 0 and `anchored` is false.
+ * - MoMo / Bank are ONE account for the whole business. Only the whole-business
+ *   table carries their real balance: it starts at the last confirmed count
+ *   (ChannelBalanceEntry kind=count, never tied to a shop) and moves with every
+ *   shop's flows, what shops handed over at close, and the owner's own entries.
+ *   A later count that differs shows the gap as not_explained; an owner entry
+ *   dated before it shrinks that gap. Without any count the opening is 0 and
+ *   `anchored` is false. A shop's own table shows only that shop's movement.
  *
  * Money movement itself is never recomputed here: it comes from
  * DailySessionService::computeLiveSummary() + moneyFlows().
@@ -39,97 +41,136 @@ class MoneyTrailService
     }
 
     /**
+     * @param bool $withBusiness owner views: also the whole-business table, where MoMo and
+     *                           bank carry their real balance (they are ONE account shared by
+     *                           every shop). Shop managers pass false: their MoMo / bank
+     *                           columns show only that shop's movement, never a balance.
+     *
      * @return array{too_long:bool, shops:array<int,array>, total:?array}
      */
-    public function build(?int $shopId, string $dateFrom, string $dateTo): array
+    public function build(?int $shopId, string $dateFrom, string $dateTo, bool $withBusiness = false): array
     {
-        $shops = $shopId !== null
-            ? Shop::whereKey($shopId)->get(['id', 'name'])
-            : Shop::orderBy('name')->get(['id', 'name']);
-
-        $budget = self::MAX_SESSIONS;
-        $blocks = [];
-
-        foreach ($shops as $shop) {
-            $block = $this->forShop($shop, $dateFrom, $dateTo, $budget);
-            if ($block === null) {
-                return ['too_long' => true, 'shops' => [], 'total' => null];
-            }
-            if ($shopId === null && ! $block['active']) {
-                continue; // a shop with nothing in the period adds only noise
-            }
-            $blocks[$shop->id] = $block;
-        }
-
-        return [
-            'too_long' => false,
-            'shops'    => $blocks,
-            'total'    => $shopId === null && count($blocks) > 1 ? $this->total($blocks) : null,
-        ];
-    }
-
-    /** One shop. Null when the session budget would be exceeded. */
-    private function forShop(Shop $shop, string $from, string $to, int &$budget): ?array
-    {
-        $entries = ChannelBalanceEntry::where('shop_id', $shop->id)->orderBy('entry_date')->orderBy('id')->get();
+        $allShops = Shop::orderBy('name')->get(['id', 'name']);
+        $entries  = $withBusiness ? ChannelBalanceEntry::orderBy('entry_date')->orderBy('id')->get() : collect();
 
         $anchor = [];
         foreach (['momo', 'bank'] as $ch) {
             $anchor[$ch] = $entries->where('channel', $ch)->where('kind', 'count')
-                ->filter(fn ($e) => $e->entry_date->toDateString() < $from)->last();
+                ->filter(fn ($e) => $e->entry_date->toDateString() < $dateFrom)->last();
         }
         $earliest = collect($anchor)->filter()->map(fn ($e) => $e->entry_date->toDateString())->min();
 
-        $sessions = DailySession::where('shop_id', $shop->id)
-            ->when($earliest, fn ($q) => $q->where('session_date', '>', $earliest), fn ($q) => $q->whereBetween('session_date', [$from, $to]))
-            ->where('session_date', '<=', $to)
-            ->orderBy('session_date')->get()
-            ->keyBy(fn ($s) => \Carbon\Carbon::parse($s->session_date)->toDateString());
+        $sessions = DailySession::query()
+            ->where('session_date', '<=', $dateTo)
+            ->when($withBusiness && $earliest, fn ($q) => $q->where('session_date', '>', $earliest), fn ($q) => $q->where('session_date', '>=', $dateFrom))
+            ->when(! $withBusiness && $shopId !== null, fn ($q) => $q->where('shop_id', $shopId))
+            ->orderBy('session_date')->get();
 
-        if ($sessions->count() > $budget) {
-            return null;
+        if ($sessions->count() > self::MAX_SESSIONS) {
+            return ['too_long' => true, 'shops' => [], 'total' => null];
         }
-        $budget -= $sessions->count();
 
-        // Flows per date, computed once and shared by all three channels
-        $days = [];
-        foreach ($sessions as $date => $session) {
+        // Flows per shop and date, computed once and shared by every table
+        $byShop = [];
+        foreach ($sessions as $session) {
             $live = $this->sessions->computeLiveSummary($session);
-            $days[$date] = [
-                'session' => $session,
-                'live'    => $live,
-                'flows'   => $this->sessions->moneyFlows($live),
-            ];
+            $date = \Carbon\Carbon::parse($session->session_date)->toDateString();
+            $byShop[$session->shop_id][$date] = ['session' => $session, 'live' => $live, 'flows' => $this->sessions->moneyFlows($live)];
         }
 
-        $inRange = $sessions->filter(fn ($s, $d) => $d >= $from && $d <= $to);
+        $blocks = [];
+        foreach ($allShops as $shop) {
+            if (! $withBusiness && $shopId !== null && $shop->id !== $shopId) {
+                continue;
+            }
+            $blocks[$shop->id] = $this->forShop($shop, $byShop[$shop->id] ?? [], $dateFrom, $dateTo);
+        }
 
-        $channels = [
-            'cash' => $this->cash($days, $from, $to),
-            'momo' => $this->noncash('momo', $days, $entries, $anchor['momo'], $from, $to),
-            'bank' => $this->noncash('bank', $days, $entries, $anchor['bank'], $from, $to),
-        ];
+        $total = $withBusiness ? $this->business($blocks, $byShop, $entries, $anchor, $dateFrom, $dateTo) : null;
 
-        $credit = $this->credit($shop->id, $days, $from, $to);
+        $shown = collect($blocks)
+            ->when($shopId !== null, fn ($c) => $c->only([$shopId]), fn ($c) => $c->filter(fn ($b) => $b['active']))
+            ->all();
+
+        return ['too_long' => false, 'shops' => $shown, 'total' => $total];
+    }
+
+    /** One shop: its drawer in full, MoMo / bank as that shop's movement only. */
+    private function forShop(Shop $shop, array $days, string $from, string $to): array
+    {
+        $inRange = collect($days)->filter(fn ($d, $date) => $date >= $from && $date <= $to);
 
         return [
+            'scope'     => 'shop',
             'shop_id'   => $shop->id,
             'shop_name' => $shop->name,
             'sessions'  => $inRange->count(),
-            'open_day'  => $inRange->contains(fn ($s) => $s->isOpen()),
-            'channels'  => $channels,
-            'credit'    => $credit,
-            'active'    => $inRange->isNotEmpty()
-                || $entries->contains(fn ($e) => $e->entry_date->toDateString() >= $from && $e->entry_date->toDateString() <= $to),
+            'open_day'  => $inRange->contains(fn ($d) => $d['session']->isOpen()),
+            'channels'  => [
+                'cash' => $this->cash($days, $from, $to),
+                'momo' => $this->movement('momo', $days, $from, $to),
+                'bank' => $this->movement('bank', $days, $from, $to),
+            ],
+            'credit'    => $this->credit($shop->id, $days, $from, $to),
+            'active'    => $inRange->isNotEmpty(),
+        ];
+    }
+
+    /** The whole business: cash of every drawer, MoMo and bank as the shared accounts they are. */
+    private function business(array $blocks, array $byShop, Collection $entries, array $anchor, string $from, string $to): array
+    {
+        $perDate = ['momo' => [], 'bank' => []];
+        foreach ($byShop as $days) {
+            foreach ($days as $date => $d) {
+                foreach (['momo', 'bank'] as $ch) {
+                    $f = $this->dayFlow($ch, $d);
+                    $cur = $perDate[$ch][$date] ?? ['in' => 0, 'out' => 0, 'moved' => 0, 'passed' => 0, 'open' => false];
+                    foreach (['in', 'out', 'moved', 'passed'] as $k) {
+                        $cur[$k] += $f[$k];
+                    }
+                    $cur['open'] = $cur['open'] || $f['open'];
+                    $perDate[$ch][$date] = $cur;
+                }
+            }
+        }
+
+        $cash = $this->blank();
+        foreach ($blocks as $b) {
+            foreach (self::ROW_KEYS as $k) {
+                $cash[$k] += $b['channels']['cash'][$k];
+            }
+            $cash['estimated'] = $cash['estimated'] || $b['channels']['cash']['estimated'];
+        }
+        $cash['net'] = $cash['closing'] - $cash['opening'];
+
+        $credit = ['given' => 0, 'repaid' => 0, 'written_off' => 0, 'owed_now' => 0, 'old_owed' => 0];
+        foreach ($blocks as $b) {
+            foreach ($credit as $k => $_) {
+                $credit[$k] += $b['credit'][$k];
+            }
+        }
+
+        return [
+            'scope' => 'business', 'shop_id' => null, 'shop_name' => 'Whole business',
+            'sessions' => array_sum(array_column($blocks, 'sessions')),
+            'open_day' => collect($blocks)->contains('open_day', true),
+            'channels' => [
+                'cash' => $cash,
+                'momo' => $this->walk('momo', $perDate['momo'], $entries, $anchor['momo'], $from, $to),
+                'bank' => $this->walk('bank', $perDate['bank'], $entries, $anchor['bank'], $from, $to),
+            ],
+            'credit' => $credit, 'active' => true,
         ];
     }
 
     /**
      * The table as every renderer shows it: one entry per line with display
-     * signs (money leaving is negative). Lines that are zero everywhere are
-     * left out, except opening, in, out, passed on and the closing balance.
+     * signs (money leaving is negative). A null value means "not tracked here":
+     * MoMo and bank have no opening or closing balance in a shop's own table.
+     * Lines that are zero everywhere are left out, except opening, in, out,
+     * handed over and the closing balance.
      *
-     * @return array<int, array{label:string, kind:string, values:array{cash:int,momo:int,bank:int,total:int}, plus:bool}>
+     * @return array<int, array{label:string, kind:string, values:array<string,?int>, plus:bool}>
      */
     public function rows(array $block): array
     {
@@ -139,21 +180,26 @@ class MoneyTrailService
             ['Money in', 'in', 1, true, 'line'],
             ['Money out', 'out', -1, true, 'line'],
             ['Moved to bank', 'moved', -1, false, 'line'],
-            ['Passed on to the owner', 'passed', -1, true, 'line'],
+            ['Handed to the owner at close', 'passed', -1, true, 'line'],
             ['Owner took directly', 'owner_direct', -1, false, 'line'],
             ['Adjustments', 'adjust', 1, false, 'line'],
             ['Not explained', 'unexplained', 1, false, 'gap'],
-            ['Balance at the end', 'closing', 1, true, 'close'],
         ];
+        if ($block['scope'] === 'shop') {
+            $spec[] = ['Net change', 'net', 1, true, 'net'];
+        }
+        $spec[] = ['Balance at the end', 'closing', 1, true, 'close'];
 
         $rows = [];
         foreach ($spec as [$label, $key, $sign, $always, $kind]) {
             $values = [];
             foreach (['cash', 'momo', 'bank'] as $c) {
-                $values[$c] = $ch[$c][$key] * $sign;
+                $balanceRow = in_array($key, ['opening', 'closing'], true);
+                $values[$c] = ($balanceRow && ! $ch[$c]['tracked']) ? null : $ch[$c][$key] * $sign;
             }
-            $values['total'] = array_sum($values);
-            if (! $always && $values['total'] === 0 && array_sum(array_map('abs', $values)) === 0) {
+            $known = array_filter($values, fn ($v) => $v !== null);
+            $values['total'] = $known && count($known) === 3 ? array_sum($known) : (in_array($key, ['opening', 'closing'], true) ? null : array_sum($known));
+            if (! $always && ! array_filter($known)) {
                 continue;
             }
             $rows[] = ['label' => $label, 'kind' => $kind, 'values' => $values, 'plus' => ! in_array($key, ['opening', 'closing'], true)];
@@ -165,6 +211,7 @@ class MoneyTrailService
     /**
      * Things the reader should know about a block, as [tone, text, link?].
      * tone: '' | warn | bad. link: 'record' when the owner can act on it.
+     * Only the whole-business table carries MoMo / bank balances, so only it has notes about them.
      *
      * @return array<int, array{0:string,1:string,2:?string}>
      */
@@ -174,15 +221,17 @@ class MoneyTrailService
         $n = fn (int $v) => number_format(abs($v));
         $notes = [];
 
-        foreach (['momo' => 'MoMo', 'bank' => 'Bank / card'] as $c => $name) {
-            if (! $ch[$c]['anchored'] && $block['shop_id'] !== null) {
-                $notes[] = ['warn', "No real {$name} balance has been recorded, so it starts from 0.", 'record'];
-            }
-            if ($ch[$c]['note']) {
-                $notes[] = ['', "{$name}: {$ch[$c]['note']}.", null];
-            }
-            if ($ch[$c]['unexplained'] !== 0) {
-                $notes[] = ['bad', "{$name} is {$n($ch[$c]['unexplained'])} RWF " . ($ch[$c]['unexplained'] < 0 ? 'lower' : 'higher') . ' than the shop\'s figures. If the owner took money out directly, it has to be recorded to clear this.', 'record'];
+        if ($block['scope'] === 'business') {
+            foreach (['momo' => 'MoMo', 'bank' => 'Bank / card'] as $c => $name) {
+                if (! $ch[$c]['anchored']) {
+                    $notes[] = ['warn', "No real {$name} balance has been recorded, so it starts from 0.", 'record'];
+                }
+                if ($ch[$c]['note']) {
+                    $notes[] = ['', "{$name}: {$ch[$c]['note']}.", null];
+                }
+                if ($ch[$c]['unexplained'] !== 0) {
+                    $notes[] = ['bad', "{$name} is {$n($ch[$c]['unexplained'])} RWF " . ($ch[$c]['unexplained'] < 0 ? 'lower' : 'higher') . ' than the shops\' figures. If the owner took money out directly, it has to be recorded to clear this.', 'record'];
+                }
             }
         }
         if ($ch['cash']['unexplained'] !== 0) {
@@ -194,7 +243,21 @@ class MoneyTrailService
 
     private function blank(): array
     {
-        return array_fill_keys(self::ROW_KEYS, 0) + ['anchored' => true, 'estimated' => false, 'note' => null];
+        return array_fill_keys(self::ROW_KEYS, 0) + ['net' => 0, 'tracked' => true, 'anchored' => true, 'estimated' => false, 'note' => null];
+    }
+
+    /** One day's flow in one channel; "moved" is positive when money leaves the channel. */
+    private function dayFlow(string $ch, array $d): array
+    {
+        $f = $d['flows'];
+
+        return [
+            'in'     => $f['rows']['Money in'][$ch],
+            'out'    => -$f['rows']['Money out'][$ch],
+            'moved'  => -$f['rows']['Moved to bank'][$ch],
+            'passed' => $ch === 'cash' ? 0 : $this->passedOn($ch, $d['session']),
+            'open'   => $d['session']->isOpen(),
+        ];
     }
 
     private function cash(array $days, string $from, string $to): array
@@ -207,7 +270,7 @@ class MoneyTrailService
                 continue;
             }
             $session = $d['session'];
-            $f = $d['flows'];
+            $f = $this->dayFlow('cash', $d);
             $opening = (int) $session->opening_balance;
 
             if ($running === null) {
@@ -217,13 +280,10 @@ class MoneyTrailService
             }
             $running = $opening;
 
-            $in = $f['rows']['Money in']['cash'];
-            $out = -$f['rows']['Money out']['cash'];
-            $moved = -$f['rows']['Moved to bank']['cash'];
-            $row['in'] += $in;
-            $row['out'] += $out;
-            $row['moved'] += $moved;
-            $running += $in - $out - $moved;
+            $row['in'] += $f['in'];
+            $row['out'] += $f['out'];
+            $row['moved'] += $f['moved'];
+            $running += $f['in'] - $f['out'] - $f['moved'];
 
             if ($session->isOpen()) {
                 $row['estimated'] = true; // expected, not counted yet
@@ -240,49 +300,71 @@ class MoneyTrailService
         }
 
         $row['closing'] = (int) ($running ?? 0);
+        $row['net'] = $row['closing'] - $row['opening'];
 
         return $row;
     }
 
-    private function noncash(string $ch, array $days, Collection $entries, ?ChannelBalanceEntry $anchor, string $from, string $to): array
+    /** A shop's MoMo / bank for the period: what moved through it, no balance (the account is shared). */
+    private function movement(string $ch, array $days, string $from, string $to): array
+    {
+        $row = $this->blank();
+        $row['tracked'] = false;
+
+        foreach ($days as $date => $d) {
+            if ($date < $from || $date > $to) {
+                continue;
+            }
+            $f = $this->dayFlow($ch, $d);
+            foreach (['in', 'out', 'moved', 'passed'] as $k) {
+                $row[$k] += $f[$k];
+            }
+            $row['estimated'] = $row['estimated'] || $f['open'];
+        }
+        $row['net'] = $row['in'] - $row['out'] - $row['moved'] - $row['passed'];
+
+        return $row;
+    }
+
+    /**
+     * The shared MoMo / bank account day by day: last real balance, then every shop's
+     * movement, what was handed to the owner, the owner's own entries, and any later
+     * count whose gap is "not explained".
+     *
+     * @param array<string,array{in:int,out:int,moved:int,passed:int,open:bool}> $perDate all shops added up, by date
+     */
+    private function walk(string $ch, array $perDate, Collection $entries, ?ChannelBalanceEntry $anchor, string $from, string $to): array
     {
         $row = $this->blank();
         $row['anchored'] = $anchor !== null;
         $running = (int) ($anchor?->amount ?? 0);
         $anchorDate = $anchor?->entry_date->toDateString();
         $firstCountSeen = $anchor !== null;
+        $openSet = false;
 
         $mine = $entries->where('channel', $ch)->filter(fn ($e) => $anchorDate === null || $e->entry_date->toDateString() > $anchorDate);
-        $dates = collect(array_keys($days))->merge($mine->map(fn ($e) => $e->entry_date->toDateString()))
+        $dates = collect(array_keys($perDate))->merge($mine->map(fn ($e) => $e->entry_date->toDateString()))
             ->filter(fn ($d) => $anchorDate === null ? ($d >= $from && $d <= $to) : ($d > $anchorDate && $d <= $to))
             ->unique()->sort()->values();
 
         foreach ($dates as $date) {
             $inWindow = $date >= $from;
-            if ($inWindow && $row['opening'] === 0 && ! isset($row['_open_set'])) {
+            if ($inWindow && ! $openSet) {
                 $row['opening'] = $running;
-                $row['_open_set'] = true;
+                $openSet = true;
             }
 
-            $d = $days[$date] ?? null;
-            if ($d) {
-                $f = $d['flows'];
-                $in = $f['rows']['Money in'][$ch];
-                $out = -$f['rows']['Money out'][$ch];
-                $moved = $f['rows']['Moved to bank'][$ch];           // negative = leaves, positive = arrives
-                $passed = $this->passedOn($ch, $d['session']);
-                $running += $in - $out + $moved - $passed;
+            if ($f = $perDate[$date] ?? null) {
+                $running += $f['in'] - $f['out'] - $f['moved'] - $f['passed'];
                 if ($inWindow) {
-                    $row['in'] += $in;
-                    $row['out'] += $out;
-                    $row['moved'] += -$moved;
-                    $row['passed'] += $passed;
+                    foreach (['in', 'out', 'moved', 'passed'] as $k) {
+                        $row[$k] += $f[$k];
+                    }
                 }
             }
 
             foreach ($mine->filter(fn ($e) => $e->entry_date->toDateString() === $date && $e->kind !== 'count') as $e) {
-                $amt = $e->kind === 'owner_withdrawal' ? -$e->amount : $e->amount;
-                $running += $amt;
+                $running += $e->kind === 'owner_withdrawal' ? -$e->amount : $e->amount;
                 if ($inWindow) {
                     $e->kind === 'owner_withdrawal' ? $row['owner_direct'] += $e->amount : $row['adjust'] += $e->amount;
                 }
@@ -302,18 +384,18 @@ class MoneyTrailService
             }
         }
 
-        if (! isset($row['_open_set'])) {
+        if (! $openSet) {
             // Nothing happened inside the window: the balance simply carried through
             $row['opening'] = $anchorDate === null ? 0 : $running;
         }
-        unset($row['_open_set']);
         $row['closing'] = $running;
-        $row['estimated'] = collect($days)->contains(fn ($d, $k) => $k >= $from && $k <= $to && $d['session']->isOpen());
+        $row['net'] = $row['closing'] - $row['opening'];
+        $row['estimated'] = collect($perDate)->contains(fn ($f, $date) => $date >= $from && $date <= $to && $f['open']);
 
         return $row;
     }
 
-    /** What the shop passed on to the owner at close for a non-cash channel. */
+    /** What the shop handed to the owner at close for a non-cash channel. */
     private function passedOn(string $ch, DailySession $s): int
     {
         if ($s->isOpen()) {
@@ -344,33 +426,6 @@ class MoneyTrailService
             'written_off' => (int) CreditWriteoff::where('shop_id', $shopId)->whereBetween('created_at', [$start, $end])->sum('amount'),
             'owed_now'    => (int) CustomerShopBalance::where('shop_id', $shopId)->sum('outstanding_balance'),
             'old_owed'    => OpeningCreditService::stillOwed($shopId),
-        ];
-    }
-
-    private function total(array $blocks): array
-    {
-        $channels = [];
-        foreach (['cash', 'momo', 'bank'] as $ch) {
-            $sum = $this->blank();
-            foreach ($blocks as $b) {
-                foreach (self::ROW_KEYS as $k) {
-                    $sum[$k] += $b['channels'][$ch][$k];
-                }
-                $sum['estimated'] = $sum['estimated'] || $b['channels'][$ch]['estimated'];
-                $sum['anchored']  = $sum['anchored'] && $b['channels'][$ch]['anchored'];
-            }
-            $channels[$ch] = $sum;
-        }
-        $credit = ['given' => 0, 'repaid' => 0, 'written_off' => 0, 'owed_now' => 0, 'old_owed' => 0];
-        foreach ($blocks as $b) {
-            foreach ($credit as $k => $_) {
-                $credit[$k] += $b['credit'][$k];
-            }
-        }
-
-        return [
-            'shop_id' => null, 'shop_name' => 'All shops', 'sessions' => array_sum(array_column($blocks, 'sessions')),
-            'open_day' => collect($blocks)->contains('open_day', true), 'channels' => $channels, 'credit' => $credit, 'active' => true,
         ];
     }
 }

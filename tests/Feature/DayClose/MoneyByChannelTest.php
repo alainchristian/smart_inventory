@@ -103,7 +103,7 @@ class MoneyByChannelTest extends TestCase
         $c = Livewire::actingAs($this->manager)
             ->test(SessionActivityFeed::class, ['dailySessionId' => $this->session->id])
             ->assertSee('Opening balance')->assertSee('Change today')->assertSee('Balance now')
-            ->assertSee('no real balance recorded yet');
+            ->assertSee('kept by the owner');
 
         $rows = $c->viewData('balances')['rows'];
         $this->assertSame(-3000, $c->viewData('flows')['net']['cash']);
@@ -112,22 +112,22 @@ class MoneyByChannelTest extends TestCase
         $expected = app(DailySessionService::class)->computeLiveSummary($this->session)['expected_cash'];
         $this->assertSame(7000, $expected);
         $this->assertSame($expected, $rows['Balance at the end']['values']['cash']);
-        // MoMo has no recorded balance, so it starts from 0 and says so
-        $this->assertSame(4000, $rows['Balance at the end']['values']['momo']);
+        // MoMo / bank are the business's shared account: no balance on a shop's screen
+        $this->assertNull($rows['Opening balance']['values']['momo']);
+        $this->assertNull($rows['Balance at the end']['values']['momo']);
+        $this->assertNull($rows['Balance at the end']['values']['bank']);
+        $this->assertSame(4000, $c->viewData('flows')['net']['momo']);
     }
 
-    public function test_a_recorded_momo_balance_is_the_opening_of_the_register_table(): void
+    public function test_an_owner_recorded_balance_never_shows_on_a_shop_register(): void
     {
-        \App\Models\ChannelBalanceEntry::create(['shop_id' => $this->shopId, 'channel' => 'momo', 'kind' => 'count',
+        \App\Models\ChannelBalanceEntry::create(['channel' => 'momo', 'kind' => 'count',
             'entry_date' => business_today()->subDay()->toDateString(), 'amount' => 90000, 'recorded_by' => $this->manager->id]);
         $this->sale(['mobile_money' => 4000]);
 
-        $rows = Livewire::actingAs($this->manager)
+        Livewire::actingAs($this->manager)
             ->test(SessionActivityFeed::class, ['dailySessionId' => $this->session->id])
-            ->assertDontSee('MoMo has no real balance')->viewData('balances')['rows'];
-
-        $this->assertSame(90000, $rows['Opening balance']['values']['momo']);
-        $this->assertSame(94000, $rows['Balance at the end']['values']['momo']);
+            ->assertDontSee('90,000')->assertDontSee('94,000');
     }
 
     public function test_activity_list_uses_the_business_day(): void

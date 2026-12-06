@@ -33,7 +33,7 @@
                     <tr class="{{ $r['kind'] === 'close' ? 'mtp-close' : (in_array($r['kind'], ['open', 'gap'], true) ? 'mtp-strong' : '') }}">
                         <td>{{ $r['label'] }}@if($r['kind'] === 'close' && $estimated) (expected)@endif</td>
                         @foreach($r['values'] as $v)
-                            <td>{{ ($v === 0 && ! in_array($r['kind'], ['open', 'close'], true)) ? '—' : $mtF($v, $r['plus']) }}</td>
+                            <td>{{ $v === null || ($v === 0 && ! in_array($r['kind'], ['open', 'close'], true)) ? '—' : $mtF($v, $r['plus']) }}</td>
                         @endforeach
                     </tr>
                 @endforeach

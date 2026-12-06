@@ -3,20 +3,19 @@
 namespace App\Livewire\Owner\Finance;
 
 use App\Models\ChannelBalanceEntry;
-use App\Models\Shop;
 use App\Services\AuditLogger;
 use Livewire\Attributes\Computed;
 use Livewire\Component;
 
 /**
- * MoMo and bank balances the shop can't see for itself. The owner records a
+ * MoMo and bank balances. They are ONE account for the whole business, so these
+ * entries belong to the business, not to a shop, and only the owner records them. The owner records a
  * real balance (read from the app / statement) or money taken out directly;
  * the Daily Report's "Where the money is" then carries the balance forward
  * and shows any gap as "not explained" until it is accounted for.
  */
 class ChannelBalances extends Component
 {
-    public ?int $shopId = null;
     public string $channel = 'momo';
     public string $kind = 'count';
     public string $entryDate = '';
@@ -29,30 +28,23 @@ class ChannelBalances extends Component
     {
         abort_unless(auth()->user()?->isSuperUser(), 403);
         $this->entryDate = business_today()->toDateString();
-        $this->shopId = Shop::orderBy('name')->value('id');
-    }
-
-    #[Computed]
-    public function shops()
-    {
-        return Shop::orderBy('name')->get(['id', 'name']);
     }
 
     #[Computed]
     public function entries()
     {
-        return ChannelBalanceEntry::with(['shop:id,name', 'recorder:id,name'])
+        return ChannelBalanceEntry::with(['recorder:id,name'])
             ->orderByDesc('entry_date')->orderByDesc('id')->limit(60)->get();
     }
 
-    /** Last confirmed balance per shop and channel. */
+    /** Last confirmed balance per channel (one account for the whole business). */
     #[Computed]
     public function lastCounts(): array
     {
         $out = [];
         ChannelBalanceEntry::where('kind', 'count')->orderBy('entry_date')->orderBy('id')->get()
             ->each(function ($e) use (&$out) {
-                $out[$e->shop_id][$e->channel] = ['amount' => $e->amount, 'date' => $e->entry_date->toDateString()];
+                $out[$e->channel] = ['amount' => $e->amount, 'date' => $e->entry_date->toDateString()];
             });
 
         return $out;
@@ -68,7 +60,6 @@ class ChannelBalances extends Component
         abort_unless(auth()->user()?->isSuperUser(), 403);
 
         $this->validate([
-            'shopId'    => 'required|exists:shops,id',
             'channel'   => 'required|in:momo,bank',
             'kind'      => 'required|in:count,owner_withdrawal,adjustment',
             'entryDate' => 'required|date_format:Y-m-d|before_or_equal:' . business_today()->toDateString(),
@@ -86,7 +77,7 @@ class ChannelBalances extends Component
         }
 
         $entry = ChannelBalanceEntry::create([
-            'shop_id' => $this->shopId, 'channel' => $this->channel, 'kind' => $this->kind,
+            'channel' => $this->channel, 'kind' => $this->kind,
             'entry_date' => $this->entryDate, 'amount' => $amount,
             'note' => trim($this->note) ?: null, 'recorded_by' => auth()->id(),
         ]);
@@ -97,7 +88,7 @@ class ChannelBalances extends Component
             'entity_type'       => 'ChannelBalanceEntry',
             'entity_id'         => $entry->id,
             'entity_identifier' => ChannelBalanceEntry::KINDS[$this->kind] . ' · ' . ChannelBalanceEntry::CHANNELS[$this->channel],
-            'details'           => ['shop_id' => $this->shopId, 'channel' => $this->channel, 'kind' => $this->kind, 'entry_date' => $this->entryDate, 'amount' => $amount, 'note' => $entry->note],
+            'details'           => ['channel' => $this->channel, 'kind' => $this->kind, 'entry_date' => $this->entryDate, 'amount' => $amount, 'note' => $entry->note],
         ]);
 
         $this->reset('amount', 'note');
@@ -130,7 +121,7 @@ class ChannelBalances extends Component
             'entity_type'       => 'ChannelBalanceEntry',
             'entity_id'         => $entry->id,
             'entity_identifier' => ChannelBalanceEntry::KINDS[$entry->kind] . ' · ' . ChannelBalanceEntry::CHANNELS[$entry->channel],
-            'details'           => ['shop_id' => $entry->shop_id, 'amount' => $entry->amount, 'entry_date' => $entry->entry_date->toDateString(), 'reason' => $this->removeReason],
+            'details'           => ['amount' => $entry->amount, 'entry_date' => $entry->entry_date->toDateString(), 'reason' => $this->removeReason],
         ]);
 
         $this->confirmRemoveId = null;

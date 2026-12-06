@@ -58,13 +58,6 @@
             <div class="cb-card-head"><h2 class="cb-card-title">Add an entry</h2></div>
             <div class="cb-body">
                 <div class="cb-field">
-                    <label class="cb-label" for="cb-shop">Shop</label>
-                    <select id="cb-shop" class="cb-input" wire:model="shopId">
-                        @foreach($this->shops as $s)<option value="{{ $s->id }}">{{ $s->name }}</option>@endforeach
-                    </select>
-                    @error('shopId')<div class="cb-error">{{ $message }}</div>@enderror
-                </div>
-                <div class="cb-field">
                     <span class="cb-label">Channel</span>
                     <div class="cb-seg">
                         @foreach(\App\Models\ChannelBalanceEntry::CHANNELS as $key => $label)
@@ -113,24 +106,21 @@
         <div class="cb-card">
             <div class="cb-card-head">
                 <h2 class="cb-card-title">Last real balance</h2>
-                <div class="cb-card-sub">The Daily Report starts from these.</div>
+                <div class="cb-card-sub">One account for the whole business. The Daily Report starts from these.</div>
             </div>
             <div class="cb-scroll">
                 <table class="cb-table" style="min-width:420px">
-                    <thead><tr><th>Shop</th><th class="cb-r">Mobile money</th><th class="cb-r">Bank / card</th></tr></thead>
+                    <thead><tr><th class="cb-r">Mobile money</th><th class="cb-r">Bank / card</th></tr></thead>
                     <tbody>
-                        @foreach($this->shops as $s)
-                            <tr>
-                                <td style="font-weight:600;color:var(--text)">{{ $s->name }}</td>
-                                @foreach(['momo','bank'] as $ch)
-                                    @php $c = $this->lastCounts[$s->id][$ch] ?? null; @endphp
-                                    <td class="cb-r">
-                                        @if($c)<span class="cb-num">{{ number_format($c['amount']) }}</span> <span class="cb-dim">on {{ \Carbon\Carbon::parse($c['date'])->format('d M Y') }}</span>
-                                        @else<span class="cb-dim">Not recorded</span>@endif
-                                    </td>
-                                @endforeach
-                            </tr>
-                        @endforeach
+                        <tr>
+                            @foreach(['momo','bank'] as $ch)
+                                @php $c = $this->lastCounts[$ch] ?? null; @endphp
+                                <td class="cb-r">
+                                    @if($c)<span class="cb-num">{{ number_format($c['amount']) }}</span> <span class="cb-dim">on {{ \Carbon\Carbon::parse($c['date'])->format('d M Y') }}</span>
+                                    @else<span class="cb-dim">Not recorded</span>@endif
+                                </td>
+                            @endforeach
+                        </tr>
                     </tbody>
                 </table>
             </div>
@@ -144,12 +134,11 @@
             @else
             <div class="cb-scroll">
                 <table class="cb-table">
-                    <thead><tr><th>Date</th><th>Shop</th><th>Channel</th><th>What</th><th class="cb-r">Amount</th><th>Note</th><th></th></tr></thead>
+                    <thead><tr><th>Date</th><th>Channel</th><th>What</th><th class="cb-r">Amount</th><th>Note</th><th></th></tr></thead>
                     <tbody>
                         @foreach($this->entries as $e)
                             <tr wire:key="cbe-{{ $e->id }}">
                                 <td>{{ $e->entry_date->format('d M Y') }}</td>
-                                <td>{{ $e->shop?->name }}</td>
                                 <td>{{ \App\Models\ChannelBalanceEntry::CHANNELS[$e->channel] ?? $e->channel }}</td>
                                 <td>
                                     @php $tone = $e->kind === 'count' ? ['accent', 'accent'] : ($e->kind === 'owner_withdrawal' ? ['amber', 'amber'] : ['violet', 'violet']); @endphp
@@ -161,7 +150,7 @@
                             </tr>
                             @if($confirmRemoveId === $e->id)
                                 <tr class="cb-confirm" wire:key="cbc-{{ $e->id }}">
-                                    <td colspan="7">
+                                    <td colspan="6">
                                         <div class="cb-confirm-row">
                                             <input type="text" wire:model="removeReason" placeholder="Why are you removing it?" maxlength="300" wire:keydown.enter="remove">
                                             <button type="button" class="cb-yes" wire:click="remove">Remove</button>

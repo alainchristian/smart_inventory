@@ -59,11 +59,15 @@
         <div>
             <h2 class="mt-title">Where the money is{{ count($mtBlocks) > 1 || $b['shop_id'] === null ? ' — ' . $b['shop_name'] : '' }}</h2>
             <div class="mt-sub">
-                Every channel from opening to closing
+                @if($b['scope'] === 'business')
+                    All shops together. MoMo and the bank are one account for the business, so they carry a balance only here.
+                @else
+                    Cash from opening to closing. MoMo and bank show only what this shop took in and paid out (the accounts are shared).
+                @endif
                 @if($estimated) · includes today's open register (expected, not counted yet)@endif
             </div>
         </div>
-        @if($canRecord && $b['shop_id'])
+        @if($canRecord && $b['scope'] === 'business')
             <a href="{{ route('owner.finance.balances') }}" wire:navigate style="font-size:12px;font-weight:600;color:var(--accent);text-decoration:none">Record a real balance →</a>
         @endif
     </div>
@@ -72,10 +76,10 @@
         <thead><tr><th>&nbsp;</th>@foreach($mtCols as $label)<th>{{ $label }}</th>@endforeach<th>Total</th></tr></thead>
         <tbody>
             @foreach($svc->rows($b) as $r)
-                <tr class="{{ ['open' => 'mt-row-open', 'close' => 'mt-row-close', 'gap' => 'mt-gap', 'line' => ''][$r['kind']] }}">
+                <tr class="{{ ['open' => 'mt-row-open', 'close' => 'mt-row-close', 'gap' => 'mt-gap', 'net' => 'mt-row-open', 'line' => ''][$r['kind']] }}">
                     <td>{{ $r['label'] }} @if($r['kind'] === 'close' && $estimated)<span class="mt-lbl-sub">expected</span>@endif</td>
                     @foreach($r['values'] as $v)
-                        <td><span class="mt-v {{ $v === 0 ? 'dim' : ($r['kind'] === 'gap' ? 'neg' : '') }}">{{ ($v === 0 && ! in_array($r['kind'], ['open', 'close'], true)) ? '—' : $mtS($v, $r['plus']) }}</span></td>
+                        <td><span class="mt-v {{ $v === null || $v === 0 ? 'dim' : ($r['kind'] === 'gap' ? 'neg' : '') }}">{{ $v === null || ($v === 0 && ! in_array($r['kind'], ['open', 'close'], true)) ? '—' : $mtS($v, $r['plus']) }}</span></td>
                     @endforeach
                 </tr>
             @endforeach
@@ -100,6 +104,6 @@
     </div>
 </div>
 @endforeach
-<div class="mt-note" style="padding:0 4px">Cash is checked by the count at close. MoMo and bank carry a real balance forward from the last one recorded. The Summary's Balance leaves out refunds and money moved to the bank, so it can differ from the totals here.</div>
+<div class="mt-note" style="padding:0 4px">Cash is checked by the count at close. MoMo and bank are one account for the whole business; the owner's recorded balance carries forward. The Summary's Balance leaves out refunds and money moved to the bank, so it can differ from the totals here.</div>
 @endif
 </div>

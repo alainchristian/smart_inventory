@@ -2877,3 +2877,28 @@ on a closed day). The balances come from `MoneyTrailService` (same figures as
 the Daily Report; cash "Balance now" = "Expected in drawer"). MoMo and Bank
 start from the last recorded real balance, or 0 with a note. Falls back to
 the old table if the trail is too long to rebuild.
+
+### Correction: MoMo and bank are ONE business account (2026-12-07, user)
+The first version tracked a real MoMo / bank balance per shop. Wrong: shops
+share one MoMo account and one bank account, and a shop manager can't see
+other shops' money, so a per-shop balance made no sense (Shop 2 showed "Not
+recorded" while the account held millions).
+- **`channel_balance_entries` has no shop** (`shop_id` nullable, existing rows
+  cleared by migration `2026_12_07_000001`; amounts kept). Owner-only, on
+  `owner.finance.balances` (no Shop field any more).
+- **`MoneyTrailService::build($shopId, $from, $to, $withBusiness = false)`:**
+  - Shop blocks (`scope = 'shop'`): cash from opening to closing; MoMo and
+    bank are *movement only* (`tracked = false`; `rows()` returns null for
+    their opening / closing, shown as "—"), plus a "Net change" row.
+  - With `$withBusiness` (owner screen, print, PDF) it also returns
+    `total` (`scope = 'business'`, "Whole business"): cash of every drawer,
+    MoMo / bank as the shared accounts with the owner's real balance, every
+    shop's flows, what shops handed over, owner entries and "not explained".
+    Shop managers never get `total`, so they never see a previous balance.
+- **Close wizard:** the "MoMo balance now" field was removed (that
+  balance isn't the shop's to enter). `recordAtClose` / `forgetAtClose` are gone.
+- **Register "Today" table:** cash has Opening / Balance now; MoMo and bank
+  show "—" there with a note that the owner keeps those balances.
+- "Passed on to the owner" is now labelled **"Handed to the owner at close"**.
+Tests: `MoneyTrailTest` (incl. two shops sharing one MoMo account and the
+shop-vs-business split), `MoneyTrailScreensTest`, `MoneyByChannelTest`.

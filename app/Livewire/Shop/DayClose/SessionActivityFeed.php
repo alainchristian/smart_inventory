@@ -211,19 +211,14 @@ class SessionActivityFeed extends Component
 
         $flows = $service->moneyFlows($service->computeLiveSummary($session));
 
-        // Opening and "balance now" per channel, from the same trail as the Daily Report,
+        // Opening and "balance now" for the cash drawer, from the same trail as the Daily Report,
         // so the two never disagree. Null when the period is too long to rebuild.
         $balances = null;
         $date  = \Carbon\Carbon::parse($session->session_date)->toDateString();
         $trail = app(\App\Services\DayClose\MoneyTrailService::class);
-        $built = $trail->build((int) $session->shop_id, $date, $date);
+        $built = $trail->build((int) $session->shop_id, $date, $date);   // shop view: cash only carries a balance
         if (! $built['too_long'] && isset($built['shops'][$session->shop_id])) {
-            $block    = $built['shops'][$session->shop_id];
-            $balances = [
-                'rows'     => collect($trail->rows($block))->keyBy('label')->all(),
-                'untracked' => collect(['momo' => 'MoMo', 'bank' => 'Bank / card'])
-                    ->filter(fn ($name, $c) => ! $block['channels'][$c]['anchored'])->values()->all(),
-            ];
+            $balances = ['rows' => collect($trail->rows($built['shops'][$session->shop_id]))->keyBy('label')->all()];
         }
 
         return view('livewire.shop.day-close.session-activity-feed', compact('activities', 'isOpen', 'flows', 'balances'));

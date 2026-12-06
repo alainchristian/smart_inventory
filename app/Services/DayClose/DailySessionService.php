@@ -1496,7 +1496,6 @@ class DailySessionService
 
             $removedShortage = (int) $session->expenses()->where('is_system_generated', true)->sum('amount');
             $session->expenses()->where('is_system_generated', true)->get()->each->delete();
-            \App\Models\ChannelBalanceEntry::forgetAtClose($session);
 
             Alert::where('entity_type', 'daily_session')->where('entity_id', $session->id)
                 ->where('is_resolved', false)

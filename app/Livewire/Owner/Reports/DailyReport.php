@@ -177,7 +177,7 @@ class DailyReport extends Component
     /** Each channel from opening to closing, per shop (+ an all-shops total). */
     public function getMoneyTrailProperty(): array
     {
-        return app(\App\Services\DayClose\MoneyTrailService::class)->build($this->resolveShopId(), $this->dateFrom, $this->dateTo);
+        return app(\App\Services\DayClose\MoneyTrailService::class)->build($this->resolveShopId(), $this->dateFrom, $this->dateTo, true);
     }
 
     public function getComparisonProperty(): array

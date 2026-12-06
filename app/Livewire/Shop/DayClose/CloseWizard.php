@@ -5,7 +5,6 @@ namespace App\Livewire\Shop\DayClose;
 use App\Models\DailySession;
 use App\Services\DayClose\DailySessionService;
 use App\Services\SettingsService;
-use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use Livewire\Component;
@@ -38,9 +37,6 @@ class CloseWizard extends Component
     public string $otherSettledRef          = '';
     public ?int   $bankTransferSettled      = null;
     public string $bankTransferSettledRef   = '';
-
-    /** What the MoMo phone shows now (optional). Becomes the shop's real MoMo balance for this day. */
-    public string $momoBalance = '';
 
     // Computed
     public int $cashVariance = 0;
@@ -161,28 +157,6 @@ class CloseWizard extends Component
         $this->showConfirm = true;
     }
 
-    /**
-     * MoMo on the phone if nothing more were passed on: the real balance carried
-     * from before plus today's flows. Null anchor = no real balance recorded yet.
-     */
-    #[Computed]
-    public function momoCarried(): array
-    {
-        $session = DailySession::find($this->dailySessionId);
-        if (! $session) {
-            return ['anchored' => false, 'closing' => 0, 'tracked' => false];
-        }
-        $date  = \Carbon\Carbon::parse($session->session_date)->toDateString();
-        $trail = app(\App\Services\DayClose\MoneyTrailService::class)->build((int) $session->shop_id, $date, $date);
-        $momo  = $trail['shops'][$session->shop_id]['channels']['momo'] ?? null;
-
-        return [
-            'anchored' => (bool) ($momo['anchored'] ?? false),
-            'closing'  => (int) ($momo['closing'] ?? 0),
-            'tracked'  => \App\Models\ChannelBalanceEntry::where('shop_id', $session->shop_id)->where('channel', 'momo')->exists(),
-        ];
-    }
-
     private function validateDisposition(): bool
     {
         if ($this->cashToOwnerMomo === '') {
@@ -192,8 +166,7 @@ class CloseWizard extends Component
         $this->validate([
             'actualCashCounted' => 'required|numeric|min:0',
             'cashToOwnerMomo'   => 'required|numeric|min:0',
-            'momoBalance'       => 'nullable|integer|min:0',
-        ], ['momoBalance.integer' => 'Enter the MoMo balance as a number.', 'momoBalance.min' => 'A balance can’t be negative.']);
+        ]);
 
         if ((int) $this->cashToOwnerMomo > (int) $this->actualCashCounted) {
             $this->addError('cashToOwnerMomo', 'MoMo transfer cannot exceed actual cash counted.');
@@ -256,18 +229,6 @@ class CloseWizard extends Component
                 'bank_transfer_settled_ref' => $this->bankTransferSettledRef,
                 'notes'                     => $this->notes,
             ], auth()->user());
-
-            if (trim($this->momoBalance) !== '') {
-                $entry = \App\Models\ChannelBalanceEntry::recordAtClose($session, (int) $this->momoBalance, auth()->user());
-                \App\Services\AuditLogger::log([
-                    'action'            => 'channel_balance_recorded',
-                    'module'            => 'finance',
-                    'entity_type'       => 'ChannelBalanceEntry',
-                    'entity_id'         => $entry->id,
-                    'entity_identifier' => 'Real balance · Mobile money (at close)',
-                    'details'           => ['shop_id' => $session->shop_id, 'channel' => 'momo', 'kind' => 'count', 'entry_date' => $entry->entry_date->toDateString(), 'amount' => $entry->amount],
-                ]);
-            }
 
             if ($this->thenOpen) {
                 // Closed an older day to be able to open today: straight back to opening

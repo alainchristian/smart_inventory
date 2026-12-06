@@ -48,12 +48,13 @@ class MoneyTrailTest extends TestCase
 
     private function entry(string $channel, string $kind, string $date, int $amount): void
     {
-        ChannelBalanceEntry::create(['shop_id' => $this->shopId, 'channel' => $channel, 'kind' => $kind, 'entry_date' => $date, 'amount' => $amount, 'recorded_by' => $this->userId]);
+        ChannelBalanceEntry::create(['channel' => $channel, 'kind' => $kind, 'entry_date' => $date, 'amount' => $amount, 'recorded_by' => $this->userId]);
     }
 
     private function trail(string $from, string $to): array
     {
-        return app(MoneyTrailService::class)->build($this->shopId, $from, $to)['shops'][$this->shopId];
+        // The whole-business table: the only place MoMo / bank carry a balance
+        return app(MoneyTrailService::class)->build(null, $from, $to, true)['total'];
     }
 
     private function assertBalances(array $block): void
@@ -152,5 +153,48 @@ class MoneyTrailTest extends TestCase
         $this->assertSame(-500, $b['channels']['cash']['unexplained']);
         $this->assertSame(9500, $b['channels']['cash']['closing']);
         $this->assertBalances($b);
+    }
+
+    public function test_a_shops_own_table_has_cash_but_no_momo_or_bank_balance(): void
+    {
+        $this->twoDays();
+        $svc = app(MoneyTrailService::class);
+
+        // Shop manager view: no business table, MoMo / bank are movement only
+        $built = $svc->build($this->shopId, '2020-04-01', '2020-04-01');
+        $this->assertNull($built['total']);
+        $b = $built['shops'][$this->shopId];
+        $this->assertSame(20000, $b['channels']['momo']['in']);
+        $this->assertSame(20000, $b['channels']['momo']['passed']);
+        $rows = collect($svc->rows($b))->keyBy('label');
+        $this->assertNull($rows['Opening balance']['values']['momo']);
+        $this->assertNull($rows['Balance at the end']['values']['bank']);
+        $this->assertSame(10000, $rows['Opening balance']['values']['cash']);
+        $this->assertSame(20000, $rows['Balance at the end']['values']['cash']);
+        $this->assertSame(0, $rows['Net change']['values']['momo']);
+        $this->assertSame([], $svc->notes($b));
+
+        // Owner view of one shop still gets the business table, and the shop's own block
+        $owner = $svc->build($this->shopId, '2020-04-01', '2020-04-01', true);
+        $this->assertSame('business', $owner['total']['scope']);
+        $this->assertSame(100000, $owner['total']['channels']['momo']['closing']);
+        $this->assertArrayHasKey($this->shopId, $owner['shops']);
+    }
+
+    public function test_momo_is_one_account_shared_by_every_shop(): void
+    {
+        $this->twoDays();
+        $other = DB::table('shops')->insertGetId(['name' => 'Second ' . uniqid(), 'code' => 'X' . substr(uniqid(), -8), 'is_active' => true, 'created_at' => now(), 'updated_at' => now()]);
+        $saved = $this->shopId;
+        $this->shopId = $other;
+        $this->day('2020-04-01', 0, ['mobile_money' => 30000], ['expected_cash' => 0, 'actual_cash_counted' => 0, 'cash_variance' => 0, 'cash_retained' => 0, 'momo_settled' => 10000]);
+        $this->shopId = $saved;
+
+        $momo = $this->trail('2020-04-01', '2020-04-01')['channels']['momo'];
+        $this->assertSame(100000, $momo['opening']);          // the owner's single count
+        $this->assertSame(50000, $momo['in']);                // 20,000 + 30,000 from both shops
+        $this->assertSame(30000, $momo['passed']);            // 20,000 + 10,000 handed over
+        $this->assertSame(120000, $momo['closing']);
+        $this->assertBalances($this->trail('2020-04-01', '2020-04-01'));
     }
 }

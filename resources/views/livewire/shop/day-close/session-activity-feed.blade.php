@@ -89,7 +89,7 @@
     $plain  = fn (int $v) => ($v < 0 ? '−' : '') . number_format(abs($v));
     // [channel key => balance column], 'other' has no balance
     $balOf  = fn (string $label, string $key) => $balances['rows'][$label]['values'][$key] ?? null;
-    $extraLabels = ['Passed on to the owner', 'Owner took directly', 'Adjustments', 'Not explained'];
+    $extraLabels = ['Handed to the owner at close', 'Owner took directly', 'Adjustments', 'Not explained'];
 @endphp
 
 <div class="af-head">
@@ -249,7 +249,7 @@
         <span>
             @if ($balances)
                 Credit given today, not yet received
-                @if ($balances['untracked'])<br><span class="af-hint">{{ implode(' and ', $balances['untracked']) }} {{ count($balances['untracked']) > 1 ? 'have' : 'has' }} no real balance recorded yet, so {{ count($balances['untracked']) > 1 ? 'they start' : 'it starts' }} from 0.</span>@endif
+                <br><span class="af-hint">MoMo and bank balances are kept by the owner. Here you see only today's movement.</span>
             @else
                 Change does not include the opening balance, or credit given today (not yet received)
             @endif

@@ -184,7 +184,7 @@ tr { page-break-inside:avoid; }
     @if($moneyTrail['too_long'])
         <div class="sec-note">Pick {{ \App\Services\DayClose\MoneyTrailService::MAX_SESSIONS }} days or fewer to see how each channel moved.</div>
     @else
-        <div class="sec-note">Every channel from opening to closing. MoMo and bank carry a real balance forward from the last one the owner recorded.</div>
+        <div class="sec-note">Cash from opening to closing. MoMo and the bank are one account for the whole business, so they carry a balance only in the whole-business table; a shop's table shows its movement.</div>
         @foreach($mtBlocks as $b)
         @php $mtEst = $b['channels']['cash']['estimated'] || $b['channels']['momo']['estimated'] || $b['channels']['bank']['estimated']; @endphp
         <table class="data blk" style="margin-top:3mm;">
@@ -194,10 +194,10 @@ tr { page-break-inside:avoid; }
             </thead>
             <tbody>
                 @foreach($mtSvc->rows($b) as $r)
-                <tr class="{{ $r['kind'] === 'close' ? 'tot' : '' }}">
+                <tr class="{{ in_array($r['kind'], ['close', 'net'], true) && $r['kind'] === 'close' ? 'tot' : '' }}">
                     <td class="{{ in_array($r['kind'], ['open', 'close', 'gap'], true) ? 'b' : '' }}">{{ $r['label'] }}</td>
                     @foreach($r['values'] as $v)
-                        <td class="r nw {{ in_array($r['kind'], ['open', 'close', 'gap'], true) ? 'b' : '' }}" @if($r['kind'] === 'gap' && $v !== 0) style="color:var(--red);" @endif>{{ ($v === 0 && ! in_array($r['kind'], ['open', 'close'], true)) ? '—' : ($r['plus'] ? $sg($v) : $n($v)) }}</td>
+                        <td class="r nw {{ in_array($r['kind'], ['open', 'close', 'gap'], true) ? 'b' : '' }}" @if($r['kind'] === 'gap' && $v !== 0) style="color:var(--red);" @endif>{{ $v === null || ($v === 0 && ! in_array($r['kind'], ['open', 'close'], true)) ? '—' : ($r['plus'] ? $sg($v) : $n($v)) }}</td>
                     @endforeach
                 </tr>
                 @endforeach

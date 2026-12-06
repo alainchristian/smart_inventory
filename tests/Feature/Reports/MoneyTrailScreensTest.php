@@ -36,7 +36,7 @@ class MoneyTrailScreensTest extends TestCase
             'opened_at' => $this->date . ' 05:00:00', 'status' => 'closed', 'closed_by' => $this->owner->id, 'closed_at' => $this->date . ' 16:00:00',
             'expected_cash' => 5000, 'actual_cash_counted' => 5000, 'cash_variance' => 0, 'cash_retained' => 5000,
         ]);
-        ChannelBalanceEntry::create(['shop_id' => $this->shopId, 'channel' => 'momo', 'kind' => 'count', 'entry_date' => '2020-07-14', 'amount' => 70000, 'recorded_by' => $this->owner->id]);
+        ChannelBalanceEntry::create(['channel' => 'momo', 'kind' => 'count', 'entry_date' => '2020-07-14', 'amount' => 70000, 'recorded_by' => $this->owner->id]);
     }
 
     public function test_owner_report_shows_it_right_after_the_summary(): void
@@ -74,7 +74,7 @@ class MoneyTrailScreensTest extends TestCase
     {
         $html = Livewire::actingAs($this->manager)->test(ShopDailyReport::class)
             ->set('dateFrom', $this->date)->set('dateTo', $this->date)
-            ->assertSee('Where the money is')->assertSee('70,000')->assertDontSee('Record a real balance')
+            ->assertSee('Where the money is')->assertDontSee('70,000')->assertDontSee('Record a real balance')
             ->html();
         $this->assertStringNotContainsString(route('owner.finance.balances'), $html);
     }
@@ -96,11 +96,11 @@ class MoneyTrailScreensTest extends TestCase
     public function test_owner_records_and_removes_entries(): void
     {
         Livewire::actingAs($this->owner)->test(ChannelBalances::class)
-            ->set('shopId', $this->shopId)->set('channel', 'momo')->set('kind', 'owner_withdrawal')
+            ->set('channel', 'momo')->set('kind', 'owner_withdrawal')
             ->set('entryDate', '2020-07-15')->set('amount', '5000')->set('note', 'School fees')
             ->call('save')->assertHasNoErrors();
 
-        $entry = ChannelBalanceEntry::where('kind', 'owner_withdrawal')->where('shop_id', $this->shopId)->firstOrFail();
+        $entry = ChannelBalanceEntry::where('kind', 'owner_withdrawal')->firstOrFail();
         $this->assertSame(5000, $entry->amount);
         $this->assertDatabaseHas('activity_logs', ['action' => 'channel_balance_recorded']);
 
@@ -112,7 +112,7 @@ class MoneyTrailScreensTest extends TestCase
 
     public function test_entries_are_checked(): void
     {
-        $c = Livewire::actingAs($this->owner)->test(ChannelBalances::class)->set('shopId', $this->shopId);
+        $c = Livewire::actingAs($this->owner)->test(ChannelBalances::class);
 
         $c->set('kind', 'count')->set('amount', '-5')->call('save')->assertHasErrors('amount');
         $c->set('kind', 'owner_withdrawal')->set('amount', '0')->call('save')->assertHasErrors('amount');
