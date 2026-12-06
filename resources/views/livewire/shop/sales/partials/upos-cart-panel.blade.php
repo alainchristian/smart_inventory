@@ -55,6 +55,8 @@
                 <span class="upos-cart-item-qty">
                     @if(($item['mode'] ?? '') === 'short_box')
                         1 × {{ number_format($item['price']) }}
+                    @elseif(($item['mode'] ?? '') === 'clearance')
+                        {{ $item['qty'] }} {{ trans_choice('piece|pieces', (int) $item['qty']) }} × {{ number_format($item['price']) }}
                     @else
                     {{ \App\Models\ProductSellUnit::quantityLabel((int) $item['qty'], $item['mode'] === 'box', $item['unit_name'] ?? null) }}
                     × {{ number_format($item['price']) }}

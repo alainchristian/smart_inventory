@@ -1117,6 +1117,7 @@
                                     'unit_price' => (int) $first->actual_unit_price,
                                     'line_total' => (int) $g->sum('line_total'),
                                     'wh'         => ($first->box?->location_type?->value ?? 'shop') === 'warehouse',
+                                    'special'    => $first->specialLabel(),
                                 ];
                             });
                     @endphp
@@ -1127,7 +1128,7 @@
                                 {{ $line->name }}
                                 <span class="upos-badge {{ $line->wh ? 'warehouse' : 'shop' }}" style="margin-left:4px;vertical-align:middle">{{ $line->wh ? 'WH' : __('Shop') }}</span>
                             </div>
-                            <div class="upos-rc-item-sub">{{ $line->label }} × {{ number_format($line->unit_price) }}</div>
+                            <div class="upos-rc-item-sub">{{ $line->label }} × {{ number_format($line->unit_price) }}@if($line->special) · <span style="color:var(--amber);font-weight:700">{{ $line->special }} · {{ __('final') }}</span>@endif</div>
                         </div>
                         <span class="upos-rc-item-total">{{ number_format($line->line_total) }}</span>
                     </div>

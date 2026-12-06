@@ -76,7 +76,7 @@ hr.solid   { border:none; border-top:2px solid #000; margin:6px 0; }
 
 {{-- Sale meta --}}
 <div class="info-row"><span class="bold">Receipt #:</span> {{ $sale->sale_number }}</div>
-<div class="info-row"><span class="bold">Date:</span> {{ ($sale->sale_date ?? $sale->created_at)->format('d M Y  H:i') }}</div>
+<div class="info-row"><span class="bold">Date:</span> {{ local_time($sale->sale_date ?? $sale->created_at)->format('d M Y  H:i') }}</div>
 <div class="info-row"><span class="bold">Cashier:</span> {{ $sale->soldBy->name ?? '—' }}</div>
 @if($sale->customer_name)
 <div class="info-row"><span class="bold">Customer:</span> {{ $sale->customer_name }}{{ $sale->customer_phone ? ' · '.$sale->customer_phone : '' }}</div>
@@ -184,7 +184,7 @@ hr.solid   { border:none; border-top:2px solid #000; margin:6px 0; }
 
 <hr class="dashed">
 <div class="footer">Thank you for your business!</div>
-<div class="footer xsmall" style="margin-top:3px;">Printed: {{ now()->format('d M Y H:i') }}</div>
+<div class="footer xsmall" style="margin-top:3px;">Printed: {{ local_time(now())->format('d M Y H:i') }}</div>
 
 {{-- Auto-print on desktop; show button on mobile --}}
 <div class="mobile-print-btn" style="display:none;text-align:center;margin:16px 0;">
