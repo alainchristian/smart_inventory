@@ -516,6 +516,29 @@
     </div>
     @endif
 
+    {{-- Clearance: damaged pieces the owner priced to sell --}}
+    @if($stockFilter !== 'warehouse' && count($clearance) > 0)
+    <div class="upos-sb-strip">
+        <div class="upos-sb-head">
+            <span class="upos-sb-title">{{ __('Damaged — clearance') }} ({{ count($clearance) }})</span>
+            <span class="upos-sb-sub">{{ __('Damaged pieces sold at a reduced price. Final sale.') }}</span>
+        </div>
+        <div class="upos-sb-list">
+            @foreach($clearance as $c)
+            @php $inCart = (int) (collect($cart)->firstWhere('damaged_good_id', $c['id'])['qty'] ?? 0); @endphp
+            <div class="upos-sb-item" wire:key="clr-{{ $c['id'] }}">
+                <div style="flex:1;min-width:0">
+                    <div class="upos-sb-name">{{ $c['name'] }}</div>
+                    <div class="upos-sb-meta">{{ __(':n left', ['n' => $c['left'] - $inCart]) }} · {{ __('normally :p', ['p' => number_format($c['normal_price'])]) }}@if($c['note']) · {{ \Illuminate\Support\Str::limit($c['note'], 50) }}@endif</div>
+                </div>
+                <span class="upos-sb-price">{{ number_format($c['price']) }} <span style="font-size:10px;font-weight:500;color:var(--text-dim)">RWF / pc</span></span>
+                <button type="button" class="upos-sb-add" wire:click="addClearance({{ $c['id'] }})" wire:loading.attr="disabled" wire:target="addClearance({{ $c['id'] }})" @disabled($inCart >= $c['left'])>{{ $inCart > 0 ? '+1 ('.$inCart.')' : __('Add') }}</button>
+            </div>
+            @endforeach
+        </div>
+    </div>
+    @endif
+
     {{-- Stock grid --}}
     @if(count($displayedStock) > 0)
     <div class="upos-stock-grid">

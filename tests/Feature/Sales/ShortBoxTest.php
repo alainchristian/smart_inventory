@@ -157,4 +157,60 @@ class ShortBoxTest extends TestCase
         $this->expectException(\DomainException::class);
         app(ShortBoxService::class)->offer($box, 12000, $this->owner);
     }
+
+    private function damaged(int $qty = 10): \App\Models\DamagedGood
+    {
+        return \App\Models\DamagedGood::create([
+            'damage_reference' => 'T' . substr(uniqid(), -8), 'source_type' => 'manual', 'product_id' => $this->plates->id,
+            'quantity_damaged' => $qty, 'location_type' => 'shop', 'location_id' => $this->shopId,
+            'disposition' => 'pending', 'damage_description' => 'Cracked', 'estimated_loss' => 5000, 'recorded_by' => $this->seller->id, 'recorded_at' => now(),
+        ]);
+    }
+
+    private function sellClear(int $id, int $qty, int $pay): \App\Models\Sale
+    {
+        $this->actingAs($this->seller);
+        return (new SaleService())->createMixedSale([
+            'shop_id' => $this->shopId,
+            'payments' => [['method' => 'cash', 'amount' => $pay, 'reference' => null]],
+            'items' => [['product_id' => $this->plates->id, 'source' => 'shop', 'source_id' => $this->shopId, 'mode' => 'clearance',
+                'damaged_good_id' => $id, 'qty' => $qty, 'price' => 1, 'items_per_box' => 24, 'price_modified' => false]],
+        ]);
+    }
+
+    public function test_clearance_is_owner_only_priced_per_piece_and_sold_down(): void
+    {
+        $dg = $this->damaged(10);
+        $svc = app(\App\Services\Sales\ClearanceService::class);
+        try { $svc->offer($dg, 200, 10, $this->seller); $this->fail('owner only'); } catch (\DomainException $e) { $this->assertStringContainsString('owner', $e->getMessage()); }
+        try { $svc->offer($dg, 600, 10, $this->owner); $this->fail('above normal'); } catch (\DomainException $e) { $this->assertStringContainsString('higher', $e->getMessage()); }
+        $svc->offer($dg, 200, 8, $this->owner);
+
+        $sale = $this->sellClear($dg->id, 3, 600);
+        $line = $sale->items()->first();
+        $this->assertSame(600, (int) $sale->total);
+        $this->assertSame('damaged_clearance', $line->special_kind);
+        $this->assertSame(5, (int) $dg->fresh()->clearance_qty_left);
+
+        $this->expectException(\DomainException::class);
+        $this->sellClear($dg->id, 6, 1200);   // only 5 left
+    }
+
+    public function test_clearance_lines_cannot_be_returned_and_cost_nothing_in_profit(): void
+    {
+        $dg = $this->damaged(4);
+        app(\App\Services\Sales\ClearanceService::class)->offer($dg, 200, 4, $this->owner);
+        $sale = $this->sellClear($dg->id, 2, 400);
+        $item = $sale->items()->first();
+        $this->assertTrue($item->isSpecialSale());
+
+        $row = DB::selectOne("SELECT SUM(sale_items.line_total - (CASE WHEN sale_items.damaged_good_id IS NOT NULL THEN 0 ELSE products.purchase_price END * sale_items.quantity_sold)) p FROM sale_items JOIN products ON products.id = sale_items.product_id WHERE sale_items.id = ?", [$item->id]);
+        $this->assertSame(400, (int) $row->p);
+
+        $this->expectException(\DomainException::class);
+        app(ReturnService::class)->processReturn([
+            'shop_id' => $this->shopId, 'sale_id' => $sale->id, 'reason' => 'customer_request', 'refund_method' => 'cash',
+            'items' => [['original_sale_item_id' => $item->id, 'mode' => 'item', 'qty' => 2, 'qty_damaged' => 0]],
+        ], $this->seller);
+    }
 }

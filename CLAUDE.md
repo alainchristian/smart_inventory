@@ -3111,6 +3111,24 @@ The owner can price it so a shop sells it as ONE unit.
 - **UI:** owner page `owner.short-boxes` (`Owner\Inventory\ShortBoxes`, prefix `sb-`,
   sidebar link under All Boxes); POS "Short boxes" strip + `addShortBox()`
   (`UnifiedPos::$shortBoxes`), cart lines can't be edited.
-- Not done yet: damaged-goods clearance (`special_kind = 'damaged_clearance'`),
-  special-sale tags in Sales History / Price Audit / Daily Report.
+- Not done yet: special-sale tags in Sales History / Price Audit / Daily Report,
+  receipt label.
+
+### Damaged clearance (phase 3, 2026-12-09)
+Owner decision "Discount Sale" on a damaged-goods record now means clearance.
+- `ClearanceService::offer()` (owner/admin only): price **per piece** (≤ normal piece
+  price), pieces to sell (≤ `quantity_damaged`), shop-held records only. Stored in
+  `damaged_goods.clearance_price` / `clearance_qty_left`. Form is in the Damaged Goods
+  disposition modal.
+- POS "Damaged — clearance" strip → `UnifiedPos::addClearance()` (cart mode `clearance`,
+  tap repeats add up to what is left; line not editable). `SaleService::createMixedSale`
+  sells it through `ClearanceService::sellInSale()` (price from the record, quantity
+  locked and decremented), `sale_items.special_kind = 'damaged_clearance'`,
+  `damaged_good_id` set, `box_id` null. Final sale (returns refuse it).
+- **Cost 0:** the loss was booked when the damage was recorded, so profit SQL in
+  `SalesAnalyticsService` / `FinanceAnalyticsService` uses
+  `CASE WHEN sale_items.damaged_good_id IS NOT NULL THEN 0 ELSE purchase_price END`
+  (no quotes needed, those strings are single-quoted PHP). New cost-based SQL must do the same.
+- Not done: Loss Analysis "recovered" figure, Price Audit's PHP `lineCost` still uses purchase price.
+Tests: `ShortBoxTest` (clearance cases).
 Tests: `tests/Feature/Sales/ShortBoxTest.php`, exchange case in `ReturnFlowTest`.

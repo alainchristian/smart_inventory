@@ -419,7 +419,7 @@ class FinanceAnalyticsService
                 ->selectRaw("
                     COUNT(DISTINCT sales.id) as transaction_count,
                     SUM(sale_items.line_total) as gross_revenue,
-                    SUM(products.purchase_price * sale_items.quantity_sold) as total_cost
+                    SUM(CASE WHEN sale_items.damaged_good_id IS NOT NULL THEN 0 ELSE products.purchase_price END * sale_items.quantity_sold) as total_cost
                 ");
             if ($shopId) $itemQ->where('sales.shop_id', $shopId);
             $salesData = $itemQ->first();
@@ -480,7 +480,7 @@ class FinanceAnalyticsService
                 ->whereBetween('sales.sale_date', $prevRange)
                 ->selectRaw("
                     SUM(sale_items.line_total) as gross_revenue,
-                    SUM(products.purchase_price * sale_items.quantity_sold) as total_cost
+                    SUM(CASE WHEN sale_items.damaged_good_id IS NOT NULL THEN 0 ELSE products.purchase_price END * sale_items.quantity_sold) as total_cost
                 ");
             if ($shopId) $prevItemQ->where('sales.shop_id', $shopId);
             $prevSales = $prevItemQ->first();
@@ -581,9 +581,9 @@ class FinanceAnalyticsService
                 ->whereBetween('sales.sale_date', $this->parseDateRange($dateFrom, $dateTo))
                 ->selectRaw("
                     SUM(sale_items.line_total) as revenue,
-                    SUM(products.purchase_price * sale_items.quantity_sold) as total_cost,
+                    SUM(CASE WHEN sale_items.damaged_good_id IS NOT NULL THEN 0 ELSE products.purchase_price END * sale_items.quantity_sold) as total_cost,
                     SUM(sale_items.line_total
-                        - (products.purchase_price * sale_items.quantity_sold)) as gross_profit
+                        - (CASE WHEN sale_items.damaged_good_id IS NOT NULL THEN 0 ELSE products.purchase_price END * sale_items.quantity_sold)) as gross_profit
                 ");
             if ($shopId) {
                 $itemQ->where('sales.shop_id', $shopId);
@@ -617,7 +617,7 @@ class FinanceAnalyticsService
                 ->whereBetween('sales.sale_date', $prevRange)
                 ->selectRaw("
                     SUM(sale_items.line_total
-                        - (products.purchase_price * sale_items.quantity_sold)) as gross_profit
+                        - (CASE WHEN sale_items.damaged_good_id IS NOT NULL THEN 0 ELSE products.purchase_price END * sale_items.quantity_sold)) as gross_profit
                 ");
             if ($shopId) {
                 $prevItemQ->where('sales.shop_id', $shopId);

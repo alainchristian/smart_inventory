@@ -783,6 +783,22 @@
                     <div class="dg-err" style="margin-bottom:12px">{{ $message }}</div>
                 @enderror
 
+                @if($dispositionDecision === 'discount_sale')
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px">
+                    <div>
+                        <div style="font-size:10px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:var(--text-dim);margin-bottom:6px">Price per piece (RWF)</div>
+                        <x-money-input wire:model="clearancePrice" class="dg-textarea" style="height:auto" placeholder="0" />
+                    </div>
+                    <div>
+                        <div style="font-size:10px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:var(--text-dim);margin-bottom:6px">Pieces to sell (of {{ $selectedDamagedGood->quantity_damaged }})</div>
+                        <x-number-input wire:model="clearanceQty" class="dg-textarea" style="height:auto" />
+                    </div>
+                    <div style="grid-column:1/-1;font-size:11px;color:var(--text-dim)">Final sale, no returns. The loss is already recorded, so what is sold counts as money recovered.</div>
+                    @error('clearancePrice') <div class="dg-err" style="grid-column:1/-1">{{ $message }}</div> @enderror
+                    @error('clearanceQty') <div class="dg-err" style="grid-column:1/-1">{{ $message }}</div> @enderror
+                </div>
+                @endif
+
                 {{-- Notes --}}
                 <div>
                     <div style="font-size:10px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:var(--text-dim);margin-bottom:8px">Notes <span style="font-weight:400;text-transform:none;letter-spacing:0">(optional)</span></div>

@@ -40,6 +40,9 @@ class UnifiedPos extends Component
 
     /** Opened boxes the owner has priced to be sold as one unit (see ShortBoxService). */
     public array $shortBoxes    = [];
+
+    /** Damaged pieces the owner put on clearance (see ClearanceService). */
+    public array $clearance     = [];
     public array $warehouseStock = [];
     public string $barcodeInput = '';
     public bool $scanningEnabled = true;
@@ -260,6 +263,56 @@ class UnifiedPos extends Component
         $this->loadShopStock();
         $this->loadWarehouseStock();
         $this->loadShortBoxes();
+        $this->loadClearance();
+    }
+
+    private function loadClearance(): void
+    {
+        $shop = \App\Models\Shop::find($this->shopId);
+
+        $this->clearance = app(\App\Services\Sales\ClearanceService::class)->offeredForShop((int) $this->shopId)
+            ->filter(fn ($d) => ! $shop || $shop->sellsProduct($d->product))
+            ->map(fn ($d) => [
+                'id'            => $d->id,
+                'product_id'    => $d->product_id,
+                'name'          => $d->product->name,
+                'sku'           => $d->product->sku,
+                'category'      => $d->product->category?->name ?? '',
+                'left'          => (int) $d->clearance_qty_left,
+                'price'         => (int) $d->clearance_price,
+                'normal_price'  => (int) $d->product->selling_price,
+                'items_per_box' => (int) $d->product->items_per_box,
+                'note'          => $d->damage_description,
+            ])->values()->all();
+    }
+
+    /** One more damaged piece on clearance into the cart (repeat taps add up to what is left). */
+    public function addClearance(int $id, int $qty = 1): void
+    {
+        $row = collect($this->clearance)->firstWhere('id', $id);
+        if (! $row) {
+            $this->dispatch('notification', ['type' => 'error', 'message' => __('That clearance item is no longer on sale.')]);
+            $this->loadClearance();
+            return;
+        }
+        $index = collect($this->cart)->search(fn ($i) => ($i['damaged_good_id'] ?? null) === $id);
+        $have  = $index === false ? 0 : (int) $this->cart[$index]['qty'];
+        if ($have + $qty > $row['left']) {
+            $this->dispatch('notification', ['type' => 'error', 'message' => __('Only :n left on clearance.', ['n' => $row['left']])]);
+            return;
+        }
+        $newQty = $have + $qty;
+        $line = [
+            'product_id' => $row['product_id'], 'product_name' => $row['name'], 'sku' => $row['sku'] ?? '', 'category' => $row['category'] ?? '',
+            'source' => 'shop', 'source_id' => $this->shopId, 'source_name' => $this->shopName,
+            'mode' => \App\Services\Sales\ClearanceService::MODE, 'damaged_good_id' => $id,
+            'unit_size' => 1, 'unit_name' => __('Damaged — clearance'), 'items_per_box' => $row['items_per_box'],
+            'qty' => $newQty, 'price' => $row['price'], 'line_total' => $row['price'] * $newQty,
+            'price_modified' => false, 'price_modification_reason' => null,
+            'is_full_box' => false, 'quantity' => $newQty, 'original_price' => $row['price'], 'requires_owner_approval' => false,
+        ];
+        if ($index === false) { $this->cart[] = $line; } else { $this->cart[$index] = $line; }
+        $this->calculateCartTotal();
     }
 
     private function loadShortBoxes(): void
@@ -813,7 +866,7 @@ class UnifiedPos extends Component
         $item   = $this->cart[$index];
         $source = $item['source'] ?? 'shop';
 
-        if (($item['mode'] ?? '') === \App\Services\Sales\ShortBoxService::KIND) {
+        if (in_array($item['mode'] ?? '', [\App\Services\Sales\ShortBoxService::KIND, \App\Services\Sales\ClearanceService::MODE], true)) {
             $this->dispatch('notification', ['type' => 'info', 'message' => __('A short box has a fixed price and quantity. Remove it to take it out.')]);
             return;
         }
@@ -1500,6 +1553,7 @@ class UnifiedPos extends Component
                     'price_modified'            => $item['price_modified'] ?? false,
                     'price_modification_reason' => $item['price_modification_reason'] ?? null,
                     'box_id'                    => $item['box_id'] ?? null,
+                    'damaged_good_id'           => $item['damaged_good_id'] ?? null,
                 ];
             })->toArray();
 

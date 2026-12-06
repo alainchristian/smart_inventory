@@ -34,6 +34,8 @@ class DamagedGoodsList extends Component
     public ?DamagedGood        $selectedDamagedGood   = null;
     public string              $dispositionDecision   = '';
     public string              $dispositionNotes      = '';
+    public $clearancePrice = '';
+    public $clearanceQty   = '';
 
     // Manual record form
     public bool   $showRecordForm       = false;
@@ -124,6 +126,8 @@ class DamagedGoodsList extends Component
         $this->selectedDamagedGood = DamagedGood::with('product')->findOrFail($damagedGoodId);
         $this->dispositionDecision = '';
         $this->dispositionNotes    = '';
+        $this->clearancePrice = '';
+        $this->clearanceQty   = (string) $this->selectedDamagedGood->quantity_damaged;
         $this->showDispositionModal = true;
     }
 
@@ -133,6 +137,8 @@ class DamagedGoodsList extends Component
         $this->selectedDamagedGood = null;
         $this->dispositionDecision = '';
         $this->dispositionNotes    = '';
+        $this->clearancePrice = '';
+        $this->clearanceQty   = '';
     }
 
     public function saveDisposition(): void
@@ -149,6 +155,25 @@ class DamagedGoodsList extends Component
 
         try {
             $user = auth()->user();
+
+            if ($this->dispositionDecision === 'discount_sale') {
+                // Clearance: the owner sets price per piece + how many go on sale
+                $this->validate(['clearancePrice' => 'required|numeric|min:1', 'clearanceQty' => 'required|numeric|min:1'],
+                    ['clearancePrice.required' => 'Enter the price per piece.', 'clearanceQty.required' => 'Enter how many pieces.']);
+                try {
+                    $dg = app(\App\Services\Sales\ClearanceService::class)
+                        ->offer($this->selectedDamagedGood, (int) $this->clearancePrice, (int) $this->clearanceQty, $user);
+                    if ($this->dispositionNotes !== '') {
+                        $dg->update(['disposition_notes' => $this->dispositionNotes]);
+                    }
+                } catch (\DomainException $e) {
+                    $this->addError('clearancePrice', $e->getMessage());
+                    return;
+                }
+                $this->dispatch('notification', ['type' => 'success', 'message' => 'On clearance. The shop can now sell these pieces at that price.']);
+                $this->closeDispositionModal();
+                return;
+            }
 
             $this->selectedDamagedGood->update([
                 'disposition'              => DispositionType::from($this->dispositionDecision),

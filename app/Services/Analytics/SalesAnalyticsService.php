@@ -451,7 +451,7 @@ class SalesAnalyticsService
                     SUM(sale_items.line_total) as revenue,
                     COUNT(DISTINCT sales.id) as transaction_count,
                     SUM(sale_items.line_total) / NULLIF(SUM(sale_items.quantity_sold), 0) as avg_selling_price,
-                    SUM(sale_items.line_total - (products.purchase_price * sale_items.quantity_sold)) as gross_profit,
+                    SUM(sale_items.line_total - (CASE WHEN sale_items.damaged_good_id IS NOT NULL THEN 0 ELSE products.purchase_price END * sale_items.quantity_sold)) as gross_profit,
                     SUM(
                         CASE WHEN sales.has_credit = true AND sales.total > 0
                         THEN ROUND(
@@ -597,8 +597,8 @@ class SalesAnalyticsService
                 ->whereBetween('sales.sale_date', [$from, $to])
                 ->selectRaw('
                     SUM(sale_items.line_total) as revenue,
-                    SUM(products.purchase_price * sale_items.quantity_sold) as total_cost,
-                    SUM(sale_items.line_total - (products.purchase_price * sale_items.quantity_sold)) as gross_profit
+                    SUM(CASE WHEN sale_items.damaged_good_id IS NOT NULL THEN 0 ELSE products.purchase_price END * sale_items.quantity_sold) as total_cost,
+                    SUM(sale_items.line_total - (CASE WHEN sale_items.damaged_good_id IS NOT NULL THEN 0 ELSE products.purchase_price END * sale_items.quantity_sold)) as gross_profit
                 ');
             if ($locationFilter !== 'all') $itemQ = $this->applyLocationFilterToJoin($itemQ, $locationFilter);
             $cur = $itemQ->first();
@@ -621,7 +621,7 @@ class SalesAnalyticsService
                 ->join('products', 'sale_items.product_id', '=', 'products.id')
                 ->whereNull('sales.voided_at')
                 ->whereBetween('sales.sale_date', [$prevFrom, $prevTo])
-                ->selectRaw('SUM(sale_items.line_total) as revenue, SUM(sale_items.line_total - (products.purchase_price * sale_items.quantity_sold)) as gross_profit');
+                ->selectRaw('SUM(sale_items.line_total) as revenue, SUM(sale_items.line_total - (CASE WHEN sale_items.damaged_good_id IS NOT NULL THEN 0 ELSE products.purchase_price END * sale_items.quantity_sold)) as gross_profit');
             if ($locationFilter !== 'all') $prevQ = $this->applyLocationFilterToJoin($prevQ, $locationFilter);
             $prev = $prevQ->first();
 
@@ -673,7 +673,7 @@ class SalesAnalyticsService
                 ->selectRaw('
                     ' . $this->localDateSql('sales.sale_date') . ' as day,
                     SUM(sale_items.quantity_sold) as items_sold,
-                    SUM(sale_items.line_total - (products.purchase_price * sale_items.quantity_sold)) as gross_profit
+                    SUM(sale_items.line_total - (CASE WHEN sale_items.damaged_good_id IS NOT NULL THEN 0 ELSE products.purchase_price END * sale_items.quantity_sold)) as gross_profit
                 ')
                 ->groupBy('day');
             if ($locationFilter !== 'all') $itemQ = $this->applyLocationFilterToJoin($itemQ, $locationFilter);
@@ -1052,7 +1052,7 @@ class SalesAnalyticsService
                 ->selectRaw('
                     users.id as user_id,
                     SUM(sale_items.quantity_sold) as items_sold,
-                    SUM(sale_items.line_total - (products.purchase_price * sale_items.quantity_sold)) as gross_profit
+                    SUM(sale_items.line_total - (CASE WHEN sale_items.damaged_good_id IS NOT NULL THEN 0 ELSE products.purchase_price END * sale_items.quantity_sold)) as gross_profit
                 ')
                 ->groupBy('users.id');
             if ($locationFilter !== 'all' && str_starts_with($locationFilter, 'shop:')) {

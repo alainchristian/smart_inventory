@@ -622,6 +622,13 @@ class SaleService
             }
             $shopItems = array_values(array_filter($shopItems, fn ($i) => ! $isShort($i)));
 
+            // ── Damaged clearance lines: fixed price per piece from the owner's decision ──
+            $isClear = fn ($i) => ($i['mode'] ?? '') === ClearanceService::MODE;
+            foreach (array_values(array_filter($shopItems, $isClear)) as $itemData) {
+                $subtotal += app(ClearanceService::class)->sellInSale($sale, (int) ($itemData['damaged_good_id'] ?? 0), (int) $itemData['qty'], (int) $data['shop_id']);
+            }
+            $shopItems = array_values(array_filter($shopItems, fn ($i) => ! $isClear($i)));
+
             // ── Shop items (FIFO consumeItems path) ───────────────────────────────
             foreach ($shopItems as $itemData) {
                 $product    = Product::findOrFail($itemData['product_id']);

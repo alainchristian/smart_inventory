@@ -32,6 +32,8 @@ class DamagedGood extends Model
         'estimated_loss',
         'recorded_by',
         'recorded_at',
+        'clearance_price',
+        'clearance_qty_left',
     ];
 
     protected $casts = [

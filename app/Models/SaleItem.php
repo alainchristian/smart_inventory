@@ -20,6 +20,7 @@ class SaleItem extends Model
         'sell_unit_name',
         'sell_unit_size',
         'special_kind',
+        'damaged_good_id',
         'original_unit_price',
         'actual_unit_price',
         'line_total',
