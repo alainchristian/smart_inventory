@@ -71,19 +71,40 @@ class RequestTransfer extends Component
         if (!$productId) {
             return;
         }
+        $productId = (int) $productId;
 
-        // Check if product already exists in cart
+        // Already in the cart: don't add twice, point the user at its line.
         foreach ($this->items as $item) {
-            if ($item['product_id'] == $productId) {
-                return; // Already in cart, do nothing
+            if ((int) $item['product_id'] === $productId) {
+                $this->dispatch('rf-line-focus', productId: $productId);
+                return;
             }
         }
 
-        // Add product to cart with quantity 0 (user will set it)
+        // The row is only clickable when stock exists, but the id comes from
+        // the browser, so check here too.
+        $available = $this->fromWarehouseId
+            ? DB::table('boxes')
+                ->where('product_id', $productId)
+                ->where('location_type', 'warehouse')
+                ->where('location_id', $this->fromWarehouseId)
+                ->whereIn('status', ['full', 'partial'])
+                ->where('items_remaining', '>', 0)
+                ->count()
+            : 0;
+        if ($available < 1) {
+            $this->dispatch('notification', ['type' => 'warning', 'message' => 'This product is out of stock in the warehouse.']);
+            return;
+        }
+
+        // Starts at 1 box, like the POS cart; the stepper changes it.
         $this->items[] = [
             'product_id' => $productId,
-            'boxes_requested' => 0,
+            'boxes_requested' => 1,
         ];
+
+        $name = Product::whereKey($productId)->value('name');
+        $this->dispatch('notification', ['type' => 'success', 'message' => ($name ?: 'Product') . ' added to your request.']);
 
         // Close dropdown to show transfer cart
         $this->dropdownOpen = false;

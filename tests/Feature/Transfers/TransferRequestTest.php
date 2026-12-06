@@ -74,6 +74,39 @@ class TransferRequestTest extends TestCase
         $this->assertSame('For Saturday', $transfer->notes);
     }
 
+    public function test_adding_a_product_starts_at_one_box_and_a_second_tap_does_not_duplicate(): void
+    {
+        Livewire::actingAs($this->shopMgr)->test(RequestTransfer::class)
+            ->call('addProductToCart', $this->productId)
+            ->assertSet('items', [['product_id' => $this->productId, 'boxes_requested' => 1]])
+            ->call('addProductToCart', $this->productId)
+            ->assertCount('items', 1)
+            ->assertDispatched('rf-line-focus');
+    }
+
+    public function test_a_product_with_no_warehouse_stock_cannot_be_added(): void
+    {
+        $now = now();
+        $other = DB::table('products')->insertGetId([
+            'category_id' => DB::table('products')->where('id', $this->productId)->value('category_id'),
+            'sku' => 'X' . uniqid(), 'name' => 'Empty ' . uniqid(), 'barcode' => '95' . random_int(10000000000, 99999999999),
+            'items_per_box' => 6, 'is_active' => true, 'purchase_price' => 1, 'selling_price' => 2, 'box_selling_price' => 10,
+            'created_at' => $now, 'updated_at' => $now,
+        ]);
+
+        Livewire::actingAs($this->shopMgr)->test(RequestTransfer::class)
+            ->call('addProductToCart', $other)
+            ->assertSet('items', []);
+    }
+
+    public function test_rows_are_clickable_only_when_in_stock_and_the_cart_drawer_is_rendered(): void
+    {
+        Livewire::actingAs($this->shopMgr)->test(RequestTransfer::class)
+            ->assertSeeHtml('wire:click="addProductToCart(' . $this->productId . ')"')
+            ->assertSeeHtml('class="rf-fab"')
+            ->assertSeeHtml('class="rf-panel"');
+    }
+
     public function test_delivery_note_uses_the_business_name(): void
     {
         $this->assertStringNotContainsString('New Shoes Ltd', file_get_contents(resource_path('views/transfers/delivery-note.blade.php')));

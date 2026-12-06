@@ -6,7 +6,7 @@
 <x-transfers.styles />
 <style>
 .rf-page { padding:0 0 80px }
-.rf-layout { display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;align-items:start }
+.rf-layout { display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;align-items:start;min-width:0 }
 .rf-card { background:var(--surface);border-radius:var(--r);box-shadow:var(--shadow-card);min-width:0;margin-bottom:16px }
 .rf-card-head { padding:14px 18px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap }
 .rf-card-title { font-size:13px;font-weight:700;color:var(--text);margin:0 }
@@ -28,6 +28,8 @@
 .rf-table tbody tr:hover { background:var(--surface2) }
 .rf-table tr.out td { color:var(--text-dim) }
 .rf-table tr.added { background:var(--accent-dim) }
+.rf-table tr.rf-click { cursor:pointer }
+.rf-table tr.rf-click:active { background:var(--accent-glow) }
 .rf-r { text-align:right !important }
 .rf-prod { font-weight:600;color:var(--text);max-width:280px;overflow:hidden;text-overflow:ellipsis }
 .rf-sub { font-size:12px;color:var(--text-dim);margin-top:2px }
@@ -41,11 +43,15 @@
 .rf-empty { padding:40px 18px;text-align:center;font-size:13px;color:var(--text-dim) }
 
 /* Request panel */
-.rf-panel { position:sticky;top:calc(var(--topbar-height) + 16px) }
-.rf-field { margin-bottom:14px }
+.rf-panel { position:sticky;top:calc(var(--topbar-height) + 16px);min-width:0 }
+.rf-close, .rf-fab, .rf-overlay, .rf-handle { display:none }
+.rf-line { min-width:0 }
+.rf-line.rf-flash { animation:rf-flash 1.2s ease }
+@keyframes rf-flash { 0%,60% { background:var(--accent-dim) } 100% { background:transparent } }
+.rf-field { margin-bottom:14px;min-width:0 }
 .rf-label { display:block;font-size:12px;font-weight:700;color:var(--text-sub);margin-bottom:6px }
 .rf-select, .rf-textarea { width:100%;padding:9px 12px;border:1.5px solid var(--border);border-radius:9px;font-size:14px;background:var(--surface);
-                           color:var(--text);outline:none;box-sizing:border-box;font-family:var(--font) }
+                           color:var(--text);outline:none;box-sizing:border-box;font-family:var(--font);min-width:0;max-width:100% }
 .rf-textarea { resize:vertical;min-height:64px }
 .rf-static { font-size:14px;font-weight:600;color:var(--text) }
 .rf-error { font-size:11px;color:var(--red);margin-top:4px }
@@ -73,15 +79,30 @@
 .rf-flash { font-size:12px;margin-top:10px;line-height:1.5 }
 .rf-basket-empty { padding:18px 0;text-align:center;font-size:13px;color:var(--text-dim) }
 
+/* Tablet and phone: the request becomes a bottom drawer, like the POS cart */
 @media (max-width:1000px) {
-    .rf-layout { grid-template-columns:1fr }
-    .rf-panel { position:static }
+    .rf-layout { grid-template-columns:minmax(0,1fr) }
+    .rf-panel { position:fixed;left:0;right:0;bottom:0;height:88vh;z-index:301;background:var(--surface);border-radius:16px 16px 0 0;
+                box-shadow:0 -4px 32px rgba(26,31,54,.15);overflow-y:auto;overscroll-behavior:contain;
+                transform:translateY(100%);transition:transform .3s cubic-bezier(.4,0,.2,1);visibility:hidden }
+    .rf-panel.open { transform:translateY(0);visibility:visible }
+    .rf-panel .rf-card { box-shadow:none;margin-bottom:0 }
+    .rf-handle { display:block;width:36px;height:4px;background:var(--border);border-radius:2px;margin:10px auto 0 }
+    .rf-close { display:flex;align-items:center;justify-content:center;width:32px;height:32px;border:none;border-radius:8px;background:var(--surface2);color:var(--text-sub);cursor:pointer }
+    .rf-overlay { display:block;position:fixed;inset:0;z-index:300;background:rgba(26,31,54,.45);backdrop-filter:blur(3px) }
+    .rf-fab { display:flex;position:fixed;bottom:calc(24px + var(--m-safe-bottom, 0px));right:20px;width:56px;height:56px;border-radius:50%;border:none;
+              background:var(--accent);color:#fff;cursor:pointer;align-items:center;justify-content:center;box-shadow:0 4px 16px var(--accent-glow);z-index:200 }
+    .rf-fab-badge { position:absolute;top:-2px;right:-2px;min-width:18px;height:18px;padding:0 4px;background:var(--red);color:#fff;border-radius:9px;
+                    font:700 10px var(--mono);display:flex;align-items:center;justify-content:center;border:2px solid var(--surface) }
+    .rf-page { padding-bottom:96px }
 }
 @media (max-width:640px) {
     .rf-card-head, .rf-card-body { padding-left:12px;padding-right:12px }
     .rf-basket { margin:0 -12px;padding:4px 12px }
-    .rf-search-wrap { max-width:none }
+    .rf-search-wrap { min-width:0;max-width:none;flex:1 1 100% }
     .rf-search, .rf-select, .rf-textarea { font-size:16px }
+    .rf-prod { max-width:200px }
+    .rf-table.m-sticky-first tr.added td:first-child { background:color-mix(in srgb, var(--accent) 7%, var(--surface)) }
 }
 @keyframes rf-spin { to { transform:rotate(360deg) } }
 </style>
@@ -101,7 +122,16 @@
     }
 @endphp
 
-<form wire:submit.prevent="submit" class="rf-layout">
+<form wire:submit.prevent="submit" class="rf-layout"
+      x-data="{ drawer:false }" @keydown.escape.window="drawer=false"
+      @rf-line-focus.window="
+          if (innerWidth <= 1000) drawer = true;
+          $nextTick(() => setTimeout(() => {
+              const el = document.getElementById('rl-' + $event.detail.productId);
+              if (!el) return;
+              el.scrollIntoView({ block:'center', behavior:'smooth' });
+              el.classList.remove('rf-flash'); void el.offsetWidth; el.classList.add('rf-flash');
+          }, 320))">
     {{-- ═══ Products ═════════════════════════════════════════════ --}}
     <div class="rf-card">
         <div class="rf-card-head">
@@ -144,7 +174,8 @@
                                 $added = in_array($product->id, $inBasket, true);
                                 $has = $wh['total_boxes'] > 0;
                             @endphp
-                            <tr class="{{ $added ? 'added' : '' }} {{ $has ? '' : 'out' }}" wire:key="rp-{{ $product->id }}">
+                            <tr class="{{ $added ? 'added' : '' }} {{ $has ? 'rf-click' : 'out' }}" wire:key="rp-{{ $product->id }}"
+                                @if($has) wire:click="addProductToCart({{ $product->id }})" @endif>
                                 <td>
                                     <div class="rf-prod" title="{{ $product->name }}">{{ $product->name }}</div>
                                     <div class="rf-sub">{{ collect([$product->sku, $product->category?->name, $product->items_per_box . '/box'])->filter()->implode(' · ') }}</div>
@@ -166,9 +197,9 @@
                                     @endif
                                 </td>
                                 <td class="rf-r">
-                                    <button type="button" class="rf-add" wire:click="addProductToCart({{ $product->id }})"
-                                            @disabled($added || ! $has) wire:loading.attr="disabled" wire:target="addProductToCart({{ $product->id }})">
-                                        {{ $added ? 'Added' : ($has ? 'Add' : '—') }}
+                                    <button type="button" class="rf-add" wire:click.stop="addProductToCart({{ $product->id }})"
+                                            @disabled(! $has) wire:loading.attr="disabled" wire:target="addProductToCart({{ $product->id }})">
+                                        {{ $added ? 'Added ✓' : ($has ? 'Add' : '—') }}
                                     </button>
                                 </td>
                             </tr>
@@ -180,9 +211,21 @@
     </div>
 
     {{-- ═══ The request ═════════════════════════════════════════ --}}
-    <div class="rf-panel">
+    <div class="rf-overlay" x-show="drawer" x-cloak @click="drawer=false" style="display:none"></div>
+    <button type="button" class="rf-fab" @click="drawer=true" aria-label="Open your request">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg>
+        @if(count($items) > 0)<span class="rf-fab-badge">{{ count($items) }}</span>@endif
+    </button>
+
+    <div class="rf-panel" :class="{ open: drawer }">
+        <div class="rf-handle"></div>
         <div class="rf-card">
-            <div class="rf-card-head"><h2 class="rf-card-title">Your request</h2></div>
+            <div class="rf-card-head">
+                <h2 class="rf-card-title">Your request</h2>
+                <button type="button" class="rf-close" @click="drawer=false" aria-label="Close">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </button>
+            </div>
             <div class="rf-card-body">
                 <div class="rf-field">
                     <label class="rf-label" for="rf-from">From</label>
@@ -218,7 +261,7 @@
                             $over = $boxes > $avail && $boxes > 0;
                         @endphp
                         @if($p)
-                            <div class="rf-line" wire:key="rl-{{ $item['product_id'] }}">
+                            <div class="rf-line" id="rl-{{ $item['product_id'] }}" wire:key="rl-{{ $item['product_id'] }}">
                                 <div class="rf-line-top">
                                     <div class="rf-line-name" title="{{ $p->name }}">{{ $p->name }}</div>
                                     <button type="button" class="rf-rm m-tap" wire:click="removeItem({{ $index }})" aria-label="Remove {{ $p->name }}">×</button>
