@@ -19,6 +19,7 @@ class SaleItem extends Model
         'is_full_box',
         'sell_unit_name',
         'sell_unit_size',
+        'special_kind',
         'original_unit_price',
         'actual_unit_price',
         'line_total',
@@ -59,6 +60,12 @@ class SaleItem extends Model
     }
 
     // Helper methods
+
+    /** Short box / damaged clearance: sold at a price the owner set, final sale (no returns). */
+    public function isSpecialSale(): bool
+    {
+        return $this->special_kind !== null;
+    }
 
     /** True for a line sold by the pack (dozen, pair…): prices are per pack. */
     public function isPackLine(): bool

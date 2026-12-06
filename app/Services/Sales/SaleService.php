@@ -615,6 +615,13 @@ class SaleService
             $subtotal         = 0;
             $hasPriceOverride = false;
 
+            // ── Short boxes first: they take their exact box, loose lines then use the rest ──
+            $isShort = fn ($i) => ($i['mode'] ?? '') === ShortBoxService::KIND;
+            foreach (array_values(array_filter($shopItems, $isShort)) as $itemData) {
+                $subtotal += app(ShortBoxService::class)->sellInSale($sale, (int) ($itemData['box_id'] ?? 0), (int) $data['shop_id']);
+            }
+            $shopItems = array_values(array_filter($shopItems, fn ($i) => ! $isShort($i)));
+
             // ── Shop items (FIFO consumeItems path) ───────────────────────────────
             foreach ($shopItems as $itemData) {
                 $product    = Product::findOrFail($itemData['product_id']);

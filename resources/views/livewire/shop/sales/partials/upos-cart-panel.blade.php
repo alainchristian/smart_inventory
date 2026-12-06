@@ -31,6 +31,9 @@
                             @endif
                         </span>
                         <span class="upos-cart-item-mode">{{ $item['mode'] === 'box' ? __('Box') : ($item['unit_name'] ?? __('Item')) }}</span>
+                        @if(($item['mode'] ?? '') === 'short_box')
+                            <span style="font-size:10px;font-weight:700;color:var(--amber)">{{ __('Final sale') }}</span>
+                        @endif
                     </div>
                     <div class="upos-cart-item-name">{{ $item['product_name'] }}</div>
                     @if(!empty($item['price_modified']))
@@ -38,9 +41,11 @@
                     @endif
                 </div>
                 <div class="upos-cart-item-actions">
+                    @if(($item['mode'] ?? '') !== 'short_box')
                     <button class="upos-cart-item-btn" wire:click="openEditItem({{ $index }})" title="{{ __('Edit') }}">
                         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
                     </button>
+                    @endif
                     <button class="upos-cart-item-btn del" wire:click="removeCartItem({{ $index }})" title="{{ __('Remove') }}">
                         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg>
                     </button>
@@ -48,8 +53,12 @@
             </div>
             <div class="upos-cart-item-row">
                 <span class="upos-cart-item-qty">
+                    @if(($item['mode'] ?? '') === 'short_box')
+                        1 × {{ number_format($item['price']) }}
+                    @else
                     {{ \App\Models\ProductSellUnit::quantityLabel((int) $item['qty'], $item['mode'] === 'box', $item['unit_name'] ?? null) }}
                     × {{ number_format($item['price']) }}
+                    @endif
                 </span>
                 <span class="upos-cart-item-total">{{ number_format($item['line_total']) }}</span>
             </div>

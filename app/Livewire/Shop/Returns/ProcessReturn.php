@@ -290,6 +290,10 @@ class ProcessReturn extends Component
             $saleItem = $sale->items->firstWhere('id', $saleItemId);
             if ($saleItem) {
                 $product   = $saleItem->product;
+                if ($saleItem->isSpecialSale()) {
+                    $this->toast('error', "{$product->name} was a special sale (short box or damaged item at a reduced price). It is final and can't be returned.");
+                    return;
+                }
                 $ipb       = max(1, (int) ($product->items_per_box ?? 1));
                 $soldTotal = max(1, (int) $saleItem->quantity_sold);
 

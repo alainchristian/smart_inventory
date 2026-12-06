@@ -134,6 +134,9 @@ Route::middleware(['auth', CheckRole::class . ':owner'])->prefix('owner')->name(
         Route::get('/{box}', function ($box) { return view('owner.boxes.show', ['boxId' => $box]); })->name('show');
     });
 
+    // Opened boxes with missing pieces, priced to sell as one unit
+    Route::get('/short-boxes', fn () => view('owner.short-boxes.index'))->name('short-boxes');
+
     // Stock intake
     Route::get('/inventory/receive', fn () => view('owner.inventory.receive'))->name('inventory.receive');
 

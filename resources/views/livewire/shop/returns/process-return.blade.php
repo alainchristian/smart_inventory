@@ -385,6 +385,9 @@
                                                 <div style="font-size:13px;font-weight:700">{{ $saleItem->product->name ?? 'Unknown' }}</div>
                                                 <div style="font-size:11px;color:var(--text-dim);margin-top:2px">
                                                     {{ $_soldAs }} · {{ $_ipb }} items/box
+                                                    @if($saleItem->isSpecialSale())
+                                                        · <span style="color:var(--amber);font-weight:700">special sale — final, can't be returned</span>
+                                                    @endif
                                                     @if($_retPcs > 0)
                                                         · <span style="color:{{ $_retPcs >= $_isold ? 'var(--red)' : 'var(--amber)' }};font-weight:700">{{ $_retPcs >= $_isold ? 'already returned in full' : $_retPcs . ' already returned' }}</span>
                                                     @endif

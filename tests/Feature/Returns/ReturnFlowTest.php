@@ -399,6 +399,20 @@ class ReturnFlowTest extends TestCase
         $this->assertNotNull($r->items()->first()->replacement_box_id);
     }
 
+    public function test_an_exchange_that_opens_a_sealed_box_leaves_a_short_box_with_its_reason(): void
+    {
+        $this->box($this->plates, 24);
+        $cupBox = $this->box($this->cups, 24);
+        $sale = $this->sell(['qty' => 2, 'price' => 500]);
+
+        $r = $this->exchange($sale, $this->cups->id);
+
+        $box = Box::find($cupBox);
+        $this->assertSame(22, (int) $box->items_remaining);
+        $this->assertStringContainsString($r->return_number, (string) $box->short_reason);
+        $this->assertTrue(app(\App\Services\Sales\ShortBoxService::class)->isShort($box));
+    }
+
     public function test_an_exchange_for_something_worth_a_different_amount_is_refused(): void
     {
         $this->box($this->plates, 24);

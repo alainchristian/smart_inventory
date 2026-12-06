@@ -1,0 +1,160 @@
+<?php
+
+namespace Tests\Feature\Sales;
+
+use App\Livewire\Owner\Inventory\ShortBoxes;
+use App\Models\Box;
+use App\Models\DailySession;
+use App\Models\Product;
+use App\Models\User;
+use App\Services\Returns\ReturnService;
+use App\Services\Sales\SaleService;
+use App\Services\Sales\ShortBoxService;
+use App\Services\SettingsService;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\DB;
+use Livewire\Livewire;
+use Tests\TestCase;
+
+/** Short boxes: owner prices an opened box, a shop sells it as one final sale. */
+class ShortBoxTest extends TestCase
+{
+    use DatabaseTransactions;
+
+    private int $shopId;
+    private User $seller;
+    private User $owner;
+    private Product $plates;   // 24 per box, 500 a piece, 11,000 a box, cost 300
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $u = uniqid();
+        $now = now()->toDateTimeString();
+        $wh = DB::table('warehouses')->insertGetId(['name' => "WH $u", 'code' => 'W' . substr($u, -8), 'created_at' => $now, 'updated_at' => $now]);
+        $this->shopId = DB::table('shops')->insertGetId([
+            'name' => "Shop $u", 'code' => 'S' . substr($u, -8), 'is_active' => true, 'default_warehouse_id' => $wh, 'created_at' => $now, 'updated_at' => $now,
+        ]);
+        $this->seller = User::forceCreate(['name' => 'Seller', 'email' => "sb$u@example.test", 'password' => 'x', 'is_active' => true, 'must_change_password' => false,
+            'role' => 'shop_manager', 'location_type' => 'shop', 'location_id' => $this->shopId]);
+        $this->owner = User::forceCreate(['name' => 'Owner', 'email' => "sbo$u@example.test", 'password' => 'x', 'is_active' => true, 'must_change_password' => false, 'role' => 'owner']);
+        DailySession::forceCreate(['shop_id' => $this->shopId, 'session_date' => business_today()->toDateString(), 'status' => 'open',
+            'opening_balance' => 0, 'opened_by' => $this->seller->id, 'opened_at' => now()]);
+        $cat = DB::table('categories')->insertGetId(['name' => "K $u", 'code' => 'K' . substr($u, -8), 'created_at' => $now, 'updated_at' => $now]);
+        $s = app(SettingsService::class);
+        $s->set('allow_individual_item_sales', true);
+        $s->set('individual_sale_category_ids', [$cat]);
+        $this->plates = Product::forceCreate(['sku' => 'PL' . $u, 'name' => "Plate $u", 'items_per_box' => 24, 'category_id' => $cat,
+            'purchase_price' => 300, 'selling_price' => 500, 'box_selling_price' => 11000, 'is_active' => true, 'low_stock_threshold' => 10, 'reorder_point' => 20]);
+    }
+
+    private function box(int $remaining): Box
+    {
+        $id = DB::table('boxes')->insertGetId([
+            'product_id' => $this->plates->id, 'box_code' => 'B' . uniqid(), 'items_total' => 24, 'items_remaining' => $remaining,
+            'status' => $remaining >= 24 ? 'full' : 'partial', 'location_type' => 'shop', 'location_id' => $this->shopId,
+            'received_by' => $this->seller->id, 'received_at' => '2026-01-01', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        return Box::find($id);
+    }
+
+    private function sellShort(Box $box, int $price): \App\Models\Sale
+    {
+        $this->actingAs($this->seller);
+        return (new SaleService())->createMixedSale([
+            'shop_id'  => $this->shopId,
+            'payments' => [['method' => 'cash', 'amount' => $price, 'reference' => null]],
+            'items'    => [['product_id' => $this->plates->id, 'source' => 'shop', 'source_id' => $this->shopId, 'mode' => 'short_box',
+                'box_id' => $box->id, 'qty' => 1, 'price' => 1, 'items_per_box' => 24, 'price_modified' => false]],
+        ]);
+    }
+
+    public function test_suggested_price_is_proportional_and_only_the_owner_can_offer(): void
+    {
+        $box = $this->box(18);
+        $svc = app(ShortBoxService::class);
+        $this->assertTrue($svc->isShort($box));
+        $this->assertSame(8250, $svc->suggestedPrice($box));   // 11,000 × 18 / 24
+
+        try {
+            $svc->offer($box, 8000, $this->seller);
+            $this->fail('shop manager must not set prices');
+        } catch (\DomainException $e) {
+            $this->assertStringContainsString('owner', $e->getMessage());
+        }
+        $svc->offer($box, 8000, $this->owner);
+        $this->assertTrue($svc->isOffered($box->fresh()));
+    }
+
+    public function test_sold_at_the_owners_price_not_the_browsers_and_is_logged(): void
+    {
+        $box = $this->box(18);
+        app(ShortBoxService::class)->offer($box, 8000, $this->owner);
+
+        $sale = $this->sellShort($box, 8000);
+
+        $line = $sale->items()->firstOrFail();
+        $this->assertSame(8000, (int) $sale->total);
+        $this->assertSame(8000, (int) $line->line_total);
+        $this->assertSame('short_box', $line->special_kind);
+        $this->assertSame(18, (int) $line->quantity_sold);
+        $this->assertFalse((bool) $sale->has_price_override);
+        $this->assertSame(0, (int) $box->fresh()->items_remaining);
+        $this->assertNull($box->fresh()->short_sale_price);
+    }
+
+    public function test_an_offer_goes_stale_when_the_box_changes(): void
+    {
+        $box = $this->box(18);
+        app(ShortBoxService::class)->offer($box, 8000, $this->owner);
+        DB::table('boxes')->where('id', $box->id)->update(['items_remaining' => 15]);
+
+        $this->assertFalse(app(ShortBoxService::class)->isOffered($box->fresh()));
+        $this->expectException(\DomainException::class);
+        $this->sellShort($box, 8000);
+    }
+
+    public function test_an_unpriced_box_cannot_be_sold_as_a_short_box(): void
+    {
+        $box = $this->box(18);
+        $this->expectException(\DomainException::class);
+        $this->sellShort($box, 5000);
+    }
+
+    public function test_a_special_sale_cannot_be_returned(): void
+    {
+        $box = $this->box(18);
+        app(ShortBoxService::class)->offer($box, 8000, $this->owner);
+        $sale = $this->sellShort($box, 8000);
+        $item = $sale->items()->first();
+
+        $this->expectException(\DomainException::class);
+        $this->expectExceptionMessage('final');
+        app(ReturnService::class)->processReturn([
+            'shop_id' => $this->shopId, 'sale_id' => $sale->id, 'reason' => 'customer_request', 'refund_method' => 'cash',
+            'items' => [['original_sale_item_id' => $item->id, 'mode' => 'item', 'qty' => 18, 'qty_damaged' => 0]],
+        ], $this->seller);
+    }
+
+    public function test_owner_page_sets_prices_and_shop_managers_are_refused(): void
+    {
+        $box = $this->box(18);
+
+        Livewire::actingAs($this->owner)->test(ShortBoxes::class)
+            ->call('openPrice', $box->id)->assertSet('price', '8250')
+            ->set('price', '9000')->call('savePrice')->assertSet('pricingId', null);
+        $this->assertSame(9000, (int) $box->fresh()->short_sale_price);
+
+        Livewire::actingAs($this->owner)->test(ShortBoxes::class)->call('withdraw', $box->id);
+        $this->assertNull($box->fresh()->short_sale_price);
+
+        Livewire::actingAs($this->seller)->test(ShortBoxes::class)->assertForbidden();
+    }
+
+    public function test_price_may_not_exceed_a_full_box(): void
+    {
+        $box = $this->box(18);
+        $this->expectException(\DomainException::class);
+        app(ShortBoxService::class)->offer($box, 12000, $this->owner);
+    }
+}

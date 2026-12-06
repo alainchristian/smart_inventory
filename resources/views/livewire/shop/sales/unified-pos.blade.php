@@ -76,6 +76,18 @@
 .upos-scanner-close:hover { border-color:var(--red); color:var(--red) }
 
 /* ── Held sales strip ───────────────────────────────────────────────────── */
+.upos-sb-strip { background:var(--surface); border:none; box-shadow:var(--shadow-card); border-radius:var(--r); padding:12px 14px }
+.upos-sb-head { display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; margin-bottom:10px }
+.upos-sb-title { font-size:13px; font-weight:700; color:var(--text) }
+.upos-sb-sub { font-size:11px; color:var(--text-dim) }
+.upos-sb-list { display:flex; flex-direction:column; gap:6px }
+.upos-sb-item { display:flex; align-items:center; gap:10px; padding:8px 10px; border-radius:var(--rsm); background:var(--bg) }
+.upos-sb-name { font-size:13px; font-weight:600; color:var(--text); min-width:0 }
+.upos-sb-meta { font-size:11px; color:var(--text-dim); margin-top:1px }
+.upos-sb-price { font-family:var(--mono); font-size:13px; font-weight:700; color:var(--text); white-space:nowrap }
+.upos-sb-add { padding:5px 12px; border-radius:20px; font-size:11px; font-weight:700; border:none; cursor:pointer; background:var(--accent-dim); color:var(--accent); white-space:nowrap }
+.upos-sb-add:hover { background:var(--accent-glow) }
+.upos-sb-add:disabled { opacity:.5; cursor:default }
 .upos-held-strip { background:var(--surface); border:none; box-shadow:var(--shadow-card); border-radius:var(--r); padding:12px 14px }
 .upos-held-header { display:flex; align-items:center; justify-content:space-between; margin-bottom:10px }
 .upos-held-title { font-size:13px; font-weight:700; color:var(--text) }
@@ -479,6 +491,29 @@
     {{-- Poll only when there are pending unapproved held sales --}}
     @if(collect($heldSales)->contains('is_approved', false))
     <div wire:poll.5000ms="checkApprovals" style="display:none"></div>
+    @endif
+
+    {{-- Short boxes: opened boxes the owner priced to sell as one unit --}}
+    @php $shortToShow = collect($shortBoxes)->reject(fn ($b) => collect($cart)->contains('box_id', $b['id']))->values(); @endphp
+    @if($stockFilter !== 'warehouse' && $shortToShow->isNotEmpty())
+    <div class="upos-sb-strip">
+        <div class="upos-sb-head">
+            <span class="upos-sb-title">{{ __('Short boxes') }} ({{ $shortToShow->count() }})</span>
+            <span class="upos-sb-sub">{{ __('Opened boxes with pieces missing, sold as one at a fixed price. Final sale.') }}</span>
+        </div>
+        <div class="upos-sb-list">
+            @foreach($shortToShow as $sb)
+            <div class="upos-sb-item" wire:key="sb-{{ $sb['id'] }}">
+                <div style="flex:1;min-width:0">
+                    <div class="upos-sb-name">{{ $sb['name'] }}</div>
+                    <div class="upos-sb-meta">{{ __(':pieces of :size pieces', ['pieces' => $sb['pieces'], 'size' => $sb['box_size']]) }}@if($sb['reason']) · {{ $sb['reason'] }}@endif</div>
+                </div>
+                <span class="upos-sb-price">{{ number_format($sb['price']) }} <span style="font-size:10px;font-weight:500;color:var(--text-dim)">RWF</span></span>
+                <button type="button" class="upos-sb-add" wire:click="addShortBox({{ $sb['id'] }})" wire:loading.attr="disabled" wire:target="addShortBox({{ $sb['id'] }})">{{ __('Add') }}</button>
+            </div>
+            @endforeach
+        </div>
+    </div>
     @endif
 
     {{-- Stock grid --}}

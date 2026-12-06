@@ -37,6 +37,9 @@ class UnifiedPos extends Component
     public string $searchQuery  = '';
     public string $stockFilter  = 'all';  // 'all' | 'shop' | 'warehouse'
     public array $shopStock     = [];
+
+    /** Opened boxes the owner has priced to be sold as one unit (see ShortBoxService). */
+    public array $shortBoxes    = [];
     public array $warehouseStock = [];
     public string $barcodeInput = '';
     public bool $scanningEnabled = true;
@@ -256,6 +259,69 @@ class UnifiedPos extends Component
         if (!$this->shopId) return;
         $this->loadShopStock();
         $this->loadWarehouseStock();
+        $this->loadShortBoxes();
+    }
+
+    private function loadShortBoxes(): void
+    {
+        $shop = \App\Models\Shop::find($this->shopId);
+
+        $this->shortBoxes = app(\App\Services\Sales\ShortBoxService::class)->offeredForShop((int) $this->shopId)
+            ->filter(fn ($b) => ! $shop || $shop->sellsProduct($b->product))
+            ->map(fn ($b) => [
+                'id'            => $b->id,
+                'product_id'    => $b->product_id,
+                'name'          => $b->product->name,
+                'sku'           => $b->product->sku,
+                'category'      => $b->product->category?->name ?? '',
+                'pieces'        => (int) $b->items_remaining,
+                'box_size'      => (int) $b->items_total,
+                'price'         => (int) $b->short_sale_price,
+                'reason'        => $b->short_reason,
+                'items_per_box' => (int) $b->product->items_per_box,
+            ])->values()->all();
+    }
+
+    /** Put an offered short box in the cart as one line, at the owner's price. */
+    public function addShortBox(int $boxId): void
+    {
+        $box = collect($this->shortBoxes)->firstWhere('id', $boxId);
+        if (! $box) {
+            $this->dispatch('notification', ['type' => 'error', 'message' => __('That short box is no longer on offer.')]);
+            $this->loadShortBoxes();
+            return;
+        }
+        if (collect($this->cart)->contains('box_id', $boxId)) {
+            $this->dispatch('notification', ['type' => 'info', 'message' => __('That short box is already in the cart.')]);
+            return;
+        }
+
+        $this->cart[] = [
+            'product_id'                => $box['product_id'],
+            'product_name'              => $box['name'],
+            'sku'                       => $box['sku'] ?? '',
+            'category'                  => $box['category'] ?? '',
+            'source'                    => 'shop',
+            'source_id'                 => $this->shopId,
+            'source_name'               => $this->shopName,
+            'mode'                      => \App\Services\Sales\ShortBoxService::KIND,
+            'box_id'                    => $boxId,
+            'unit_size'                 => $box['pieces'],
+            'unit_name'                 => \App\Services\Sales\ShortBoxService::UNIT_NAME . ' (' . $box['pieces'] . ' of ' . $box['box_size'] . ')',
+            'items_per_box'             => $box['items_per_box'],
+            'qty'                       => 1,
+            'price'                     => $box['price'],
+            'line_total'                => $box['price'],
+            'price_modified'            => false,
+            'price_modification_reason' => null,
+            'is_full_box'               => false,
+            'quantity'                  => 1,
+            'original_price'            => $box['price'],
+            'requires_owner_approval'   => false,
+        ];
+
+        $this->calculateCartTotal();
+        $this->dispatch('notification', ['type' => 'success', 'message' => __('Short box added — final sale at :price RWF', ['price' => number_format($box['price'])])]);
     }
 
     /** Categories this shop sells (Shop::sellableCategoryIds; null = everything). */
@@ -746,6 +812,11 @@ class UnifiedPos extends Component
 
         $item   = $this->cart[$index];
         $source = $item['source'] ?? 'shop';
+
+        if (($item['mode'] ?? '') === \App\Services\Sales\ShortBoxService::KIND) {
+            $this->dispatch('notification', ['type' => 'info', 'message' => __('A short box has a fixed price and quantity. Remove it to take it out.')]);
+            return;
+        }
 
         if ($source === 'shop') {
             $product = Product::with('category')->findOrFail($item['product_id']);
@@ -1428,6 +1499,7 @@ class UnifiedPos extends Component
                     'price'                     => (int) $item['price'],
                     'price_modified'            => $item['price_modified'] ?? false,
                     'price_modification_reason' => $item['price_modification_reason'] ?? null,
+                    'box_id'                    => $item['box_id'] ?? null,
                 ];
             })->toArray();
 

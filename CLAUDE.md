@@ -3087,3 +3087,30 @@ made with the user's "go with your best option":
 - **Production:** run `php artisan migrate --force` (migration
   `2026_12_08_000001`) before deploying this.
 Tests: `tests/Feature/Returns/ReturnFlowTest.php` (26).
+
+---
+
+## Short boxes — special sale of an opened box with pieces missing (2026-12-09)
+
+An exchange that opens a sealed box leaves an opened box with pieces missing.
+The owner can price it so a shop sells it as ONE unit.
+- **Rules (user):** owner only sets the price; shop managers sell at exactly that
+  price; the sale is **final** (no returns); suggested price is proportional
+  (box rate × pieces left ÷ box size), the owner may go lower (warned below cost).
+- `App\Services\Sales\ShortBoxService`: `isShort` / `isOffered` / `suggestedPrice` /
+  `offer` / `withdraw` / `sellInSale`. `boxes.short_*` columns hold reason + offer.
+  An offer is valid only while `short_offer_pieces == items_remaining`, so any
+  loose sale or return silently cancels it. `ReturnService::takeFromShop` records
+  *why* a sealed box was opened (`noteOpened`); a refilled-to-full box is cleared.
+- **Sale:** `createMixedSale` handles `mode = 'short_box'` first (price read from
+  the box, never the browser). `sale_items` row is pack-shaped (qty in pieces,
+  price per "pack" = the whole box), `sell_unit_name = 'Short box'`,
+  `special_kind = 'short_box'`, not a price override.
+- **Final sale:** `ReturnService::resolveLines` and `ProcessReturn::toggleItem`
+  refuse any `SaleItem::isSpecialSale()` line.
+- **UI:** owner page `owner.short-boxes` (`Owner\Inventory\ShortBoxes`, prefix `sb-`,
+  sidebar link under All Boxes); POS "Short boxes" strip + `addShortBox()`
+  (`UnifiedPos::$shortBoxes`), cart lines can't be edited.
+- Not done yet: damaged-goods clearance (`special_kind = 'damaged_clearance'`),
+  special-sale tags in Sales History / Price Audit / Daily Report.
+Tests: `tests/Feature/Sales/ShortBoxTest.php`, exchange case in `ReturnFlowTest`.

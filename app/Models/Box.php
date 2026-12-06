@@ -27,6 +27,13 @@ class Box extends Model
         'batch_number',
         'expiry_date',
         'damage_notes',
+        'short_reason',
+        'short_ref_type',
+        'short_ref_id',
+        'short_sale_price',
+        'short_offer_pieces',
+        'short_offered_by',
+        'short_offered_at',
     ];
 
     protected $casts = [
@@ -36,6 +43,8 @@ class Box extends Model
         'items_remaining' => 'integer',
         'received_at' => 'datetime',
         'expiry_date' => 'date',
+        'short_sale_price' => 'integer',
+        'short_offered_at' => 'datetime',
     ];
 
     // Relationships

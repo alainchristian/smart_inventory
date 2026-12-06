@@ -445,6 +445,9 @@ class ReturnService
                 throw new \DomainException('One of the chosen items is not on this sale.');
             }
             $product = $saleItem->product;
+            if ($saleItem->isSpecialSale()) {
+                throw new \DomainException("{$product->name} was bought as a special sale (short box or damaged item at a reduced price). Those are final: they can't be returned.");
+            }
             $ipb     = max(1, (int) $product->items_per_box);
             $sold    = max(1, (int) $saleItem->quantity_sold);
             $done    = $returned[$saleItem->id] ?? ['pieces' => 0, 'refunded' => 0];
@@ -629,6 +632,9 @@ class ReturnService
         $box->items_remaining = $before + $add;
         $box->status = $box->items_remaining >= $box->items_total ? BoxStatus::FULL : BoxStatus::PARTIAL;
         $box->save();
+        if ($box->status === BoxStatus::FULL) {
+            app(\App\Services\Sales\ShortBoxService::class)->clear($box);   // whole again: no longer short
+        }
 
         $this->logReturnMovement($box, $add, $return, $by, "Return: {$return->return_number}", "Returned {$add} items. Remaining: {$before} → {$box->items_remaining}");
 
@@ -676,7 +682,14 @@ class ReturnService
                 break;
             }
             $take = min($need, (int) $box->items_remaining);
+            $wasSealed = $box->status === BoxStatus::FULL;
             $box->consumeItems($take, "Exchange replacement for return: {$return->return_number}", $return->id, 'return');
+            if ($wasSealed && $box->status === BoxStatus::PARTIAL) {
+                // Remember why this box is now short, so the owner can offer it as a short box
+                app(\App\Services\Sales\ShortBoxService::class)->noteOpened(
+                    $box, "Opened for exchange {$return->return_number} ({$take} given to the customer)", 'return', $return->id
+                );
+            }
             $first ??= $box->id;
             $need -= $take;
         }

@@ -32,6 +32,7 @@ class Topbar extends Component
         'owner.expense-categories.index'     => 'Expense Categories',
         'owner.boxes.index'                  => 'All Boxes',
         'owner.boxes.show'                   => 'Box Details',
+        'owner.short-boxes'                  => 'Short Boxes',
         'owner.inventory.receive'            => 'Receive Stock',
         'owner.customers.index'              => 'Customers',
         'owner.users.index'                  => 'Users',
