@@ -3020,3 +3020,12 @@ section has one). Every row: started + came in − went out ± moved = balance.
   ("MoMo and bank start from 0 because no real balance is recorded").
 - All locations first, shops behind "Show N locations" (screen); print / PDF list all.
 - Test: `MoneyTrailTest::test_accounts_table_reads_left_to_right_and_adds_up`.
+
+### Shop manager's Daily Report on a phone (2026-12-07)
+Reviewed at 390px (iframe wrapper on the app's own origin; a temporary preview
+route, removed). Fixed: **Where the money is** keeps the account name frozen on
+the left and **Balance frozen on the right** while the middle columns scroll
+(`.mt-acct`; section and "Moved:" rows opt out of the sticky cells); headings
+wrap, figures are 12.5px. **Inventory Snapshot** fits its three number columns
+on a phone (category names and headings wrap). Tables still scroll sideways
+rather than collapse (user rule). Not checked on a phone: print / PDF.

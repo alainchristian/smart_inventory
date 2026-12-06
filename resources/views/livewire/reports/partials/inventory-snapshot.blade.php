@@ -54,7 +54,11 @@
 .isn-sub { display:block;font-weight:500;font-size:10.5px;font-weight:500;color:var(--text-dim);margin-top:2px;font-family:inherit; }
 @media (max-width:640px) {
     .isn-head { padding:12px 14px; }
-    .isn-tbl th, .isn-tbl td { padding-left:12px;padding-right:12px; }
+    .isn-tbl th, .isn-tbl td { padding-left:8px;padding-right:8px; }
+    /* fit three number columns on a phone: names and headings may wrap */
+    .isn-tbl { width:100%; }
+    .isn-tbl th { white-space:normal;line-height:1.25;vertical-align:bottom; }
+    .isn-tbl td:first-child { white-space:normal;min-width:96px; }
 }
 </style>
 @php $isnPair = count($groups) > 1; @endphp

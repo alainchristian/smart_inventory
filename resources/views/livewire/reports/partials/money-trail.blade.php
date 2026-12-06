@@ -57,6 +57,18 @@
 .mt-too-long { padding:20px;font-size:13px;color:var(--text-dim) }
 @media (max-width:900px) { .mt-credit { grid-template-columns:repeat(2,minmax(0,1fr)) } .mt-credit > div:nth-child(odd) { border-left:none } .mt-credit > div { border-top:1px solid var(--border) } }
 @media (max-width:640px) { .mt-head, .mt-notes, .mt-credit > div { padding-left:12px;padding-right:12px } .mt-table th, .mt-table td { padding-left:10px;padding-right:10px } }
+/* Phones: the table scrolls sideways, but the account name stays on the left and Balance on the right */
+@media (max-width:640px) {
+    .mt-table th:first-child, .mt-table td:first-child { position:sticky;left:0;z-index:1;background:var(--surface);min-width:64px }
+    .mt-acct th, .mt-acct td { padding-left:8px;padding-right:8px }
+    .mt-acct .mt-v { font-size:12.5px }
+    .mt-acct { min-width:0;width:max-content }
+    .mt-acct th { white-space:normal;line-height:1.25;vertical-align:bottom;max-width:84px }
+    .mt-acct th:last-child, .mt-acct td:last-child { position:sticky;right:0;z-index:1;background:var(--surface);box-shadow:-8px 0 8px -8px rgba(0,0,0,.25) }
+    .mt-table tr.mt-sec td, .mt-table tr.mt-moves td { position:static;box-shadow:none;min-width:0 }
+    .mt-table tr.mt-sec td { background:var(--surface2) }
+    .mt-table tr.mt-moves td { background:var(--surface) }
+}
 </style>
 
 @if($trail['too_long'])
@@ -87,8 +99,8 @@
         </div>
     </div>
     @php $mtCols2 = $mtSvc->accountColumns($mtBlocks); @endphp
-    <div class="mt-scroll">
-    <table class="mt-table">
+    <div class="mt-scroll m-scroll">
+    <table class="mt-table mt-acct">
         <thead><tr><th>Account</th>@foreach($mtCols2 as $k => $label)<th>{{ $label }}</th>@endforeach</tr></thead>
         <tbody>
             @foreach($mtBlocks as $b)
