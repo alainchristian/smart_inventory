@@ -1,0 +1,156 @@
+<?php
+
+namespace Tests\Feature\Reports;
+
+use App\Models\ChannelBalanceEntry;
+use App\Models\DailySession;
+use App\Models\User;
+use App\Services\DayClose\MoneyTrailService;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\DB;
+use Tests\TestCase;
+
+/** "Where the money is": every channel from opening to closing, owner-only facts included. */
+class MoneyTrailTest extends TestCase
+{
+    use DatabaseTransactions;
+
+    private int $shopId;
+    private int $userId;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $u = uniqid();
+        $this->shopId = DB::table('shops')->insertGetId(['name' => "Trail $u", 'code' => 'T' . substr($u, -8), 'is_active' => true, 'created_at' => now(), 'updated_at' => now()]);
+        $this->userId = User::forceCreate(['name' => 'Trail', 'email' => "tr$u@example.test", 'password' => 'x', 'role' => 'owner'])->id;
+    }
+
+    private function day(string $date, int $opening, array $sale, array $close = []): void
+    {
+        $session = DailySession::forceCreate([
+            'shop_id' => $this->shopId, 'session_date' => $date, 'opening_balance' => $opening,
+            'opened_by' => $this->userId, 'opened_at' => $date . ' 05:00:00',
+            'status' => $close ? 'closed' : 'open',
+        ] + ($close ? ['closed_by' => $this->userId, 'closed_at' => $date . ' 16:00:00'] + $close : []));
+
+        $at = \Carbon\Carbon::parse("$date 10:00", config('tenant.timezone'))->utc();
+        $total = array_sum($sale);
+        $id = DB::table('sales')->insertGetId([
+            'sale_number' => 'T-' . uniqid(), 'shop_id' => $this->shopId, 'sold_by' => $this->userId, 'sale_date' => $at,
+            'subtotal' => $total, 'total' => $total, 'payment_method' => array_key_first($sale), 'type' => 'individual_items',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        foreach ($sale as $method => $amount) {
+            DB::table('sale_payments')->insert(['sale_id' => $id, 'payment_method' => $method, 'amount' => $amount, 'created_at' => now(), 'updated_at' => now()]);
+        }
+    }
+
+    private function entry(string $channel, string $kind, string $date, int $amount): void
+    {
+        ChannelBalanceEntry::create(['shop_id' => $this->shopId, 'channel' => $channel, 'kind' => $kind, 'entry_date' => $date, 'amount' => $amount, 'recorded_by' => $this->userId]);
+    }
+
+    private function trail(string $from, string $to): array
+    {
+        return app(MoneyTrailService::class)->build($this->shopId, $from, $to)['shops'][$this->shopId];
+    }
+
+    private function assertBalances(array $block): void
+    {
+        foreach ($block['channels'] as $name => $r) {
+            $this->assertSame(
+                $r['opening'] + $r['in'] - $r['out'] - $r['moved'] - $r['passed'] - $r['owner_direct'] + $r['adjust'] + $r['unexplained'],
+                $r['closing'],
+                "$name does not add up",
+            );
+        }
+    }
+
+    private function twoDays(): void
+    {
+        $this->entry('momo', 'count', '2020-03-31', 100000);
+        $this->day('2020-04-01', 10000, ['cash' => 50000, 'mobile_money' => 20000, 'card' => 5000, 'credit' => 7000], [
+            'expected_cash' => 60000, 'actual_cash_counted' => 60000, 'cash_variance' => 0, 'cash_retained' => 20000,
+            'momo_settled' => 20000, 'card_settled' => 5000,
+        ]);
+        $this->day('2020-04-02', 20000, ['mobile_money' => 10000], [
+            'expected_cash' => 20000, 'actual_cash_counted' => 20000, 'cash_variance' => 0, 'cash_retained' => 20000,
+            'momo_settled' => 0,
+        ]);
+    }
+
+    public function test_one_day_follows_each_channel_from_opening_to_closing(): void
+    {
+        $this->twoDays();
+        $b = $this->trail('2020-04-01', '2020-04-01');
+
+        $this->assertEquals(["opening" => 10000, "in" => 50000, "unexplained" => 0, "passed" => 40000, "closing" => 20000],
+            array_intersect_key($b['channels']['cash'], array_flip(['opening', 'in', 'passed', 'closing', 'unexplained'])));
+        // MoMo started from the owner's confirmed 100,000 and everything that came in was passed on
+        $this->assertSame(100000, $b['channels']['momo']['opening']);
+        $this->assertSame(20000, $b['channels']['momo']['in']);
+        $this->assertSame(100000, $b['channels']['momo']['closing']);
+        $this->assertTrue($b['channels']['momo']['anchored']);
+        $this->assertFalse($b['channels']['bank']['anchored']);
+        $this->assertSame(7000, $b['credit']['given']);
+        $this->assertBalances($b);
+    }
+
+    public function test_a_count_below_expected_shows_as_not_explained_until_the_owner_records_a_withdrawal(): void
+    {
+        $this->twoDays();
+        $this->entry('momo', 'count', '2020-04-02', 105000); // expected 110,000
+
+        $b = $this->trail('2020-04-01', '2020-04-02');
+        $this->assertSame(-5000, $b['channels']['momo']['unexplained']);
+        $this->assertSame(105000, $b['channels']['momo']['closing']);
+        $this->assertBalances($b);
+
+        // The owner remembers: they took 5,000 out themselves
+        $this->entry('momo', 'owner_withdrawal', '2020-04-02', 5000);
+        $b = $this->trail('2020-04-01', '2020-04-02');
+        $this->assertSame(0, $b['channels']['momo']['unexplained']);
+        $this->assertSame(5000, $b['channels']['momo']['owner_direct']);
+        $this->assertSame(105000, $b['channels']['momo']['closing']);
+        $this->assertBalances($b);
+    }
+
+    public function test_the_balance_carries_into_a_later_period(): void
+    {
+        $this->twoDays();
+        $this->entry('momo', 'owner_withdrawal', '2020-04-02', 5000);
+
+        // Day 2 on its own opens with day 1's closing, not with zero
+        $b = $this->trail('2020-04-02', '2020-04-02');
+        $this->assertSame(100000, $b['channels']['momo']['opening']);
+        $this->assertSame(105000, $b['channels']['momo']['closing']);
+        $this->assertSame(20000, $b['channels']['cash']['opening']);
+        $this->assertBalances($b);
+    }
+
+    public function test_without_any_count_the_first_one_sets_the_starting_balance(): void
+    {
+        $this->day('2020-05-01', 0, ['mobile_money' => 20000], ['expected_cash' => 0, 'actual_cash_counted' => 0, 'cash_variance' => 0, 'cash_retained' => 0, 'momo_settled' => 0]);
+        $b = $this->trail('2020-05-01', '2020-05-01');
+        $this->assertFalse($b['channels']['momo']['anchored']);
+        $this->assertSame(0, $b['channels']['momo']['opening']);
+        $this->assertSame(20000, $b['channels']['momo']['closing']);
+
+        $this->entry('momo', 'count', '2020-05-01', 50000);
+        $b = $this->trail('2020-05-01', '2020-05-01');
+        $this->assertSame(30000, $b['channels']['momo']['opening']);   // 50,000 − the 20,000 that came in
+        $this->assertSame(0, $b['channels']['momo']['unexplained']);
+        $this->assertSame(50000, $b['channels']['momo']['closing']);
+        $this->assertBalances($b);
+    }
+
+    public function test_a_cash_shortage_is_not_explained_cash(): void
+    {
+        $this->day('2020-06-01', 1000, ['cash' => 9000], ['expected_cash' => 10000, 'actual_cash_counted' => 9500, 'cash_variance' => -500, 'cash_retained' => 9500]);
+        $b = $this->trail('2020-06-01', '2020-06-01');
+        $this->assertSame(-500, $b['channels']['cash']['unexplained']);
+        $this->assertSame(9500, $b['channels']['cash']['closing']);
+        $this->assertBalances($b);
+    }
+}

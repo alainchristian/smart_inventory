@@ -118,6 +118,12 @@ class DailyReport extends Component
         return app(DailySessionService::class)->getCurrentCashPosition($shopId);
     }
 
+    /** Each channel from opening to closing for this shop. */
+    public function getMoneyTrailProperty(): array
+    {
+        return app(\App\Services\DayClose\MoneyTrailService::class)->build(auth()->user()->location_id, $this->dateFrom, $this->dateTo);
+    }
+
     public function getReconciliationProperty(): \Illuminate\Support\Collection
     {
         return app(DailySessionService::class)->getCashReconciliation(auth()->user()->location_id, $this->dateFrom, $this->dateTo);
@@ -146,6 +152,7 @@ class DailyReport extends Component
             'cashRegister' => $this->cashRegister,
             'position'     => $this->position,
             'reconciliation' => $this->reconciliation,
+            'moneyTrail'     => $this->viewMode === 'summary' ? $this->moneyTrail : null,
             'comparison'     => $this->comparison,
             'checks'         => $this->checks,
             'inventorySnapshot' => $this->inventorySnapshot,

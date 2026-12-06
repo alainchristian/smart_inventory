@@ -362,6 +362,11 @@
     </div>
 </div>
 
+{{-- Where the money is: right after the Summary --}}
+@if(! empty($moneyTrail))
+    @include('livewire.reports.partials.money-trail', ['trail' => $moneyTrail, 'canRecord' => false])
+@endif
+
 {{-- Sold by Product — boxes AND loose items/packs combined per product, so
      the Total here always reconciles with Total Sales above (previously
      this only ever counted full-box lines, so any day with individual-item

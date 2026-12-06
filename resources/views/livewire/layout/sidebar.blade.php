@@ -251,6 +251,11 @@
                                   {{ request()->routeIs('owner.finance.overview') ? 'bg-[var(--accent-dim)] text-[var(--accent)]' : 'text-[var(--text-dim)] hover:bg-[var(--surface2)] hover:text-[var(--text)]' }}">
                             {{ __('Finance Overview') }}
                         </a>
+                        <a href="{{ route('owner.finance.balances') }}" wire:navigate
+                           class="block px-4 py-1.5 text-[13px] rounded-lg transition-colors
+                                  {{ request()->routeIs('owner.finance.balances') ? 'bg-[var(--accent-dim)] text-[var(--accent)]' : 'text-[var(--text-dim)] hover:bg-[var(--surface2)] hover:text-[var(--text)]' }}">
+                            {{ __('MoMo & Bank Balances') }}
+                        </a>
                         <a href="{{ route('owner.finance.income-statement') }}" wire:navigate
                            class="block px-4 py-1.5 text-[13px] rounded-lg transition-colors
                                   {{ request()->routeIs('owner.finance.income-statement') ? 'bg-[var(--accent-dim)] text-[var(--accent)]' : 'text-[var(--text-dim)] hover:bg-[var(--surface2)] hover:text-[var(--text)]' }}">
@@ -477,6 +482,11 @@
                            class="block px-4 py-1.5 text-[13px] rounded-lg transition-colors
                                   {{ request()->routeIs('owner.finance.overview') ? 'bg-[var(--accent-dim)] text-[var(--accent)]' : 'text-[var(--text-dim)] hover:bg-[var(--surface2)] hover:text-[var(--text)]' }}">
                             {{ __('Finance Overview') }}
+                        </a>
+                        <a href="{{ route('owner.finance.balances') }}" wire:navigate
+                           class="block px-4 py-1.5 text-[13px] rounded-lg transition-colors
+                                  {{ request()->routeIs('owner.finance.balances') ? 'bg-[var(--accent-dim)] text-[var(--accent)]' : 'text-[var(--text-dim)] hover:bg-[var(--surface2)] hover:text-[var(--text)]' }}">
+                            {{ __('MoMo & Bank Balances') }}
                         </a>
                         <a href="{{ route('owner.finance.income-statement') }}" wire:navigate
                            class="block px-4 py-1.5 text-[13px] rounded-lg transition-colors

@@ -176,6 +176,42 @@ tr { page-break-inside:avoid; }
     </table>
 </div>
 
+{{-- Where the money is: right after the key figures --}}
+@if(! empty($moneyTrail))
+@php $mtSvc = app(\App\Services\DayClose\MoneyTrailService::class); $mtBlocks = collect($moneyTrail['total'] ? [$moneyTrail['total']] : [])->concat($moneyTrail['shops']); @endphp
+<div class="sec" style="page-break-inside:auto;">
+    <div class="sec-title">Where the money is</div>
+    @if($moneyTrail['too_long'])
+        <div class="sec-note">Pick {{ \App\Services\DayClose\MoneyTrailService::MAX_SESSIONS }} days or fewer to see how each channel moved.</div>
+    @else
+        <div class="sec-note">Every channel from opening to closing. MoMo and bank carry a real balance forward from the last one the owner recorded.</div>
+        @foreach($mtBlocks as $b)
+        @php $mtEst = $b['channels']['cash']['estimated'] || $b['channels']['momo']['estimated'] || $b['channels']['bank']['estimated']; @endphp
+        <table class="data blk" style="margin-top:3mm;">
+            <thead>
+                <tr class="blk-h"><td colspan="5">{{ $b['shop_name'] }}@if($mtEst) <span class="dim" style="font-weight:normal;">· includes today's open register (expected)</span>@endif</td></tr>
+                <tr><th>&nbsp;</th><th class="r">Cash</th><th class="r">MoMo</th><th class="r">Bank / card</th><th class="r">Total</th></tr>
+            </thead>
+            <tbody>
+                @foreach($mtSvc->rows($b) as $r)
+                <tr class="{{ $r['kind'] === 'close' ? 'tot' : '' }}">
+                    <td class="{{ in_array($r['kind'], ['open', 'close', 'gap'], true) ? 'b' : '' }}">{{ $r['label'] }}</td>
+                    @foreach($r['values'] as $v)
+                        <td class="r nw {{ in_array($r['kind'], ['open', 'close', 'gap'], true) ? 'b' : '' }}" @if($r['kind'] === 'gap' && $v !== 0) style="color:var(--red);" @endif>{{ ($v === 0 && ! in_array($r['kind'], ['open', 'close'], true)) ? '—' : ($r['plus'] ? $sg($v) : $n($v)) }}</td>
+                    @endforeach
+                </tr>
+                @endforeach
+            </tbody>
+        </table>
+        @foreach($mtSvc->notes($b) as [$tone, $text, $link])
+            <div class="sec-note" @if($tone === 'bad') style="color:var(--red);" @endif>{{ $text }}</div>
+        @endforeach
+        <div class="sec-note">Credit given (not money yet) {{ $n($b['credit']['given']) }} · repaid {{ $n($b['credit']['repaid']) }} · written off {{ $n($b['credit']['written_off']) }} · still owed today {{ $n($b['credit']['owed_now']) }} (of which from before the system {{ $n($b['credit']['old_owed']) }})</div>
+        @endforeach
+    @endif
+</div>
+@endif
+
 {{-- 2. Cash reconciliation (each session block avoids breaking; the section as a whole may flow across pages) --}}
 <div class="sec" style="page-break-inside:auto;">
     <div class="sec-title">Cash reconciliation</div>

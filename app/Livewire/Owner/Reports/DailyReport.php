@@ -174,6 +174,12 @@ class DailyReport extends Component
         return app(DailySessionService::class)->getCashReconciliation($this->resolveShopId(), $this->dateFrom, $this->dateTo);
     }
 
+    /** Each channel from opening to closing, per shop (+ an all-shops total). */
+    public function getMoneyTrailProperty(): array
+    {
+        return app(\App\Services\DayClose\MoneyTrailService::class)->build($this->resolveShopId(), $this->dateFrom, $this->dateTo);
+    }
+
     public function getComparisonProperty(): array
     {
         return app(DailySessionService::class)->computeComparisonTotals($this->resolveShopId(), $this->dateFrom, $this->dateTo);
@@ -197,6 +203,7 @@ class DailyReport extends Component
             'cashRegister' => $this->cashRegister,
             'position'     => $this->position,
             'reconciliation' => $this->reconciliation,
+            'moneyTrail'     => $this->viewMode === 'summary' ? $this->moneyTrail : null,
             'comparison'     => $this->comparison,
             'checks'         => $this->checks,
             'profitByProduct' => $this->profitByProduct,

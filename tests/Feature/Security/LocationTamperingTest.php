@@ -120,6 +120,7 @@ class LocationTamperingTest extends TestCase
             'App\Livewire\Sales\PointOfSale'              => 'orphaned (no route or view uses it)',
             'App\Livewire\Shop\Sales\PointOfSale'         => 'orphaned (no route or view uses it)',
             'OpeningCredits'   => 'owner-only form field (a shop to lend from)',
+            'ChannelBalances'  => 'owner-only form field (mount() and save() abort for anyone else)',
             'SessionHistory'   => 'scopedShopId() ignores it for shop managers',
             'StockReturns'     => 'reset to the manager\'s own shop on every request',
             'BoxList'          => 'owner-side filter, results are not shop-scoped data of another tenant',

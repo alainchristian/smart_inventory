@@ -2812,3 +2812,49 @@ data is locking, because two different people can collide the same way.
   picking list keeps them).
 - Flaky, not from this change: `TransferNotificationTest::
   test_the_warehouse_hears_about_cancellations_and_discrepancies` failed twice and then passed.
+
+---
+
+## Daily Report: "Where the money is" (2026-12-06)
+
+Right after the Summary on the owner and shop Daily Report (screen, print
+and PDF; Summary view only): each channel — Cash, MoMo, Bank / card — from
+opening to closing, plus a credit strip (given, repaid, written off, still
+owed, of which old credit). Owner "All shops" gets a total and one block
+per shop with activity.
+
+- **One identity for every column** (`MoneyTrailService`):
+  `closing = opening + in − out − moved − passed_on − owner_direct + adjust + not_explained`.
+  Never recompute money here: flows come from `computeLiveSummary()` +
+  `moneyFlows()` per session; `rows()` / `notes()` feed all three renderers.
+- **Cash** opens from the register's opening balance. `not_explained` is the
+  count at close against expected (plus any day that opened with different
+  cash than the last one kept). `passed_on` = counted − `cash_retained`.
+- **MoMo / bank carry a REAL balance across days** (decided with the user;
+  before this each day started at 0 and the close wizard treated non-cash as
+  passed on daily). It starts at the last confirmed count
+  (`channel_balance_entries`, kind `count`) and moves with the day's flows,
+  what the shop passed on at close (`momo_settled`, `card_settled` +
+  `bank_transfer_settled`) and the owner's entries.
+  - A later count that differs shows the gap as **Not explained**. The owner
+    clears it by recording what happened: `owner_withdrawal` (took money out
+    directly, shop unaware) or `adjustment` (signed: fee, reversal). An entry
+    dated before the count shrinks the gap.
+  - No count yet → opening 0 and a warning. The first count inside the range
+    sets the starting balance (it is not reported as a gap).
+  - A count means "balance at the END of that day, after the day's entries".
+- **Owner page** `owner.finance.balances` (`/owner/finance/balances`,
+  `Owner\Finance\ChannelBalances`, prefix `cb-`; Finance → MoMo & Bank
+  Balances): add a count / withdrawal / adjustment, see the last count per
+  shop, remove with a reason. Owner/admin only; audited
+  (`channel_balance_recorded` / `_removed`). Shop managers can read the block
+  but cannot record entries (not built yet).
+- **Cost:** one `computeLiveSummary()` per session (~20 queries), capped at
+  `MoneyTrailService::MAX_SESSIONS` (62) including days since the last count;
+  over that the block asks for a shorter period.
+- **Does not match the Summary's Balance by design:** that figure ignores
+  refunds, money moved to the bank and the opening balance.
+- Migration `2026_12_06_000001` must run on production before the report
+  loads (the service reads `channel_balance_entries`).
+Tests: `tests/Feature/Reports/MoneyTrailTest.php` (accounting),
+`MoneyTrailScreensTest.php` (screens, print, PDF, entry page).

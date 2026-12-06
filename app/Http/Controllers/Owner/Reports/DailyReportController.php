@@ -75,6 +75,7 @@ class DailyReportController extends Controller
             'dateTo'       => $validated['date_to'],
             'viewMode'     => $viewMode,
             'reconciliation' => $service->getCashReconciliation($shopId, $validated['date_from'], $validated['date_to']),
+            'moneyTrail'     => $viewMode === 'summary' ? app(\App\Services\DayClose\MoneyTrailService::class)->build($shopId, $validated['date_from'], $validated['date_to']) : null,
             'comparison'     => $service->computeComparisonTotals($shopId, $validated['date_from'], $validated['date_to']),
             'checks'         => $service->getReportChecks($shopId, $validated['date_from'], $validated['date_to'], $request->boolean('profit')),
             'generatedBy'    => $user->name,

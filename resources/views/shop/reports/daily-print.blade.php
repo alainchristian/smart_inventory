@@ -234,6 +234,9 @@ tfoot td:last-child { text-align:right; }
             </tbody>
         </table>
     </div>
+    @if(! empty($moneyTrail))
+        @include('reports.partials.money-trail-print', ['trail' => $moneyTrail, 'variant' => 'shop'])
+    @endif
     @endif
 
     @if($viewMode === 'transactions')

@@ -49,6 +49,7 @@ class Topbar extends Component
         'owner.credit.writeoffs'             => 'Credit Write-offs',
         'owner.credit.opening'               => 'Old Credit',
         'owner.finance.overview'             => 'Finance Overview',
+        'owner.finance.balances'             => 'MoMo & Bank Balances',
         'owner.finance.daily'                => 'Daily Finance',
         'owner.finance.income-statement'     => 'Income Statement',
         'owner.reports.sales'                => 'Sales Analytics',

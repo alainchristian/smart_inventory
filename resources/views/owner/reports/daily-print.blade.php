@@ -265,6 +265,10 @@ tfoot td { padding:9px 14px; font-weight:700; border-top:2px solid var(--line); 
         </table>
     </div>
 
+    @if(! empty($moneyTrail))
+        @include('reports.partials.money-trail-print', ['trail' => $moneyTrail, 'variant' => 'owner'])
+    @endif
+
     <div class="grid">
 
     @if($viewMode === 'summary')
