@@ -43,6 +43,9 @@ class RequestTransfer extends Component
     {
         $user = auth()->user();
 
+        // "Needed by" starts on today; the shop can change or clear it.
+        $this->neededBy = business_today()->toDateString();
+
         // Pre-fill for shop managers
         if ($user->isShopManager()) {
             $this->toShopId = $user->location_id;

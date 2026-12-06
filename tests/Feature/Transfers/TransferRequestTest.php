@@ -107,6 +107,12 @@ class TransferRequestTest extends TestCase
             ->assertSeeHtml('class="rf-panel"');
     }
 
+    public function test_needed_by_defaults_to_today(): void
+    {
+        Livewire::actingAs($this->shopMgr)->test(RequestTransfer::class)
+            ->assertSet('neededBy', business_today()->toDateString());
+    }
+
     public function test_delivery_note_uses_the_business_name(): void
     {
         $this->assertStringNotContainsString('New Shoes Ltd', file_get_contents(resource_path('views/transfers/delivery-note.blade.php')));
