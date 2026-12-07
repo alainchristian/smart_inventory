@@ -29,8 +29,9 @@ class ProcessReturn extends Component
     public $saleAgeWarning = false;
     public $salePeriod = 'today';
 
-    // Return items — selected from the sale
-    public $items = [];
+    // What comes back, per row of the sale (see groupsFor()):
+    // [rowKey => [boxes, pieces, damaged (pieces), notes, replacement_product_id]]
+    public array $picks = [];
 
     // Return details
     public $reason = 'customer_request';
@@ -56,17 +57,13 @@ class ProcessReturn extends Component
         'isExchange' => 'boolean',
         'refundMethod' => 'required_if:isExchange,false|in:cash,card,mobile_money,bank_transfer,credit_balance',
         'notes' => 'nullable|string',
-        'items' => 'required|array|min:1',
-        'items.*.original_sale_item_id' => 'required|integer',
-        'items.*.qty_returned' => 'required|integer|min:1',
-        'items.*.qty_damaged' => 'required|integer|min:0',
-        'items.*.condition' => 'required|in:good,partially_damaged,fully_damaged',
+        'picks' => 'required|array|min:1',
     ];
 
     protected $messages = [
         'linkedSaleId.required' => 'You must link a sale before processing a return.',
-        'items.required' => 'You must select at least one item to return.',
-        'items.min' => 'You must select at least one item to return.',
+        'picks.required' => 'Choose at least one product to return.',
+        'picks.min' => 'Choose at least one product to return.',
     ];
 
     public function mount()
@@ -244,8 +241,8 @@ class ProcessReturn extends Component
             $this->customerName = $sale->customer_name ?? '';
             $this->customerPhone = $sale->customer_phone ?? '';
 
-            // Reset items when changing sale
-            $this->items = [];
+            // Reset what comes back when changing sale
+            $this->picks = [];
 
             // Move to step 2
             $this->currentStep = 2;
@@ -261,192 +258,237 @@ class ProcessReturn extends Component
         $this->saleSearchResults = [];
         $this->showSaleSearchDropdown = false;
         $this->showQuickSales = false;
-        $this->items = [];
+        $this->picks = [];
         $this->saleAgeWarning = false;
         $this->existingReturnWarning = null;
         $this->currentStep = 1;
     }
 
-    // --- Step 2: Select Items from Sale ---
+    // --- Step 2: what comes back ---
+    //
+    // The sale's lines are shown one row per product + way sold + price (a sale of
+    // 3 boxes is 3 lines, one per box). A pick says how many whole boxes and loose
+    // pieces come back and how many PIECES are damaged; buildLines() spreads it back
+    // over the real sale lines for the server, which prices and checks everything.
 
-    public function toggleItem($saleItemId)
+    /** Stable row key for a sale line (letters, digits and _ only: it is used in wire:model paths). */
+    public static function groupKey(\App\Models\SaleItem $si): string
     {
-        if (!$this->linkedSaleId) return;
+        $kind = $si->isSpecialSale() ? 'sp' . $si->id
+            : ($si->is_full_box ? 'box' : ($si->isPackLine() ? 'pk' . (int) $si->sell_unit_size : 'pc'));
 
-        // Check if already selected
-        $existingIndex = collect($this->items)->search(function ($item) use ($saleItemId) {
-            return ($item['original_sale_item_id'] ?? null) == $saleItemId;
-        });
+        return 'g' . (int) $si->product_id . '_' . $kind . '_' . (int) round((float) $si->actual_unit_price);
+    }
 
-        if ($existingIndex !== false) {
-            // Remove it
-            unset($this->items[$existingIndex]);
-            $this->items = array_values($this->items);
-        } else {
-            // Load sale fresh to get the item
-            $sale = $this->getLinkedSale();
-            if (!$sale) return;
+    /** @return array<string,array<string,mixed>> rows of the sale, keyed by groupKey() */
+    public function groupsFor(?Sale $sale): array
+    {
+        if (! $sale) {
+            return [];
+        }
+        $returned = app(ReturnService::class)->alreadyReturned($sale->items->pluck('id'));
+        $groups   = [];
 
-            $saleItem = $sale->items->firstWhere('id', $saleItemId);
-            if ($saleItem) {
-                $product   = $saleItem->product;
-                if ($saleItem->isSpecialSale()) {
-                    $this->toast('error', "{$product->name} was a special sale (short box or damaged item at a reduced price). It is final and can't be returned.");
-                    return;
+        foreach ($sale->items as $si) {
+            $p = $si->product;
+            if (! $p) {
+                continue;
+            }
+            $key  = self::groupKey($si);
+            $ipb  = max(1, (int) $p->items_per_box);
+            $sold = max(1, (int) $si->quantity_sold);
+            $done = $returned[$si->id] ?? ['pieces' => 0, 'refunded' => 0];
+            $left = max(0, $sold - (int) $done['pieces']);
+
+            $groups[$key] ??= [
+                'key'          => $key,
+                'name'         => $p->name,
+                'ipb'          => $ipb,
+                'kind'         => $si->isSpecialSale() ? 'special' : ($si->is_full_box ? 'box' : 'loose'),
+                'special'      => $si->isSpecialSale(),
+                'unit_name'    => $si->isPackLine() ? $si->sell_unit_name : null,
+                'unit_size'    => $si->isPackLine() ? (int) $si->sell_unit_size : 1,
+                'price'        => (int) round((float) $si->actual_unit_price),
+                'sold_pieces'  => 0,
+                'left_pieces'  => 0,
+                'left_boxes'   => 0,
+                'left_value'   => 0,
+                'sold_value'   => 0,
+                'lines'        => [],
+            ];
+            $g = &$groups[$key];
+            $g['sold_pieces'] += $sold;
+            $g['left_pieces'] += $left;
+            $g['left_boxes']  += intdiv($left, $ipb);
+            $g['left_value']  += max(0, (int) $si->line_total - (int) $done['refunded']);
+            $g['sold_value']  += (int) $si->line_total;
+            $g['lines'][]      = [
+                'id' => $si->id, 'sold' => $sold, 'left' => $left,
+                'line_total' => (int) $si->line_total, 'refunded' => (int) $done['refunded'],
+            ];
+            unset($g);
+        }
+
+        foreach ($groups as &$g) {
+            $boxes = intdiv($g['sold_pieces'], $g['ipb']);
+            $g['sold_label'] = match (true) {
+                $g['kind'] === 'box'   => $boxes . ' ' . ($boxes === 1 ? 'box' : 'boxes') . ' · ' . number_format($g['price']) . ' RWF/box',
+                $g['unit_name'] !== null => \App\Models\ProductSellUnit::quantityLabel(intdiv($g['sold_pieces'], max(1, $g['unit_size'])), false, $g['unit_name'])
+                    . ' (' . $g['sold_pieces'] . ' pieces) · ' . number_format($g['price']) . ' RWF/' . $g['unit_name'],
+                default                => $g['sold_pieces'] . ' ' . ($g['sold_pieces'] === 1 ? 'piece' : 'pieces') . ' · '
+                    . number_format($g['sold_pieces'] > 0 ? (int) round($g['sold_value'] / $g['sold_pieces']) : $g['price']) . ' RWF/piece',
+            };
+            $g['returned_pieces'] = $g['sold_pieces'] - $g['left_pieces'];
+        }
+        unset($g);
+
+        return $groups;
+    }
+
+    /** A pick brought inside what the row allows (the browser can send anything). */
+    protected static function clampPick(array $g, int $boxes, int $pieces, int $damaged): array
+    {
+        $boxes   = max(0, min($boxes, $g['left_boxes']));
+        $pieces  = max(0, min($pieces, $g['left_pieces'] - $boxes * $g['ipb']));
+        $total   = $boxes * $g['ipb'] + $pieces;
+        $damaged = max(0, min($damaged, $total));
+
+        return ['boxes' => $boxes, 'pieces' => $pieces, 'damaged' => $damaged, 'total' => $total];
+    }
+
+    /** Sheet "Done": what of this row comes back. Returns false (with a message) when it can't be saved. */
+    public function savePick(string $key, $boxes, $pieces, $damaged, $notes = ''): bool
+    {
+        $g = $this->groupsFor($this->getLinkedSale())[$key] ?? null;
+        if (! $g) {
+            $this->toast('error', 'That product is not on this sale.');
+            return false;
+        }
+        if ($g['special']) {
+            $this->toast('error', "{$g['name']} was a special sale (short box or damaged item at a reduced price). It is final and can't be returned.");
+            return false;
+        }
+        if ($g['left_pieces'] <= 0) {
+            $this->toast('error', "{$g['name']} on this sale has already been returned in full.");
+            return false;
+        }
+
+        $c     = self::clampPick($g, (int) $boxes, (int) $pieces, (int) $damaged);
+        $notes = trim((string) $notes);
+        if ($c['total'] < 1) {
+            unset($this->picks[$key]);
+            return true;
+        }
+        if ($c['damaged'] > 0 && $notes === '') {
+            $this->toast('error', 'Describe the damage.');
+            return false;
+        }
+
+        $this->picks[$key] = [
+            'boxes'                  => $c['boxes'],
+            'pieces'                 => $c['pieces'],
+            'damaged'                => $c['damaged'],
+            'notes'                  => mb_substr($notes, 0, 1000),
+            'replacement_product_id' => $this->picks[$key]['replacement_product_id'] ?? null,
+        ];
+
+        return true;
+    }
+
+    public function removePick(string $key): void
+    {
+        unset($this->picks[$key]);
+    }
+
+    /**
+     * Spread every pick over the real sale lines: whole boxes from lines that still
+     * hold a whole box, loose pieces from what is left, damage on loose pieces first
+     * (so whole boxes stay whole where possible).
+     *
+     * @return array<int,array<string,mixed>> service rows + 'estimate' (refund) + 'group'
+     */
+    public function buildLines(?array $groups = null): array
+    {
+        $groups ??= $this->groupsFor($this->getLinkedSale());
+        $rows = [];
+
+        foreach ($this->picks as $key => $pick) {
+            $g = $groups[$key] ?? null;
+            if (! $g || $g['special']) {
+                continue;
+            }
+            $c   = self::clampPick($g, (int) ($pick['boxes'] ?? 0), (int) ($pick['pieces'] ?? 0), (int) ($pick['damaged'] ?? 0));
+            $ipb = $g['ipb'];
+
+            $boxes = $c['boxes'];
+            $loose = $c['pieces'];
+            $alloc = [];
+            foreach ($g['lines'] as $l) {
+                $b = min($boxes, intdiv($l['left'], $ipb));
+                $boxes -= $b;
+                $alloc[$l['id']] = ['box' => $b, 'loose' => 0, 'dmg' => 0];
+            }
+            foreach ($g['lines'] as $l) {
+                $t = min($loose, $l['left'] - $alloc[$l['id']]['box'] * $ipb);
+                $loose -= $t;
+                $alloc[$l['id']]['loose'] = $t;
+            }
+            $dmg = $c['damaged'];
+            foreach (['loose', 'box'] as $part) {
+                foreach ($g['lines'] as $l) {
+                    $room = $part === 'loose' ? $alloc[$l['id']]['loose'] : $alloc[$l['id']]['box'] * $ipb;
+                    $d    = min($dmg, $room);
+                    $alloc[$l['id']]['dmg'] += $d;
+                    $dmg -= $d;
                 }
-                $ipb       = max(1, (int) ($product->items_per_box ?? 1));
-                $soldTotal = max(1, (int) $saleItem->quantity_sold);
+            }
 
-                // Earlier returns (also ones the owner hasn't approved yet) use up part of the line
-                $done      = app(ReturnService::class)->alreadyReturned([$saleItem->id])[$saleItem->id];
-                $itemsSold = $soldTotal - $done['pieces'];     // pieces still returnable
-                if ($itemsSold <= 0) {
-                    $this->toast('error', "{$product->name} on this sale has already been returned in full.");
-                    return;
+            foreach ($g['lines'] as $l) {
+                $a      = $alloc[$l['id']];
+                $pieces = $a['box'] * $ipb + $a['loose'];
+                if ($pieces < 1) {
+                    continue;
                 }
-                $leftValue = max(0, (int) $saleItem->line_total - $done['refunded']);
+                $estimate = $pieces >= $l['left']
+                    ? max(0, $l['line_total'] - $l['refunded'])
+                    : min((int) round($l['line_total'] * $pieces / max(1, $l['sold'])), max(0, $l['line_total'] - $l['refunded']));
 
-                // Piece / box prices are only for the on-screen estimate: the server prices the refund itself
-                $itemPrice = (int) round($leftValue / $itemsSold);
-                $boxesSold = intdiv($itemsSold, $ipb);
-                $boxPrice  = (int) round($leftValue * $ipb / $itemsSold);
-
-                // Default: return the line the way it was sold, good condition
-                $type = $saleItem->is_full_box && $boxesSold > 0 ? 'box' : 'item';
-                $qty  = $type === 'box' ? $boxesSold : $itemsSold;
-                $this->items[] = [
-                    'original_sale_item_id'  => $saleItem->id,
-                    'product_id'             => $saleItem->product_id,
-                    'product_name'           => $product->name,
-                    'is_full_box'            => (bool) $saleItem->is_full_box,
-                    'items_per_box'          => $ipb,
-                    'boxes_sold'             => $boxesSold,
-                    'items_sold'             => $itemsSold,
-                    'box_price'              => $boxPrice,
-                    'item_price'             => $itemPrice,
-                    'line_total'             => $leftValue,
-                    'return_type'            => $type,
-                    'condition'              => 'good',
-                    'qty_returned'           => $qty,
-                    'qty_damaged'            => 0,
-                    'quantity_returned'      => $type === 'box' ? $qty * $ipb : $qty,
-                    'quantity_damaged'       => 0,
-                    'quantity_good'          => $type === 'box' ? $qty * $ipb : $qty,
-                    'unit_price'             => $itemPrice,
-                    'condition_notes'        => '',
-                    'replacement_product_id' => null,
+                $rows[] = [
+                    'original_sale_item_id'  => $l['id'],
+                    'mode'                   => $a['loose'] === 0 ? 'box' : 'item',
+                    'qty'                    => $a['loose'] === 0 ? $a['box'] : $pieces,
+                    'pieces_damaged'         => $a['dmg'],
+                    'condition_notes'        => ($pick['notes'] ?? '') !== '' ? $pick['notes'] : null,
+                    'replacement_product_id' => $this->isExchange ? ($pick['replacement_product_id'] ?? null) : null,
+                    'estimate'               => $estimate,
+                    'pieces'                 => $pieces,
+                    'group'                  => $key,
                 ];
             }
         }
+
+        return $rows;
     }
 
-    public function setReturnType(int $index, string $type): void
+    /** Totals for the summary: pieces back, damaged, to stock, refund estimate (per row too). */
+    public function pickTotals(?array $groups = null): array
     {
-        if (!isset($this->items[$index])) return;
-
-        // A line with no whole box in it can only be returned by the piece
-        if ($type === 'box' && (int) ($this->items[$index]['boxes_sold'] ?? 0) < 1) {
-            return;
+        $lines = $this->buildLines($groups);
+        $byRow = [];
+        foreach ($lines as $l) {
+            $byRow[$l['group']] = ($byRow[$l['group']] ?? 0) + $l['estimate'];
         }
+        $pieces  = array_sum(array_column($lines, 'pieces'));
+        $damaged = array_sum(array_column($lines, 'pieces_damaged'));
 
-        $this->items[$index]['return_type'] = $type;
-        $defaultQty = $type === 'box'
-            ? ($this->items[$index]['boxes_sold'] ?? 1)
-            : ($this->items[$index]['items_sold'] ?? 1);
-
-        $this->items[$index]['qty_returned'] = $defaultQty;
-        $this->items[$index]['qty_damaged']  = 0;
-        $this->syncQtyToItems($index);
-    }
-
-    public function setCondition(int $index, string $condition): void
-    {
-        if (!isset($this->items[$index])) return;
-
-        $this->items[$index]['condition'] = $condition;
-
-        // Auto-set damaged qty based on condition
-        $qr = (int) ($this->items[$index]['qty_returned'] ?? 1);
-        if ($condition === 'good') {
-            $this->items[$index]['qty_damaged']   = 0;
-            $this->items[$index]['condition_notes'] = '';
-        } elseif ($condition === 'fully_damaged') {
-            $this->items[$index]['qty_damaged'] = $qr;
-        } elseif ($condition === 'partially_damaged') {
-            // Keep existing qty_damaged if valid, otherwise default to 1
-            $existing = (int) ($this->items[$index]['qty_damaged'] ?? 0);
-            $this->items[$index]['qty_damaged'] = ($existing > 0 && $existing < $qr) ? $existing : 1;
-        }
-
-        $this->syncQtyToItems($index);
-    }
-
-    public function updateItemQuantity($index, $field, $value)
-    {
-        if (!isset($this->items[$index])) return;
-
-        $this->items[$index][$field] = max(0, (int) $value);
-        $this->syncQtyToItems($index);
-    }
-
-    public function updated(string $name): void
-    {
-        if (preg_match('/^items\.(\d+)\.(qty_returned|qty_damaged)$/', $name, $m)) {
-            $this->syncQtyToItems((int) $m[1]);
-        }
-    }
-
-    protected function syncQtyToItems(int $index): void
-    {
-        if (!isset($this->items[$index])) return;
-
-        $type      = $this->items[$index]['return_type'] ?? 'box';
-        $condition = $this->items[$index]['condition']   ?? 'good';
-        $ipb       = max(1, (int) ($this->items[$index]['items_per_box'] ?? 1));
-        $boxesSold = max(1, (int) ($this->items[$index]['boxes_sold'] ?? 1));
-        $itemsSold = max(1, (int) ($this->items[$index]['items_sold'] ?? $ipb));
-        if ($type === 'box' && (int) ($this->items[$index]['boxes_sold'] ?? 0) < 1) {
-            $type = $this->items[$index]['return_type'] = 'item';
-        }
-
-        $maxQty = $type === 'box' ? $boxesSold : $itemsSold;
-        $qr = max(1, min((int) ($this->items[$index]['qty_returned'] ?? 1), $maxQty));
-
-        // Derive damaged qty from condition
-        if ($condition === 'good') {
-            $qd = 0;
-        } elseif ($condition === 'fully_damaged') {
-            $qd = $qr;
-        } else { // partially_damaged
-            $qd = max(1, min((int) ($this->items[$index]['qty_damaged'] ?? 1), $qr - 1));
-        }
-
-        $this->items[$index]['qty_returned'] = $qr;
-        $this->items[$index]['qty_damaged']  = $qd;
-
-        if ($type === 'box') {
-            $this->items[$index]['quantity_returned'] = $qr * $ipb;
-            $this->items[$index]['quantity_damaged']  = $qd * $ipb;
-            $this->items[$index]['quantity_good']     = ($qr - $qd) * $ipb;
-        } else {
-            $this->items[$index]['quantity_returned'] = $qr;
-            $this->items[$index]['quantity_damaged']  = $qd;
-            $this->items[$index]['quantity_good']     = $qr - $qd;
-        }
-    }
-
-    public function updateConditionNotes($index, $value)
-    {
-        if (isset($this->items[$index])) {
-            $this->items[$index]['condition_notes'] = $value;
-        }
-    }
-
-    public function isItemSelected($saleItemId): bool
-    {
-        return collect($this->items)->contains(function ($item) use ($saleItemId) {
-            return ($item['original_sale_item_id'] ?? null) == $saleItemId;
-        });
+        return [
+            'rows'     => count($this->picks),
+            'pieces'   => $pieces,
+            'damaged'  => $damaged,
+            'good'     => $pieces - $damaged,
+            'refund'   => array_sum(array_column($lines, 'estimate')),
+            'by_row'   => $byRow,
+        ];
     }
 
     public function goToStep($step)
@@ -455,7 +497,7 @@ class ProcessReturn extends Component
             $this->toast('error', 'Please select a sale first.');
             return;
         }
-        if ($step > 2 && count($this->items) === 0) {
+        if ($step > 2 && count($this->picks) === 0) {
             $this->toast('error', 'Please select at least one item to return.');
             return;
         }
@@ -504,14 +546,10 @@ class ProcessReturn extends Component
                 'refund_method'  => $this->isExchange ? null : $this->refundMethod,
                 'notes'          => $this->notes,
                 // Only WHICH lines come back and how many: the server prices and checks everything
-                'items'          => collect($this->items)->map(fn ($i) => [
-                    'original_sale_item_id'  => $i['original_sale_item_id'] ?? null,
-                    'mode'                   => $i['return_type'] ?? 'item',
-                    'qty'                    => (int) ($i['qty_returned'] ?? 0),
-                    'qty_damaged'            => (int) ($i['qty_damaged'] ?? 0),
-                    'condition_notes'        => $i['condition_notes'] ?? null,
-                    'replacement_product_id' => $this->isExchange ? ($i['replacement_product_id'] ?? null) : null,
-                ])->all(),
+                'items'          => array_map(
+                    fn ($l) => array_diff_key($l, array_flip(['estimate', 'pieces', 'group'])),
+                    $this->buildLines()
+                ),
             ], auth()->user());
         } catch (\DomainException $e) {
             $this->showConfirmation = false;
@@ -534,7 +572,7 @@ class ProcessReturn extends Component
     /** Why this return will wait for the owner (same rules the server applies), or null. */
     public function getHoldNoticeProperty(): ?string
     {
-        if (count($this->items) === 0) {
+        if (count($this->picks) === 0) {
             return null;
         }
         $settings = app(\App\Services\SettingsService::class);
@@ -608,37 +646,17 @@ class ProcessReturn extends Component
 
     protected function returnValue(): int
     {
-        $total = 0;
-        foreach ($this->items as $item) {
-            $total += self::itemRefund($item);
-        }
-
-        return $total;
+        return $this->pickTotals()['refund'];
     }
 
     /** What the customer gets back (an estimate: the server prices the real refund). */
     public function getEstimatedRefund(): int
     {
-        if ($this->isExchange || count($this->items) === 0) {
+        if ($this->isExchange || count($this->picks) === 0) {
             return 0;
         }
 
         return $this->returnValue();
-    }
-
-    /**
-     * Value of the pieces of a line that come back: their share of what is left of
-     * the line's price, so returning everything left refunds exactly the rest.
-     */
-    public static function itemRefund(array $item): int
-    {
-        $pieces = (int) ($item['quantity_returned'] ?? 0);
-        $left   = (int) ($item['items_sold'] ?? 0);
-        if ($left > 0 && isset($item['line_total'])) {
-            return (int) round($item['line_total'] * min($pieces, $left) / $left);
-        }
-
-        return (int) ($item['item_price'] ?? 0) * $pieces;
     }
 
     public function getSaleAgeDays()
@@ -651,17 +669,14 @@ class ProcessReturn extends Component
     {
         // Load the linked sale fresh for the view (not stored as public property)
         $linkedSale = $this->getLinkedSale();
+        $groups     = $this->groupsFor($linkedSale);
 
         return view('livewire.shop.returns.process-return', [
             'linkedSale' => $linkedSale,
             'saleAgeDays' => $this->getSaleAgeDays(),
             'returnReasons' => ReturnReason::cases(),
-            'totalItems' => count($this->items),
-            'totalQuantity' => array_sum(array_column($this->items, 'quantity_returned')),
-            'totalDamaged' => array_sum(array_column($this->items, 'quantity_damaged')),
-            'totalGood' => array_sum(array_column($this->items, 'quantity_good')),
-            'estimatedRefund' => $this->getEstimatedRefund(),
-            'returnedMap' => $linkedSale ? app(ReturnService::class)->alreadyReturned($linkedSale->items->pluck('id')) : [],
+            'groups' => $groups,
+            'totals' => $this->pickTotals($groups),
         ]);
     }
 }

@@ -105,7 +105,8 @@ class ReturnService
      *   is_exchange, refund_method, notes,
      *   items: [[
      *     original_sale_item_id, mode ('box'|'item'), qty (boxes or pieces),
-     *     qty_damaged (same unit), condition_notes, photo_path,
+     *     pieces_damaged (always PIECES: a returned box can have a few broken),
+     *     or the older qty_damaged (same unit as qty), condition_notes, photo_path,
      *     replacement_product_id (exchanges)
      *   ]]
      *
@@ -455,7 +456,7 @@ class ReturnService
 
             $mode = ($row['mode'] ?? 'item') === 'box' ? 'box' : 'item';
             $qty  = (int) ($row['qty'] ?? 0);
-            $dmg  = (int) ($row['qty_damaged'] ?? 0);
+            $unit = $mode === 'box' ? $ipb : 1;
 
             if ($left <= 0) {
                 throw new \DomainException("{$product->name} on this sale has already been returned in full.");
@@ -463,12 +464,14 @@ class ReturnService
             if ($qty < 1) {
                 throw new \DomainException("Enter how many of {$product->name} come back.");
             }
-            if ($dmg < 0 || $dmg > $qty) {
-                throw new \DomainException("Damaged quantity of {$product->name} can't be more than what is returned.");
-            }
-
-            $unit   = $mode === 'box' ? $ipb : 1;
             $pieces = $qty * $unit;
+            // Damage is counted in pieces: one box can come back with 2 broken pieces
+            $dmg = array_key_exists('pieces_damaged', $row)
+                ? (int) $row['pieces_damaged']
+                : (int) ($row['qty_damaged'] ?? 0) * $unit;
+            if ($dmg < 0 || $dmg > $pieces) {
+                throw new \DomainException("Damaged pieces of {$product->name} can't be more than what is returned.");
+            }
             if ($pieces > $left) {
                 throw new \DomainException("Only {$left} piece" . ($left === 1 ? '' : 's') . " of {$product->name} can still be returned from this sale"
                     . ($done['pieces'] > 0 ? ' (the rest was returned before).' : '.'));
@@ -514,7 +517,7 @@ class ReturnService
                 'product'     => $product,
                 'mode'        => $mode,
                 'pieces'      => $pieces,
-                'damaged'     => $dmg * $unit,
+                'damaged'     => $dmg,
                 'refund'      => $refund,
                 'replacement' => $replacement,
                 'notes'       => isset($row['condition_notes']) && $row['condition_notes'] !== '' ? (string) $row['condition_notes'] : null,
@@ -545,7 +548,18 @@ class ReturnService
             $product = $item->product;
 
             if ($item->quantity_good > 0) {
-                $this->restock($product, (int) $return->shop_id, $item->quantity_good, $item->originalSaleItem, $return, $by);
+                $boxIds = $this->restock($product, (int) $return->shop_id, $item->quantity_good, $item->originalSaleItem, $return, $by);
+
+                // A box sold whole that came back with broken pieces is now short:
+                // the owner can price it on the Short Boxes page.
+                if ($item->quantity_damaged > 0 && $item->originalSaleItem?->is_full_box) {
+                    foreach (Box::whereIn('id', $boxIds)->where('status', BoxStatus::PARTIAL)->get() as $box) {
+                        app(\App\Services\Sales\ShortBoxService::class)->noteOpened(
+                            $box, "Came back in return {$return->return_number} with {$item->quantity_damaged} damaged piece"
+                                . ($item->quantity_damaged === 1 ? '' : 's'), 'return', $return->id
+                        );
+                    }
+                }
             }
 
             if ($item->quantity_damaged > 0) {
@@ -569,9 +583,11 @@ class ReturnService
      * pieces, emptied ones first for whole boxes), and only then a new box.
      * Never loses stock: the refund was paid, so the goods must be countable.
      */
-    private function restock(Product $product, int $shopId, int $pieces, ?SaleItem $saleItem, ReturnModel $return, User $by): void
+    /** @return int[] the boxes the pieces went into */
+    private function restock(Product $product, int $shopId, int $pieces, ?SaleItem $saleItem, ReturnModel $return, User $by): array
     {
         $remaining = $pieces;
+        $used = [];
         $wholeBoxes = $pieces >= max(1, (int) $product->items_per_box) && $pieces % max(1, (int) $product->items_per_box) === 0;
 
         $base = fn () => Box::where('product_id', $product->id)
@@ -595,7 +611,11 @@ class ReturnService
                     continue;
                 }
                 $seen[$box->id] = true;
-                $remaining -= $this->refill($box, $remaining, $return, $by);
+                $added = $this->refill($box, $remaining, $return, $by);
+                if ($added > 0) {
+                    $used[] = $box->id;
+                }
+                $remaining -= $added;
             }
         }
 
@@ -616,8 +636,11 @@ class ReturnService
                 'damage_notes'    => null,
             ]);
             $this->logReturnMovement($box, $put, $return, $by, "Return {$return->return_number}: no box had room, new box created");
+            $used[] = $box->id;
             $remaining -= $put;
         }
+
+        return $used;
     }
 
     private function refill(Box $box, int $want, ReturnModel $return, User $by): int

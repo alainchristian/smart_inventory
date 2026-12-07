@@ -364,15 +364,11 @@ class SellUnitsTest extends TestCase
 
         $c = Livewire::actingAs($this->seller)->test(\App\Livewire\Shop\Returns\ProcessReturn::class)
             ->call('selectSale', $sale->id)
-            ->call('toggleItem', $line->id)
-            ->assertSet('items.0.return_type', 'item')
-            ->assertSet('items.0.boxes_sold', 0)
-            ->assertSet('items.0.qty_returned', 12)
-            ->assertSet('items.0.quantity_returned', 12)
-            ->assertSee('1 Dozen (12 pieces) sold')
-            // "Full Box(es)" can't be chosen for a line sold loose
-            ->call('setReturnType', 0, 'box')
-            ->assertSet('items.0.return_type', 'item');
+            ->assertSee('1 Dozen (12 pieces)')
+            // a whole box can't come back from a line that was a dozen
+            ->call('savePick', $key = \App\Livewire\Shop\Returns\ProcessReturn::groupKey($line), 1, 12, 0, '')
+            ->assertSet("picks.$key.boxes", 0)
+            ->assertSet("picks.$key.pieces", 12);
 
         $this->assertSame(5000, $c->instance()->getEstimatedRefund());
     }

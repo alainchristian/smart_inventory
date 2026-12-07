@@ -11,6 +11,7 @@
 
 /* ── Layout ── */
 .pr-grid    { display:grid;grid-template-columns:2fr 1fr;gap:24px;align-items:start }
+.pr-grid > * { min-width:0 }   /* the period pills' scroller must not widen the column on phones */
 .pr-sidebar { position:sticky;top:24px;display:flex;flex-direction:column;gap:16px }
 
 /* ── Step bar ── */
@@ -61,63 +62,51 @@
 .pr-chg-btn { padding:4px 10px;border-radius:6px;font-size:11px;font-weight:600;border:1px solid var(--border);background:transparent;color:var(--text-dim);cursor:pointer;font-family:var(--font);transition:all var(--tr) }
 .pr-chg-btn:hover { color:var(--text);border-color:var(--text-dim) }
 
-/* ── Sale items ── */
-.pr-item          { border-radius:10px;border:1px solid var(--border);background:var(--surface);padding:14px 16px;margin-bottom:8px;transition:border-color var(--tr);cursor:pointer }
-.pr-item:hover    { border-color:var(--text-dim) }
-.pr-item.selected { border-color:var(--accent);border-width:1.5px }
-.pr-chk           { width:18px;height:18px;border-radius:4px;border:1.5px solid var(--border);background:transparent;display:flex;align-items:center;justify-content:center;flex-shrink:0;transition:all var(--tr) }
-.pr-chk.on        { background:var(--accent);border-color:var(--accent) }
+/* ── Step 2: one row per product ── */
+.pr-rows      { display:flex;flex-direction:column;gap:8px }
+.pr-row       { width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border-radius:10px;border:1px solid var(--border);background:var(--surface);cursor:pointer;text-align:left;font-family:var(--font);color:var(--text);transition:border-color var(--tr);touch-action:manipulation }
+.pr-row:hover:not(:disabled) { border-color:var(--text-dim) }
+.pr-row.on    { border-color:var(--accent);border-left:3px solid var(--accent) }
+.pr-row:disabled { cursor:not-allowed;opacity:.6 }
+.pr-row-main  { display:flex;flex-direction:column;gap:3px;min-width:0 }
+.pr-row-name  { font-size:13px;font-weight:700 }
+.pr-row-meta  { font-size:11px;color:var(--text-dim) }
+.pr-row-pick  { font-size:12px;font-weight:600;color:var(--text);margin-top:2px }
+.pr-row-side  { display:flex;flex-direction:column;align-items:flex-end;gap:3px;flex-shrink:0 }
+.pr-row-amt   { font-family:var(--mono);font-size:13px;font-weight:700;white-space:nowrap }
+.pr-row-amt small { font-size:10px;font-weight:400;color:var(--text-dim) }
+.pr-row-edit  { font-size:11px;font-weight:600;color:var(--accent) }
+.pr-row-cta   { padding:6px 12px;border-radius:7px;border:1px solid var(--accent);color:var(--accent);font-size:12px;font-weight:700;white-space:nowrap }
 
-/* ── Section divider ── */
-.pr-sec     { padding-top:16px;margin-top:16px;border-top:1px solid var(--border) }
-.pr-sec-lbl { font-size:10px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:var(--text-dim);margin-bottom:10px }
+/* ── Sheet: quantities + condition ── */
+.pr-x       { border:none;background:transparent;color:var(--text-dim);font-size:16px;cursor:pointer;padding:6px;flex-shrink:0 }
+.pr-q       { display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0 }
+.pr-q + .pr-q { border-top:1px solid var(--border) }
+.pr-q-lbl   { font-size:13px;font-weight:700;color:var(--text) }
+.pr-q-hint  { font-size:11px;color:var(--text-dim);margin-top:2px }
+.pr-stp     { display:flex;align-items:center;border:1px solid var(--border);border-radius:10px;flex-shrink:0 }
+.pr-stp-btn { width:44px;height:44px;border:none;background:transparent;color:var(--text);font-size:20px;font-weight:600;cursor:pointer;font-family:var(--font);touch-action:manipulation;user-select:none;-webkit-user-select:none;display:flex;align-items:center;justify-content:center }
+.pr-stp-btn:hover:not(:disabled) { background:var(--surface2) }
+.pr-stp-btn:disabled { color:var(--border-hi);cursor:not-allowed }
+.pr-stp-in  { width:56px;height:44px;border:none;border-left:1px solid var(--border);border-right:1px solid var(--border);text-align:center;font-size:18px;font-weight:800;font-family:var(--mono);color:var(--text);background:var(--surface);outline:none;padding:0 }
+.pr-total   { font-size:12px;color:var(--text-dim);text-align:right;padding-bottom:4px }
+.pr-cond    { display:flex;gap:6px }
+.pr-cond-btn { flex:1;padding:10px 6px;border-radius:8px;border:1.5px solid var(--border);background:var(--surface);color:var(--text-dim);font-size:12px;font-weight:700;font-family:var(--font);cursor:pointer;touch-action:manipulation }
+.pr-cond-btn:disabled { opacity:.45;cursor:not-allowed }
+.pr-cond-btn.good    { border-color:var(--green);color:var(--green) }
+.pr-cond-btn.partial { border-color:var(--amber);color:var(--amber) }
+.pr-cond-btn.full    { border-color:var(--red);color:var(--red) }
+.pr-outc    { display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;font-weight:600;margin-top:12px }
+.pr-outc-note { font-size:11px;color:var(--text-dim);margin-top:6px;line-height:1.45 }
+.pr-est     { display:flex;align-items:center;justify-content:space-between;margin-top:14px;padding-top:12px;border-top:1px solid var(--border);font-size:12px;color:var(--text-dim) }
+.pr-est-amt { font-family:var(--mono);font-size:16px;font-weight:800;color:var(--text) }
+@media(max-width:640px) { .pr-stp-in { font-size:18px } .m-sheet .pr-inp { font-size:16px } }
 
 /* ── Segmented control ── */
 .pr-seg     { display:flex;border:1px solid var(--border);border-radius:8px;padding:3px;gap:2px }
 .pr-seg-btn { flex:1;padding:7px 10px;border:none;border-radius:6px;background:transparent;color:var(--text-dim);font-size:12px;font-weight:600;font-family:var(--font);cursor:pointer;transition:all var(--tr) }
 .pr-seg-btn.on { background:var(--accent);color:#fff;font-weight:700 }
 .pr-seg-btn:hover:not(.on) { color:var(--text) }
-
-/* ── Qty control ── */
-.pr-qty     { display:flex;align-items:center;border:1px solid var(--border);border-radius:8px;overflow:hidden;width:fit-content }
-.pr-qty-btn { width:34px;height:40px;border:none;background:transparent;color:var(--text-dim);font-size:16px;cursor:pointer;font-family:var(--font);transition:all var(--tr);flex-shrink:0;display:flex;align-items:center;justify-content:center }
-.pr-qty-btn:hover { background:var(--surface2);color:var(--text) }
-.pr-qty-in  { width:52px;height:40px;border:none;border-left:1px solid var(--border);border-right:1px solid var(--border);text-align:center;font-size:18px;font-weight:800;font-family:var(--mono);color:var(--text);background:var(--surface);outline:none;padding:0 }
-
-/* ── Condition cards ── */
-.pr-cond-row  { display:flex;gap:8px }
-.pr-cond-card { flex:1;padding:12px 8px;border-radius:8px;border:1.5px solid var(--border);background:var(--surface);cursor:pointer;text-align:center;transition:all var(--tr);font-family:var(--font);display:block }
-.pr-cond-card:hover { border-color:var(--text-dim) }
-.pr-cond-card.good    { border-color:var(--green) }
-.pr-cond-card.partial { border-color:var(--amber) }
-.pr-cond-card.damaged { border-color:var(--red) }
-.pr-cond-ico  { width:28px;height:28px;border-radius:50%;background:var(--border);display:flex;align-items:center;justify-content:center;margin:0 auto 7px }
-.pr-cond-lbl  { font-size:11px;font-weight:700;color:var(--text-dim) }
-.pr-cond-card.good    .pr-cond-lbl { color:var(--green) }
-.pr-cond-card.partial .pr-cond-lbl { color:var(--amber) }
-.pr-cond-card.damaged .pr-cond-lbl { color:var(--red) }
-.pr-cond-sub  { font-size:10px;color:var(--text-dim);margin-top:2px }
-.pr-cond-card.good    .pr-cond-sub { color:var(--green) }
-.pr-cond-card.partial .pr-cond-sub { color:var(--amber) }
-.pr-cond-card.damaged .pr-cond-sub { color:var(--red) }
-
-/* ── Partial damage split ── */
-.pr-split      { display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--border);border-radius:8px;overflow:hidden;margin-bottom:14px }
-.pr-split-side { padding:14px;text-align:center }
-.pr-split-side + .pr-split-side { border-left:1px solid var(--border) }
-.pr-split-lbl  { font-size:9px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:var(--text-dim);margin-bottom:8px }
-.pr-split-num  { font-size:22px;font-weight:800;font-family:var(--mono);color:var(--text);line-height:1 }
-.pr-split-unit { font-size:10px;color:var(--text-dim);margin-top:4px;font-weight:600 }
-.pr-dmg-inp    { width:64px;height:38px;border-radius:7px;font-size:20px;font-weight:800;font-family:var(--mono);text-align:center;background:var(--surface);border:1.5px solid var(--border);color:var(--text);box-sizing:border-box;outline:none;transition:border-color var(--tr) }
-.pr-dmg-inp:focus { border-color:var(--accent) }
-
-/* ── Outcome rows ── */
-.pr-outcome   { margin-bottom:12px }
-.pr-out-row   { display:flex;align-items:center;gap:7px;padding:5px 0;font-size:12px;font-weight:500;color:var(--text-dim) }
-.pr-out-row + .pr-out-row { border-top:1px solid var(--border);padding-top:9px;margin-top:4px }
-
-/* ── Refund calc line ── */
-.pr-calc { display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-top:1px solid var(--border);margin-bottom:12px }
 
 /* ── Sidebar cards ── */
 .pr-sc { background:var(--surface);border-radius:var(--r);box-shadow:var(--shadow-card) }
@@ -156,7 +145,7 @@
 
 /* ── Responsive ── */
 @media(max-width:900px) { .pr-grid { grid-template-columns:1fr } .pr-sidebar { position:static } }
-@media(max-width:640px) { .pr-2col { grid-template-columns:1fr } .pr-cond-row { gap:5px } }
+@media(max-width:640px) { .pr-2col { grid-template-columns:1fr } }
 /* Step bar: three labels + hints overlapped each other on phones */
 @media(max-width:640px) {
     .pr-steps     { padding:12px 14px }
@@ -345,217 +334,195 @@
                                 <button type="button" wire:click="changeSale" class="pr-chg-btn">Change</button>
                             </div>
 
-                            @foreach($linkedSale->items as $saleItem)
-                                @php
-                                    $selectedIndex = collect($items)->search(fn($i) => ($i['original_sale_item_id'] ?? null) == $saleItem->id);
-                                    $isSelected    = $selectedIndex !== false;
-                                    $item          = $isSelected ? $items[$selectedIndex] : null;
+                            <div style="font-size:12px;color:var(--text-dim);margin-bottom:10px">Tap a product to say how much comes back and in what condition.</div>
 
-                                    $_ipb    = max(1, (int)($saleItem->product->items_per_box ?? 1));
-                                    if ($saleItem->is_full_box) {
-                                        $_bsold  = max(1, (int) round($saleItem->quantity_sold / $_ipb));
-                                        $_bprice = $saleItem->actual_unit_price ?? 0;
-                                        $_iprice = $_ipb > 0 ? (int) round($_bprice / $_ipb) : $_bprice;
-                                    } else {
-                                        // Loose / pack line: per-piece price from the line itself
-                                        $_iprice = $saleItem->isPackLine() ? (int) round($saleItem->pricePerPiece()) : ($saleItem->actual_unit_price ?? 0);
-                                        $_bsold  = intdiv((int) $saleItem->quantity_sold, $_ipb);
-                                        $_bprice = $_iprice * $_ipb;
-                                    }
-                                    $_isold = $saleItem->quantity_sold;
-                                    $_retPcs = (int) ($returnedMap[$saleItem->id]['pieces'] ?? 0);
-                                    $_soldAs = $saleItem->is_full_box
-                                        ? $_bsold . ' ' . ($_bsold === 1 ? 'box' : 'boxes') . ' sold · ' . number_format($_bprice) . ' RWF/box'
-                                        : ($saleItem->isPackLine()
-                                            ? \App\Models\ProductSellUnit::quantityLabel(intdiv($_isold, max(1, (int) $saleItem->sell_unit_size)), false, $saleItem->sell_unit_name) . ' (' . $_isold . ' pieces) sold'
-                                            : $_isold . ' ' . ($_isold === 1 ? 'piece' : 'pieces') . ' sold') . ' · ' . number_format($_iprice) . ' RWF/piece';
-                                @endphp
+                            <div x-data="{
+                                    open: false, saving: false, err: '', g: null, existing: false,
+                                    boxes: 0, pieces: 0, damaged: 0, notes: '',
+                                    clamp(v, lo, hi) { v = parseInt(v); if (isNaN(v)) v = 0; return Math.max(lo, Math.min(hi, v)); },
+                                    show(g, p) {
+                                        this.g = g; this.err = ''; this.existing = !!p;
+                                        if (p) { this.boxes = p.boxes; this.pieces = p.pieces; this.damaged = p.damaged; this.notes = p.notes || ''; }
+                                        else {
+                                            this.boxes = (g.kind === 'box' && g.left_boxes > 0) ? 1 : 0;
+                                            this.pieces = this.boxes ? 0 : 1; this.damaged = 0; this.notes = '';
+                                        }
+                                        this.open = true;
+                                    },
+                                    canBoxes() { return this.g && this.g.kind === 'box' && this.g.left_boxes > 0; },
+                                    maxPieces() { return this.g ? Math.max(0, this.g.left_pieces - this.boxes * this.g.ipb) : 0; },
+                                    total() { return this.g ? this.boxes * this.g.ipb + this.pieces : 0; },
+                                    cond() { return this.damaged <= 0 ? 'good' : (this.damaged >= this.total() ? 'full' : 'partial'); },
+                                    setBoxes(v) { const all = this.cond() === 'full'; this.boxes = this.clamp(v, 0, this.g.left_boxes); this.pieces = this.clamp(this.pieces, 0, this.maxPieces()); this.fixDamaged(all); },
+                                    setPieces(v) { const all = this.cond() === 'full'; this.pieces = this.clamp(v, 0, this.maxPieces()); this.fixDamaged(all); },
+                                    setDamaged(v) { this.damaged = this.clamp(v, 0, this.total()); },
+                                    fixDamaged(all) { this.damaged = all && this.damaged > 0 ? this.total() : this.clamp(this.damaged, 0, this.total()); },
+                                    setCond(c) {
+                                        if (c === 'good') this.damaged = 0;
+                                        else if (c === 'full') this.damaged = this.total();
+                                        else this.damaged = this.clamp(this.damaged > 0 && this.damaged < this.total() ? this.damaged : 1, 1, Math.max(1, this.total() - 1));
+                                    },
+                                    estimate() { return this.g && this.g.left_pieces > 0 ? Math.round(this.g.left_value * this.total() / this.g.left_pieces) : 0; },
+                                    n(v) { return Number(v).toLocaleString('en-US'); },
+                                    plural(v, one, many) { return v + ' ' + (v === 1 ? one : many); },
+                                    save() {
+                                        if (this.total() < 1) { this.err = 'Choose at least one box or piece.'; return; }
+                                        if (this.damaged > 0 && !this.notes.trim()) { this.err = 'Describe the damage.'; return; }
+                                        this.saving = true;
+                                        $wire.savePick(this.g.key, this.boxes, this.pieces, this.damaged, this.notes)
+                                            .then(ok => { this.saving = false; if (ok) this.open = false; });
+                                    },
+                                    remove() { $wire.removePick(this.g.key); this.open = false; },
+                                 }">
 
-                                <div class="pr-item {{ $isSelected ? 'selected' : '' }}"
-                                     wire:click="toggleItem({{ $saleItem->id }})">
-
-                                    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
-                                        <div style="display:flex;align-items:center;gap:10px">
-                                            <div class="pr-chk {{ $isSelected ? 'on' : '' }}">
-                                                @if($isSelected)
-                                                    <svg width="10" height="10" fill="none" stroke="#fff" viewBox="0 0 24 24" stroke-width="3.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
-                                                @endif
-                                            </div>
-                                            <div>
-                                                <div style="font-size:13px;font-weight:700">{{ $saleItem->product->name ?? 'Unknown' }}</div>
-                                                <div style="font-size:11px;color:var(--text-dim);margin-top:2px">
-                                                    {{ $_soldAs }} · {{ $_ipb }} items/box
-                                                    @if($saleItem->isSpecialSale())
-                                                        · <span style="color:var(--amber);font-weight:700">special sale — final, can't be returned</span>
-                                                    @endif
-                                                    @if($_retPcs > 0)
-                                                        · <span style="color:{{ $_retPcs >= $_isold ? 'var(--red)' : 'var(--amber)' }};font-weight:700">{{ $_retPcs >= $_isold ? 'already returned in full' : $_retPcs . ' already returned' }}</span>
-                                                    @endif
-                                                </div>
-                                            </div>
-                                        </div>
-                                        @if(!$isSelected)
-                                            <span style="font-family:var(--mono);font-size:12px;font-weight:700;color:var(--text-dim);flex-shrink:0;white-space:nowrap">{{ number_format((int) $saleItem->line_total) }} <span style="font-size:10px;font-weight:400">RWF</span></span>
-                                        @endif
-                                    </div>
-
-                                    @if($isSelected)
+                                <div class="pr-rows">
+                                    @foreach($groups as $gk => $g)
                                         @php
-                                            $selType      = $item['return_type']   ?? 'box';
-                                            $selCond      = $item['condition']     ?? 'good';
-                                            $selBoxesSold = $item['boxes_sold']    ?? $_bsold;
-                                            $selItemsSold = $item['items_sold']    ?? $_isold;
-                                            $selQtyRet    = $item['qty_returned']  ?? ($selType === 'box' ? $selBoxesSold : $selItemsSold);
-                                            $selQtyDmg    = $item['qty_damaged']   ?? 0;
-                                            $selQtyGood   = $selQtyRet - $selQtyDmg;
-                                            $selBoxPrice  = $item['box_price']     ?? $_bprice;
-                                            $selItemPrice = $item['item_price']    ?? $_iprice;
-                                            $selIpb       = $item['items_per_box'] ?? $_ipb;
-                                            $selMaxQty    = $selType === 'box' ? $selBoxesSold : $selItemsSold;
-                                            $selUnitLabel = $selType === 'box' ? 'box' : 'item';
-                                            $selUnitPrice = $selType === 'box' ? $selBoxPrice : $selItemPrice;
-                                            $selLineRefund = \App\Livewire\Shop\Returns\ProcessReturn::itemRefund($item);
-                                            $selGoodItems  = $selType === 'box' ? $selQtyGood * $selIpb : $selQtyGood;
-                                            $selDmgItems   = $selType === 'box' ? $selQtyDmg  * $selIpb : $selQtyDmg;
+                                            $pick     = $picks[$gk] ?? null;
+                                            $disabled = $g['special'] || $g['left_pieces'] <= 0;
+                                            $jsGroup  = [
+                                                'key' => $gk, 'name' => $g['name'], 'ipb' => $g['ipb'], 'kind' => $g['kind'],
+                                                'left_boxes' => $g['left_boxes'], 'left_pieces' => $g['left_pieces'],
+                                                'left_value' => $g['left_value'], 'sold_label' => $g['sold_label'],
+                                            ];
+                                            $pickLabel = null;
+                                            if ($pick) {
+                                                $parts = [];
+                                                if ($pick['boxes'] > 0) $parts[] = $pick['boxes'] . ' ' . ($pick['boxes'] === 1 ? 'box' : 'boxes');
+                                                if ($pick['pieces'] > 0) $parts[] = $pick['pieces'] . ' ' . ($pick['pieces'] === 1 ? 'piece' : 'pieces');
+                                                $pickLabel = implode(' + ', $parts);
+                                            }
                                         @endphp
-
-                                        <div @click.stop>
-
-                                            {{-- 1. What is being returned? --}}
-                                            <div class="pr-sec">
-                                                <div class="pr-sec-lbl">What is being returned?</div>
-                                                <div class="pr-seg">
-                                                    <button class="pr-seg-btn {{ $selType === 'box' ? 'on' : '' }}"
-                                                            @if($selBoxesSold < 1) disabled title="Sold loose — no whole box to return" style="opacity:.45;cursor:not-allowed" @endif
-                                                            wire:click="setReturnType({{ $selectedIndex }}, 'box')">Full Box(es)</button>
-                                                    <button class="pr-seg-btn {{ $selType === 'item' ? 'on' : '' }}"
-                                                            wire:click="setReturnType({{ $selectedIndex }}, 'item')">Individual Items</button>
-                                                </div>
-                                            </div>
-
-                                            {{-- 2. Quantity --}}
-                                            <div class="pr-sec">
-                                                <div class="pr-sec-lbl">
-                                                    How many {{ $selType === 'box' ? 'boxes' : 'items' }}?
-                                                    <span style="font-weight:500;text-transform:none;letter-spacing:0;font-size:10px">(max {{ $selMaxQty }})</span>
-                                                </div>
-                                                <div style="display:flex;align-items:center;gap:14px">
-                                                    <div class="pr-qty">
-                                                        <button type="button" class="pr-qty-btn"
-                                                                wire:click="$set('items.{{ $selectedIndex }}.qty_returned', max(1, {{ $selQtyRet }} - 1))"
-                                                                @click.stop>−</button>
-                                                        <x-number-input class="pr-qty-in" wire:model.live="items.{{ $selectedIndex }}.qty_returned" max="{{ $selMaxQty }}" x-on:click.stop align="center" />
-                                                        <button type="button" class="pr-qty-btn"
-                                                                wire:click="$set('items.{{ $selectedIndex }}.qty_returned', min({{ $selMaxQty }}, {{ $selQtyRet }} + 1))"
-                                                                @click.stop>+</button>
-                                                    </div>
-                                                    <div>
-                                                        <div style="font-size:14px;font-weight:700;font-family:var(--mono)">{{ number_format($selUnitPrice) }} RWF<span style="font-size:11px;font-weight:500;color:var(--text-dim)">/{{ $selUnitLabel }}</span></div>
-                                                        @if($selType === 'box')
-                                                            <div style="font-size:11px;color:var(--text-dim);margin-top:2px">= {{ number_format($selQtyRet * $selIpb) }} items total</div>
+                                        <button type="button" class="pr-row {{ $pick ? 'on' : '' }}" @disabled($disabled)
+                                                @if(!$disabled) x-on:click="show({{ json_encode($jsGroup) }}, {{ json_encode($pick) }})" @endif>
+                                            <span class="pr-row-main">
+                                                <span class="pr-row-name">{{ $g['name'] }}</span>
+                                                <span class="pr-row-meta">
+                                                    {{ $g['sold_label'] }} · {{ $g['ipb'] }} pcs/box
+                                                    @if($g['special'])
+                                                        · <span style="color:var(--amber);font-weight:700">special sale, final</span>
+                                                    @elseif($g['left_pieces'] <= 0)
+                                                        · <span style="color:var(--red);font-weight:700">already returned in full</span>
+                                                    @elseif($g['returned_pieces'] > 0)
+                                                        · <span style="color:var(--amber);font-weight:700">{{ $g['returned_pieces'] }} pcs already returned</span>
+                                                    @endif
+                                                </span>
+                                                @if($pick)
+                                                    <span class="pr-row-pick">
+                                                        {{ $pickLabel }} back
+                                                        @if($pick['damaged'] > 0)
+                                                            · <span style="color:var(--red)">{{ $pick['damaged'] }} {{ $pick['damaged'] === 1 ? 'piece' : 'pieces' }} damaged</span>
+                                                        @else
+                                                            · <span style="color:var(--green)">good condition</span>
                                                         @endif
-                                                    </div>
-                                                </div>
-                                            </div>
-
-                                            {{-- 3. Condition --}}
-                                            <div class="pr-sec">
-                                                <div class="pr-sec-lbl">Condition of returned {{ $selType === 'box' ? 'boxes' : 'items' }}</div>
-                                                <div class="pr-cond-row">
-
-                                                    <button class="pr-cond-card {{ $selCond === 'good' ? 'good' : '' }}"
-                                                            wire:click="setCondition({{ $selectedIndex }}, 'good')">
-                                                        <div class="pr-cond-ico">
-                                                            <svg width="13" height="13" fill="none" stroke="{{ $selCond === 'good' ? 'var(--green)' : 'var(--text-dim)' }}" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
-                                                        </div>
-                                                        <div class="pr-cond-lbl">Good Condition</div>
-                                                        <div class="pr-cond-sub">Back to stock</div>
-                                                    </button>
-
-                                                    <button class="pr-cond-card {{ $selCond === 'partially_damaged' ? 'partial' : '' }}"
-                                                            wire:click="setCondition({{ $selectedIndex }}, 'partially_damaged')">
-                                                        <div class="pr-cond-ico">
-                                                            <svg width="13" height="13" fill="none" stroke="{{ $selCond === 'partially_damaged' ? 'var(--amber)' : 'var(--text-dim)' }}" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-1.964-1.333-2.732 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
-                                                        </div>
-                                                        <div class="pr-cond-lbl">Partially Damaged</div>
-                                                        <div class="pr-cond-sub">Some go to damaged</div>
-                                                    </button>
-
-                                                    <button class="pr-cond-card {{ $selCond === 'fully_damaged' ? 'damaged' : '' }}"
-                                                            wire:click="setCondition({{ $selectedIndex }}, 'fully_damaged')">
-                                                        <div class="pr-cond-ico">
-                                                            <svg width="13" height="13" fill="none" stroke="{{ $selCond === 'fully_damaged' ? 'var(--red)' : 'var(--text-dim)' }}" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
-                                                        </div>
-                                                        <div class="pr-cond-lbl">Fully Damaged</div>
-                                                        <div class="pr-cond-sub">All to damaged</div>
-                                                    </button>
-
-                                                </div>
-                                            </div>
-
-                                            {{-- 4. Partial damage split --}}
-                                            @if($selCond === 'partially_damaged')
-                                                <div class="pr-split" style="margin-top:12px">
-                                                    <div class="pr-split-side">
-                                                        <div class="pr-split-lbl">Good → Stock</div>
-                                                        <div class="pr-split-num">{{ $selQtyGood }}</div>
-                                                        <div class="pr-split-unit">{{ $selUnitLabel }}(s)</div>
-                                                    </div>
-                                                    <div class="pr-split-side">
-                                                        <div class="pr-split-lbl">Damaged → Flag</div>
-                                                        <x-number-input class="pr-dmg-inp" wire:model.live="items.{{ $selectedIndex }}.qty_damaged" max="{{ $selQtyRet - 1 }}" x-on:click.stop align="center" />
-                                                        <div class="pr-split-unit">{{ $selUnitLabel }}(s)</div>
-                                                    </div>
-                                                </div>
-                                            @endif
-
-                                            {{-- 5. Outcome --}}
-                                            @if($selQtyGood > 0 || $selQtyDmg > 0)
-                                                <div class="pr-outcome" style="margin-top:12px">
-                                                    @if($selQtyGood > 0)
-                                                        <div class="pr-out-row">
-                                                            <svg width="11" height="11" fill="none" stroke="var(--green)" viewBox="0 0 24 24" stroke-width="3" style="flex-shrink:0"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
-                                                            <span style="color:var(--green);font-weight:600">
-                                                                {{ $selQtyGood }} {{ $selUnitLabel }}{{ $selQtyGood !== 1 ? 's' : '' }} returning to stock
-                                                                @if($selType === 'box')
-                                                                    · {{ number_format($selGoodItems) }} items
-                                                                @endif
-                                                            </span>
-                                                        </div>
-                                                    @endif
-                                                    @if($selQtyDmg > 0)
-                                                        <div class="pr-out-row">
-                                                            <svg width="11" height="11" fill="none" stroke="var(--red)" viewBox="0 0 24 24" stroke-width="3" style="flex-shrink:0"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
-                                                            <span style="color:var(--red);font-weight:600">
-                                                                {{ $selQtyDmg }} {{ $selUnitLabel }}{{ $selQtyDmg !== 1 ? 's' : '' }} flagged as damaged
-                                                                @if($selType === 'box')
-                                                                    · {{ number_format($selDmgItems) }} items
-                                                                @endif
-                                                            </span>
-                                                        </div>
-                                                    @endif
-                                                </div>
-                                            @endif
-
-                                            {{-- 6. Refund calc --}}
-                                            <div class="pr-calc">
-                                                <span style="font-size:12px;color:var(--text-dim);font-weight:500">{{ $selQtyRet }} × {{ number_format($selUnitPrice) }} RWF/{{ $selUnitLabel }}</span>
-                                                <span style="font-size:16px;font-weight:800;font-family:var(--mono);color:var(--text)">{{ number_format($selLineRefund) }} <span style="font-size:11px;font-weight:400;color:var(--text-dim)">RWF</span></span>
-                                            </div>
-
-                                            {{-- 7. Notes --}}
-                                            <textarea wire:model="items.{{ $selectedIndex }}.condition_notes"
-                                                      rows="2"
-                                                      placeholder="{{ $selCond === 'good' ? 'Notes (optional)…' : 'Describe the damage (required)…' }}"
-                                                      class="pr-inp"
-                                                      style="resize:vertical"
-                                                      @click.stop></textarea>
-
-                                        </div>
-                                    @endif
-
+                                                    </span>
+                                                @endif
+                                            </span>
+                                            <span class="pr-row-side">
+                                                @if($pick)
+                                                    <span class="pr-row-amt">{{ number_format($totals['by_row'][$gk] ?? 0) }} <small>RWF</small></span>
+                                                    <span class="pr-row-edit">Edit</span>
+                                                @elseif(!$disabled)
+                                                    <span class="pr-row-cta">Return</span>
+                                                @endif
+                                            </span>
+                                        </button>
+                                    @endforeach
                                 </div>
-                            @endforeach
+
+                                {{-- What comes back: one small sheet per product --}}
+                                <div class="m-sheet-overlay" x-show="open" x-cloak x-on:click="open = false"></div>
+                                <div class="m-sheet" x-show="open" x-cloak role="dialog" aria-modal="true" aria-labelledby="pr-sheet-title"
+                                     x-on:keydown.escape.window="open = false">
+                                    <div class="m-sheet-handle"></div>
+                                    <div class="m-sheet-head">
+                                        <div style="min-width:0">
+                                            <h2 class="m-sheet-title" id="pr-sheet-title" x-text="g ? g.name : ''"></h2>
+                                            <div style="font-size:11px;color:var(--text-dim);margin-top:2px" x-text="g ? g.sold_label + ' · ' + g.ipb + ' pcs/box' : ''"></div>
+                                        </div>
+                                        <button type="button" class="pr-x m-tap" x-on:click="open = false" aria-label="Close">✕</button>
+                                    </div>
+                                    <div class="m-sheet-body">
+                                        <template x-if="g">
+                                            <div>
+                                                <div class="pr-q" x-show="canBoxes()">
+                                                    <div>
+                                                        <div class="pr-q-lbl">Whole boxes</div>
+                                                        <div class="pr-q-hint" x-text="'up to ' + g.left_boxes + ' · ' + g.ipb + ' pcs each'"></div>
+                                                    </div>
+                                                    <div class="pr-stp">
+                                                        <button type="button" class="pr-stp-btn" x-on:click="setBoxes(boxes - 1)" :disabled="boxes <= 0" aria-label="One box less">−</button>
+                                                        <input type="text" inputmode="numeric" class="pr-stp-in" :value="boxes"
+                                                               x-on:change="setBoxes($event.target.value); $event.target.value = boxes" x-on:focus="$event.target.select()">
+                                                        <button type="button" class="pr-stp-btn" x-on:click="setBoxes(boxes + 1)" :disabled="boxes >= g.left_boxes" aria-label="One box more">+</button>
+                                                    </div>
+                                                </div>
+
+                                                <div class="pr-q">
+                                                    <div>
+                                                        <div class="pr-q-lbl" x-text="canBoxes() ? 'Loose pieces' : 'Pieces'"></div>
+                                                        <div class="pr-q-hint" x-text="canBoxes() ? 'single items out of a box · up to ' + maxPieces() : 'up to ' + maxPieces()"></div>
+                                                    </div>
+                                                    <div class="pr-stp">
+                                                        <button type="button" class="pr-stp-btn" x-on:click="setPieces(pieces - 1)" :disabled="pieces <= 0" aria-label="One piece less">−</button>
+                                                        <input type="text" inputmode="numeric" class="pr-stp-in" :value="pieces"
+                                                               x-on:change="setPieces($event.target.value); $event.target.value = pieces" x-on:focus="$event.target.select()">
+                                                        <button type="button" class="pr-stp-btn" x-on:click="setPieces(pieces + 1)" :disabled="pieces >= maxPieces()" aria-label="One piece more">+</button>
+                                                    </div>
+                                                </div>
+
+                                                <div class="pr-total" x-show="canBoxes() && boxes > 0">
+                                                    <span x-text="'= ' + plural(total(), 'piece', 'pieces') + ' in all'"></span>
+                                                </div>
+
+                                                <div class="pr-q-lbl" style="margin:18px 0 8px">Condition</div>
+                                                <div class="pr-cond">
+                                                    <button type="button" class="pr-cond-btn" :class="cond() === 'good' && 'good'" x-on:click="setCond('good')">All good</button>
+                                                    <button type="button" class="pr-cond-btn" :class="cond() === 'partial' && 'partial'" x-on:click="setCond('partial')" :disabled="total() < 2">Some damaged</button>
+                                                    <button type="button" class="pr-cond-btn" :class="cond() === 'full' && 'full'" x-on:click="setCond('full')" :disabled="total() < 1">All damaged</button>
+                                                </div>
+
+                                                <div class="pr-q" x-show="cond() !== 'good'" style="margin-top:12px">
+                                                    <div>
+                                                        <div class="pr-q-lbl">Damaged pieces</div>
+                                                        <div class="pr-q-hint" x-text="'of the ' + plural(total(), 'piece', 'pieces') + ' coming back'"></div>
+                                                    </div>
+                                                    <div class="pr-stp">
+                                                        <button type="button" class="pr-stp-btn" x-on:click="setDamaged(damaged - 1)" :disabled="damaged <= 0" aria-label="One damaged less">−</button>
+                                                        <input type="text" inputmode="numeric" class="pr-stp-in" :value="damaged"
+                                                               x-on:change="setDamaged($event.target.value); $event.target.value = damaged" x-on:focus="$event.target.select()">
+                                                        <button type="button" class="pr-stp-btn" x-on:click="setDamaged(damaged + 1)" :disabled="damaged >= total()" aria-label="One damaged more">+</button>
+                                                    </div>
+                                                </div>
+
+                                                <div class="pr-outc" x-show="total() > 0">
+                                                    <span x-show="total() - damaged > 0" style="color:var(--green)" x-text="plural(total() - damaged, 'piece', 'pieces') + ' back to stock'"></span>
+                                                    <span x-show="damaged > 0" style="color:var(--red)" x-text="plural(damaged, 'piece', 'pieces') + ' to Damaged Goods'"></span>
+                                                </div>
+                                                <div class="pr-outc-note" x-show="boxes > 0 && damaged > pieces && damaged < total()">
+                                                    Good pieces from a damaged box go back as an opened box. You can price it on the Short Boxes page.
+                                                </div>
+
+                                                <textarea x-show="damaged > 0" x-model="notes" rows="2" class="pr-inp" style="margin-top:12px;resize:vertical"
+                                                          placeholder="Describe the damage (required)…"></textarea>
+
+                                                <div class="pr-est">
+                                                    <span>Refund (estimate)</span>
+                                                    <span class="pr-est-amt" x-text="n(estimate()) + ' RWF'"></span>
+                                                </div>
+                                                <div x-show="err" x-text="err" style="font-size:12px;font-weight:600;color:var(--red);margin-top:8px"></div>
+                                            </div>
+                                        </template>
+                                    </div>
+                                    <div class="m-sheet-foot">
+                                        <button type="button" class="pr-btn pr-btn-gh" x-show="existing" x-on:click="remove()" style="color:var(--red)">Remove</button>
+                                        <button type="button" class="pr-btn pr-btn-gh" x-show="!existing" x-on:click="open = false">Cancel</button>
+                                        <button type="button" class="pr-btn pr-btn-pr" x-on:click="save()" :disabled="saving">
+                                            <span x-text="saving ? 'Saving…' : 'Done'"></span>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
                         @endif
 
                     </div>
@@ -608,16 +575,21 @@
                         <div style="font-size:12px;color:var(--text-dim);margin-bottom:12px;line-height:1.5">
                             An exchange is a like-for-like swap of the same value. If the new product costs more or less, refund this return and sell the new product instead.
                         </div>
-                        @foreach($items as $ri => $ritem)
+                        @foreach($picks as $pk => $pick)
+                            @php
+                                $pg = $groups[$pk] ?? null;
+                                $pPieces = $pg ? $pick['boxes'] * $pg['ipb'] + $pick['pieces'] : 0;
+                            @endphp
+                            @continue(!$pg)
                             <div class="pr-field">
-                                <label class="pr-lbl">In place of {{ $ritem['product_name'] }} ({{ $ritem['qty_returned'] }} {{ ($ritem['return_type'] ?? 'item') === 'box' ? 'box(es)' : 'piece(s)' }}) <span>*</span></label>
-                                <select wire:model="items.{{ $ri }}.replacement_product_id" class="pr-inp">
+                                <label class="pr-lbl">In place of {{ $pg['name'] }} ({{ $pick['boxes'] > 0 ? $pick['boxes'] . ' ' . ($pick['boxes'] === 1 ? 'box' : 'boxes') . ($pick['pieces'] > 0 ? ' + ' : '') : '' }}{{ $pick['pieces'] > 0 ? $pick['pieces'] . ' ' . ($pick['pieces'] === 1 ? 'piece' : 'pieces') : '' }}) <span>*</span></label>
+                                <select wire:model="picks.{{ $pk }}.replacement_product_id" class="pr-inp">
                                     <option value="">Choose a product…</option>
                                     @foreach($this->replacementOptions as $opt)
                                         <option value="{{ $opt['id'] }}">{{ $opt['name'] }} — {{ number_format($opt['pieces']) }} in stock</option>
                                     @endforeach
                                 </select>
-                                @error('items.' . $ri . '.replacement_product_id') <div style="font-size:12px;color:var(--red);margin-top:4px">{{ $message }}</div> @enderror
+                                @error('picks.' . $pk . '.replacement_product_id') <div style="font-size:12px;color:var(--red);margin-top:4px">{{ $message }}</div> @enderror
                             </div>
                         @endforeach
                     </div>
@@ -714,36 +686,26 @@
                     @endif
 
                     @php
-                        $sumItems   = count($items);
-                        $sumQty     = collect($items)->sum('qty_returned');
-                        $sumDamaged = collect($items)->sum('qty_damaged');
-                        $sumGood    = $sumQty - $sumDamaged;
-                        $sumRefund  = 0;
-                        if (!$isExchange) {
-                            foreach ($items as $itm) {
-                                $sumRefund += \App\Livewire\Shop\Returns\ProcessReturn::itemRefund($itm);
-                            }
-                        }
-                        // Unit labels — derive from actual return types
-                        $allBox  = $sumItems > 0 && collect($items)->every(fn($i) => ($i['return_type'] ?? 'box') === 'box');
-                        $allItem = $sumItems > 0 && collect($items)->every(fn($i) => ($i['return_type'] ?? 'box') === 'item');
-                        $sumUnit = $allBox ? 'box' : ($allItem ? 'item' : 'unit');
-                        $sumUnitPlural = $allBox ? 'boxes' : ($allItem ? 'items' : 'units');
+                        $sumItems   = $totals['rows'];
+                        $sumQty     = $totals['pieces'];
+                        $sumDamaged = $totals['damaged'];
+                        $sumGood    = $totals['good'];
+                        $sumRefund  = $isExchange ? 0 : $totals['refund'];
                     @endphp
 
                     @if($sumItems > 0)
 
                         <div class="pr-d-row">
-                            <span class="pr-d-lbl">Items selected</span>
+                            <span class="pr-d-lbl">Products</span>
                             <span class="pr-d-val">{{ $sumItems }}</span>
                         </div>
                         <div class="pr-d-row">
-                            <span class="pr-d-lbl">{{ ucfirst($sumUnitPlural) }} returned</span>
+                            <span class="pr-d-lbl">Pieces coming back</span>
                             <span class="pr-d-val">{{ $sumQty }}</span>
                         </div>
                         @if($sumDamaged > 0)
                             <div class="pr-d-row">
-                                <span class="pr-d-lbl">{{ ucfirst($sumUnitPlural) }} damaged</span>
+                                <span class="pr-d-lbl">Damaged pieces</span>
                                 <span class="pr-d-val" style="color:var(--red)">{{ $sumDamaged }}</span>
                             </div>
                         @endif
@@ -763,13 +725,13 @@
                                 @if($sumGood > 0)
                                     <div style="display:flex;align-items:center;gap:6px;font-size:11px;font-weight:600;color:var(--green);padding:3px 0">
                                         <svg width="10" height="10" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="3"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
-                                        {{ $sumGood }} {{ $sumGood === 1 ? $sumUnit : $sumUnitPlural }} return to stock
+                                        {{ $sumGood }} {{ $sumGood === 1 ? 'piece' : 'pieces' }} back to stock
                                     </div>
                                 @endif
                                 @if($sumDamaged > 0)
                                     <div style="display:flex;align-items:center;gap:6px;font-size:11px;font-weight:600;color:var(--red);padding:3px 0">
                                         <svg width="10" height="10" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="3"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
-                                        {{ $sumDamaged }} {{ $sumDamaged === 1 ? $sumUnit : $sumUnitPlural }} flagged damaged
+                                        {{ $sumDamaged }} {{ $sumDamaged === 1 ? 'piece' : 'pieces' }} to Damaged Goods
                                     </div>
                                 @endif
                             </div>
@@ -791,7 +753,7 @@
 
                     @else
                         <div style="text-align:center;padding:24px 0;color:var(--text-dim);font-size:13px">
-                            Select items to see summary
+                            Choose what comes back to see the summary
                         </div>
                     @endif
 
@@ -805,7 +767,7 @@
                                 <div class="pr-confirm">
                                     <div class="pr-conf-ttl">{{ $this->holdNotice ? 'Send this return to the owner?' : 'Confirm this return?' }}</div>
                                     <div class="pr-conf-sub">
-                                        {{ $isExchange ? 'Exchange' : 'Refund' }} · {{ $sumQty }} {{ $sumQty === 1 ? $sumUnit : $sumUnitPlural }}
+                                        {{ $isExchange ? 'Exchange' : 'Refund' }} · {{ $sumQty }} {{ $sumQty === 1 ? 'piece' : 'pieces' }}
                                         @if(!$isExchange && $sumRefund > 0)
                                             · {{ number_format($sumRefund) }} RWF
                                         @endif

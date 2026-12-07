@@ -3088,6 +3088,27 @@ made with the user's "go with your best option":
   `2026_12_08_000001`) before deploying this.
 Tests: `tests/Feature/Returns/ReturnFlowTest.php` (26).
 
+### Return form: one row per product, damage in pieces (2026-12-07, user)
+- **Step 2 lists one row per product + way sold + price** (`ProcessReturn::groupsFor()`,
+  key `groupKey()`): a sale of 3 boxes is 3 sale lines but one row. Different prices stay
+  separate rows, so refunds stay exact. Special-sale and fully returned rows are disabled.
+- Tapping a row opens a sheet (`m-sheet`, Alpine only, no request per tap): **whole boxes**
+  (only for box-sold rows), **loose pieces** (single items, also out of a returned box),
+  condition **All good / Some damaged / All damaged**, and **damaged pieces**, always
+  counted in pieces. A description is required once anything is damaged. "Done" calls
+  `savePick()`, which clamps to what can still be returned and stores `$picks[rowKey]`.
+- `buildLines()` spreads a pick over the real sale lines: whole boxes first, then loose
+  pieces, damage on loose pieces first. A line with only boxes goes to the server as
+  `mode box`, otherwise `mode item` in pieces.
+- **Service:** rows carry `pieces_damaged` (pieces; old `qty_damaged` × unit still works).
+  The refund is always the full value, whatever the condition (user decision).
+  When a box sold whole comes back with some damaged pieces, its good pieces go back as
+  an opened box marked short (`ShortBoxService::noteOpened`), ready for the Short Boxes page.
+- The old steppers sent `max()` / `min()`, which don't exist in JS, plus a value
+  baked in when the page was drawn, so quick taps were lost. The page was also wider
+  than a phone, because the period pills' scroller widened the grid column
+  (`.pr-grid > * { min-width:0 }`).
+
 ---
 
 ## Short boxes — special sale of an opened box with pieces missing (2026-12-09)

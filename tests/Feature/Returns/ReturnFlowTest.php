@@ -138,8 +138,9 @@ class ReturnFlowTest extends TestCase
         $line = $sale->items()->first();
 
         $c = Livewire::actingAs($this->seller)->test(ProcessReturn::class)
-            ->call('selectSale', $sale->id)->call('toggleItem', $line->id)
-            ->set('items.0.line_total', 99999999)->set('items.0.box_price', 99999999)->set('items.0.item_price', 99999999)->set('items.0.unit_price', 99999999)
+            ->call('selectSale', $sale->id)->call('savePick', ProcessReturn::groupKey($line), 0, 12, 0, '')
+            ->set('picks.' . ProcessReturn::groupKey($line) . '.pieces', 999)
+            ->set('picks.' . ProcessReturn::groupKey($line) . '.price', 99999999)
             ->set('refundMethod', 'cash')
             ->call('submitReturn');
 
@@ -484,7 +485,7 @@ class ReturnFlowTest extends TestCase
         $line = $sale->items()->first();
 
         Livewire::actingAs($this->seller)->test(ProcessReturn::class)
-            ->call('selectSale', $sale->id)->call('toggleItem', $line->id)->call('goToStep', 3)
+            ->call('selectSale', $sale->id)->call('savePick', ProcessReturn::groupKey($line), 0, 12, 0, '')->call('goToStep', 3)
             ->assertSee('the owner must approve');
     }
 
@@ -495,8 +496,8 @@ class ReturnFlowTest extends TestCase
         $line = $sale->items()->first();
 
         Livewire::actingAs($this->seller)->test(ProcessReturn::class)
-            ->call('selectSale', $sale->id)->call('toggleItem', $line->id)
-            ->assertSet('items', [])->assertSee('already returned in full');
+            ->call('selectSale', $sale->id)->call('savePick', ProcessReturn::groupKey($line), 0, 1, 0, '')
+            ->assertSet('picks', [])->assertSee('already returned in full');
     }
 
     public function test_the_audit_entry_names_the_method_amount_and_whether_it_was_held(): void
@@ -518,5 +519,80 @@ class ReturnFlowTest extends TestCase
         app(ReturnService::class)->rejectReturn($held, $this->owner, 'Not allowed');
         $rej = ActivityLog::where('action', 'rejected')->where('entity_id', $held->id)->firstOrFail();
         $this->assertStringContainsString('rejected return', (new ActivityPresenter())->summary($rej));
+    }
+
+    // ── One row per product; boxes, loose pieces and damaged pieces ─────
+
+    private function sellTwoBoxes(): Sale
+    {
+        $this->box($this->plates, 24);
+        $this->box($this->plates, 24);
+
+        return $this->sell(['mode' => 'box', 'qty' => 2, 'price' => 11000]);
+    }
+
+    public function test_boxes_of_one_product_on_a_sale_are_one_row(): void
+    {
+        $sale = $this->sellTwoBoxes();
+        $this->assertCount(2, $sale->items, 'the sale keeps one line per box');
+
+        $groups = Livewire::actingAs($this->seller)->test(ProcessReturn::class)
+            ->call('selectSale', $sale->id)->instance()->groupsFor($sale->fresh('items.product'));
+
+        $this->assertCount(1, $groups);
+        $g = array_values($groups)[0];
+        $this->assertSame(2, $g['left_boxes']);
+        $this->assertSame(48, $g['left_pieces']);
+        $this->assertStringContainsString('2 boxes', $g['sold_label']);
+    }
+
+    public function test_a_whole_box_and_loose_pieces_of_the_other_box_come_back_with_damage_in_pieces(): void
+    {
+        $sale = $this->sellTwoBoxes();
+        $key  = ProcessReturn::groupKey($sale->items->first());
+
+        Livewire::actingAs($this->seller)->test(ProcessReturn::class)
+            ->call('selectSale', $sale->id)
+            ->call('savePick', $key, 1, 3, 2, 'Two plates cracked')
+            ->assertSet("picks.$key.boxes", 1)->assertSet("picks.$key.pieces", 3)->assertSet("picks.$key.damaged", 2)
+            ->set('refundMethod', 'cash')->set('reason', 'damaged')
+            ->call('submitReturn');
+
+        $r = ReturnModel::where('sale_id', $sale->id)->firstOrFail();
+        $this->assertSame(11000 + 1375, $r->refund_amount, 'one box + 3/24 of the other; damaged pieces are refunded in full');
+        $this->assertSame(27, (int) $r->items()->sum('quantity_returned'));
+        $this->assertSame(2, (int) $r->items()->sum('quantity_damaged'));
+        $this->assertSame(25, $this->stock($this->plates), '27 back, 2 of them damaged');
+        $this->assertSame(2, (int) \App\Models\DamagedGood::where('source_type', 'return')->where('source_id', $r->id)->sum('quantity_damaged'));
+    }
+
+    public function test_a_box_returned_with_broken_pieces_goes_back_opened_and_short(): void
+    {
+        $sale = $this->sellTwoBoxes();
+        $line = $sale->items->first();
+
+        Livewire::actingAs($this->seller)->test(ProcessReturn::class)
+            ->call('selectSale', $sale->id)
+            ->call('savePick', ProcessReturn::groupKey($line), 1, 0, 2, 'Broken in transport')
+            ->set('refundMethod', 'cash')->call('submitReturn');
+
+        $r = ReturnModel::where('sale_id', $sale->id)->firstOrFail();
+        $this->assertSame(11000, $r->refund_amount);
+        $box = Box::find($line->box_id);
+        $this->assertSame('partial', $box->status->value);
+        $this->assertSame(22, (int) $box->items_remaining);
+        $this->assertStringContainsString('2 damaged pieces', (string) $box->short_reason);
+    }
+
+    public function test_damage_needs_a_description_and_the_pick_is_kept_inside_what_was_sold(): void
+    {
+        $sale = $this->sellTwoBoxes();
+        $key  = ProcessReturn::groupKey($sale->items->first());
+
+        Livewire::actingAs($this->seller)->test(ProcessReturn::class)
+            ->call('selectSale', $sale->id)
+            ->call('savePick', $key, 1, 0, 3, '')->assertSet('picks', [])
+            ->call('savePick', $key, 9, 99, 999, 'all broken')
+            ->assertSet("picks.$key.boxes", 2)->assertSet("picks.$key.pieces", 0)->assertSet("picks.$key.damaged", 48);
     }
 }
