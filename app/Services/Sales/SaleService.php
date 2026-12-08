@@ -632,7 +632,17 @@ class SaleService
             // ── Loose boxes: pieces of an opened box of a box-only product, priced by the box ──
             $isLooseBox = fn ($i) => ($i['mode'] ?? '') === LooseBoxService::MODE;
             foreach (array_values(array_filter($shopItems, $isLooseBox)) as $itemData) {
-                $subtotal += app(LooseBoxService::class)->sellInSale($sale, (int) ($itemData['box_id'] ?? 0), (int) $itemData['qty'], (int) $data['shop_id']);
+                $whole = (bool) ($itemData['whole'] ?? false);
+                [$lineTotal, $modified] = app(LooseBoxService::class)->sellInSale(
+                    $sale, (int) ($itemData['box_id'] ?? 0),
+                    $whole ? (int) $itemData['qty'] * max(1, (int) ($itemData['unit_size'] ?? 1)) : (int) $itemData['qty'],
+                    (int) $data['shop_id'],
+                    // A changed price counts only when the line says so (with a reason); otherwise the box's own price
+                    ! empty($itemData['price_modified']) ? (int) $itemData['price'] : null,
+                    $whole, $itemData['price_modification_reason'] ?? null
+                );
+                $subtotal += $lineTotal;
+                $hasPriceOverride = $hasPriceOverride || $modified;
             }
             $shopItems = array_values(array_filter($shopItems, fn ($i) => ! $isLooseBox($i)));
 

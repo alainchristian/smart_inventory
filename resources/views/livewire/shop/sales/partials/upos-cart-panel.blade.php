@@ -41,7 +41,7 @@
                     @endif
                 </div>
                 <div class="upos-cart-item-actions">
-                    @if(! in_array($item['mode'] ?? '', ['short_box', 'clearance'], true))
+                    @if(! in_array($item['mode'] ?? '', ['short_box', 'clearance'], true) || ! empty($item['whole']))
                     <button class="upos-cart-item-btn" wire:click="openEditItem({{ $index }})" title="{{ __('Edit') }}">
                         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
                     </button>
@@ -53,7 +53,7 @@
             </div>
             <div class="upos-cart-item-row">
                 <span class="upos-cart-item-qty">
-                    @if(($item['mode'] ?? '') === 'short_box')
+                    @if(($item['mode'] ?? '') === 'short_box' || ! empty($item['whole']))
                         1 × {{ number_format($item['price']) }}
                     @elseif(($item['mode'] ?? '') === 'clearance')
                         {{ $item['qty'] }} {{ trans_choice('piece|pieces', (int) $item['qty']) }} × {{ number_format($item['price']) }}

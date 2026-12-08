@@ -561,19 +561,14 @@ class ReturnService
         foreach ($items as $item) {
             $product = $item->product;
 
+            // Returned pieces never go straight back on sale: they wait on the Damaged
+            // Goods page, where the owner or the shop decides (back in stock, sell as is
+            // at a lower price, or dismiss). See restockReturnedGoods().
             if ($item->quantity_good > 0) {
-                $boxIds = $this->restock($product, (int) $return->shop_id, $item->quantity_good, $item->originalSaleItem, $return, $by);
-
-                // A box sold whole that came back with broken pieces is now short:
-                // the owner can price it on the Short Boxes page.
-                if ($item->quantity_damaged > 0 && $item->originalSaleItem?->is_full_box) {
-                    foreach (Box::whereIn('id', $boxIds)->where('status', BoxStatus::PARTIAL)->get() as $box) {
-                        app(\App\Services\Sales\ShortBoxService::class)->noteOpened(
-                            $box, "Came back in return {$return->return_number} with {$item->quantity_damaged} damaged piece"
-                                . ($item->quantity_damaged === 1 ? '' : 's'), 'return', $return->id
-                        );
-                    }
-                }
+                $this->createDamagedGoodsRecord(
+                    $product, (int) $return->shop_id, $item->quantity_good, $return, $by,
+                    $item->condition_notes ?: 'Returned in good condition', null, (int) $item->unit_price, $item->id, 'good'
+                );
             }
 
             if ($item->quantity_damaged > 0) {
@@ -764,13 +759,15 @@ class ReturnService
 
     private function createDamagedGoodsRecord(
         Product $product, int $shopId, int $quantity, ReturnModel $return, User $by,
-        string $description, ?string $photoPath = null, ?int $unitPrice = null, int $lineId = 0
+        string $description, ?string $photoPath = null, ?int $unitPrice = null, int $lineId = 0, string $condition = 'damaged'
     ): void {
         // Valued at the price the customer was refunded, like every other damaged-goods source
         $estimatedLoss = ($unitPrice ?: (int) $product->selling_price) * $quantity;
 
         DamagedGood::create([
-            'damage_reference'   => "RD-{$return->return_number}-{$lineId}",
+            'damage_reference'   => ($condition === 'good' ? 'RG-' : 'RD-') . "{$return->return_number}-{$lineId}",
+            'condition'          => $condition,
+            'return_item_id'     => $lineId ?: null,
             'source_type'        => 'return',
             'source_id'          => $return->id,
             'product_id'         => $product->id,
@@ -785,6 +782,32 @@ class ReturnService
             'recorded_by'        => $by->id,
             'recorded_at'        => now(),
         ]);
+    }
+
+    /**
+     * "Back in stock" for returned pieces: they go back the way a return used to put
+     * them, into the box they were sold from first, then boxes with room, else a new
+     * box. A box sold whole that came back with broken pieces is noted as opened.
+     *
+     * @return Box the first box the pieces went into
+     */
+    public function restockReturnedGoods(DamagedGood $record, int $pieces, User $by): Box
+    {
+        $item = ReturnItem::with(['originalSaleItem', 'product'])->findOrFail($record->return_item_id);
+        $return = ReturnModel::withTrashed()->findOrFail($item->return_id);
+
+        $boxIds = $this->restock($item->product, (int) $record->location_id, $pieces, $item->originalSaleItem, $return, $by);
+
+        if ($item->quantity_damaged > 0 && $item->originalSaleItem?->is_full_box) {
+            foreach (Box::whereIn('id', $boxIds)->where('status', BoxStatus::PARTIAL)->get() as $box) {
+                app(\App\Services\Sales\ShortBoxService::class)->noteOpened(
+                    $box, "Came back in return {$return->return_number} with {$item->quantity_damaged} damaged piece"
+                        . ($item->quantity_damaged === 1 ? '' : 's'), 'return', $return->id
+                );
+            }
+        }
+
+        return Box::findOrFail($boxIds[0]);
     }
 
     // ─────────────────── exchange from the warehouse ───────────────────

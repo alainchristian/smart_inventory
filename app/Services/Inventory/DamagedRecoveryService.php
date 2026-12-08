@@ -29,11 +29,9 @@ class DamagedRecoveryService
     /** @throws \DomainException */
     public function recover(DamagedGood $record, int $pieces, User $by, ?string $note = null): DamagedGood
     {
-        if (! ($by->isOwner() || $by->isAdmin())) {
-            throw new \DomainException('Only the owner can put damaged pieces back into stock.');
-        }
+        app(DamageDecisions::class)->assertCanDecide($by, $record, 'recover');
 
-        return DB::transaction(function () use ($record, $pieces, $by, $note) {
+        $record = DB::transaction(function () use ($record, $pieces, $by, $note) {
             RowLock::fresh($record);
             $record->load('product');
 
@@ -51,7 +49,11 @@ class DamagedRecoveryService
                 throw new \DomainException("Enter between 1 and {$damaged} good pieces.");
             }
 
-            $box = $this->putBack($record, $pieces, $by);
+            // Returned pieces go back the way the return would have put them (the box
+            // they were sold from first); other records into their own / a new box.
+            $box = $record->return_item_id
+                ? app(\App\Services\Returns\ReturnService::class)->restockReturnedGoods($record, $pieces, $by)
+                : $this->putBack($record, $pieces, $by);
 
             // What is no longer lost, in proportion (the last pieces take the rounding)
             $lossBack = $pieces === $damaged
@@ -94,6 +96,10 @@ class DamagedRecoveryService
 
             return $record;
         });
+
+        app(DamageDecisions::class)->notifyOwners($record, $by, "{$pieces} back in stock");
+
+        return $record;
     }
 
     /** The damaged box itself if it is still here, then the box earlier pieces went to, else a new box. */

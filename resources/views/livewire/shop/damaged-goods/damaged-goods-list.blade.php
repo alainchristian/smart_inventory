@@ -458,6 +458,9 @@
                             <span style="font-size:11px;font-weight:600;padding:3px 8px;border-radius:5px;background:var(--border);color:var(--text-dim);white-space:nowrap">
                                 {{ ucwords(str_replace('_', ' ', $dg->source_type ?? 'unknown')) }}
                             </span>
+                            @if($dg->isReturned())
+                                <div style="font-size:11px;font-weight:600;margin-top:4px;white-space:nowrap;color:var(--{{ $dg->isGoodReturn() ? 'green' : 'red' }})">{{ $dg->isGoodReturn() ? 'Good condition' : 'Damaged' }}</div>
+                            @endif
                         </td>
                         <td>
                             <span style="font-size:14px;font-weight:800;font-family:var(--mono);color:var(--red)">{{ $dg->quantity_damaged }}</span>
@@ -490,7 +493,7 @@
                                     </svg>
                                     <span x-text="open === {{ $dg->id }} ? 'Hide' : 'Details'">Details</span>
                                 </button>
-                                @if($dg->isPending() && $isOwner)
+                                @if($dg->isPending() && $this->canDecide($dg))
                                     <button type="button"
                                             wire:click="openDispositionModal({{ $dg->id }})"
                                             style="padding:5px 10px;border-radius:7px;font-size:11px;font-weight:700;border:none;background:var(--amber);color:#fff;cursor:pointer;font-family:var(--font);white-space:nowrap">
@@ -699,7 +702,12 @@
         <div class="dg-modal" @click.stop>
 
             <div class="dg-modal-hd">
-                <div class="dg-modal-ttl">Decide Disposition</div>
+                @php
+                    $dgReturned = $selectedDamagedGood->isReturned();
+                    $dgGood     = $selectedDamagedGood->isGoodReturn();
+                    $canAll     = auth()->user()->isOwner() || auth()->user()->isAdmin();
+                @endphp
+                <div class="dg-modal-ttl">{{ $dgReturned ? 'What happens to these returned pieces?' : 'Decide Disposition' }}</div>
                 <button type="button" wire:click="closeDispositionModal" class="dg-close-btn">
                     <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
                 </button>
@@ -728,6 +736,7 @@
                 <div style="font-size:10px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:var(--text-dim);margin-bottom:10px">Select What to Do</div>
                 <div class="dg-disp-grid">
 
+                    @if($canAll)
                     <button type="button" wire:click="$set('dispositionDecision','return_to_supplier')"
                             class="dg-disp-opt {{ $dispositionDecision === 'return_to_supplier' ? 'on' : '' }}">
                         <div class="dg-disp-ico">
@@ -749,6 +758,7 @@
                             <div class="dg-disp-sub">Discard permanently</div>
                         </div>
                     </button>
+                    @endif
 
                     <button type="button" wire:click="$set('dispositionDecision','discount_sale')"
                             class="dg-disp-opt {{ $dispositionDecision === 'discount_sale' ? 'on' : '' }}">
@@ -756,8 +766,8 @@
                             <svg width="13" height="13" fill="none" stroke="{{ $dispositionDecision === 'discount_sale' ? 'var(--accent)' : 'var(--text-dim)' }}" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z"/></svg>
                         </div>
                         <div>
-                            <div class="dg-disp-lbl">Discount Sale</div>
-                            <div class="dg-disp-sub">Sell at reduced price</div>
+                            <div class="dg-disp-lbl">{{ $dgReturned ? 'Sell as is at a lower price' : 'Discount Sale' }}</div>
+                            <div class="dg-disp-sub">{{ $dgReturned ? 'Shown at the till. Final sale' : 'Sell at reduced price' }}</div>
                         </div>
                     </button>
 
@@ -767,11 +777,12 @@
                             <svg width="13" height="13" fill="none" stroke="{{ $dispositionDecision === 'write_off' ? 'var(--accent)' : 'var(--text-dim)' }}" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
                         </div>
                         <div>
-                            <div class="dg-disp-lbl">Write Off</div>
-                            <div class="dg-disp-sub">Accept the loss</div>
+                            <div class="dg-disp-lbl">{{ $dgReturned ? 'Dismiss' : 'Write Off' }}</div>
+                            <div class="dg-disp-sub">{{ $dgReturned ? 'Never sold: written off as a loss' : 'Accept the loss' }}</div>
                         </div>
                     </button>
 
+                    @if($canAll)
                     <button type="button" wire:click="$set('dispositionDecision','repair')"
                             class="dg-disp-opt dg-disp-full {{ $dispositionDecision === 'repair' ? 'on' : '' }}">
                         <div class="dg-disp-ico">
@@ -782,6 +793,7 @@
                             <div class="dg-disp-sub">Attempt to restore the item</div>
                         </div>
                     </button>
+                    @endif
 
                     @if($selectedDamagedGood->source_type !== 'transfer_lost')
                     <button type="button" wire:click="$set('dispositionDecision','recover')"
@@ -790,8 +802,8 @@
                             <svg width="13" height="13" fill="none" stroke="{{ $dispositionDecision === 'recover' ? 'var(--accent)' : 'var(--text-dim)' }}" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
                         </div>
                         <div>
-                            <div class="dg-disp-lbl">Some pieces are fine</div>
-                            <div class="dg-disp-sub">Put the good pieces back into stock as an opened box</div>
+                            <div class="dg-disp-lbl">{{ $dgGood ? 'Back in stock' : 'Some pieces are fine' }}</div>
+                            <div class="dg-disp-sub">{{ $dgGood ? 'All or some pieces go back on sale, into the box they were sold from first' : 'Put the good pieces back into stock as an opened box' }}</div>
                         </div>
                     </button>
                     @endif
@@ -804,7 +816,7 @@
 
                 @if($dispositionDecision === 'recover')
                 <div style="margin-bottom:14px">
-                    <div style="font-size:10px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:var(--text-dim);margin-bottom:6px">Good pieces (of {{ $selectedDamagedGood->quantity_damaged }})</div>
+                    <div style="font-size:10px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:var(--text-dim);margin-bottom:6px">{{ $dgGood ? 'Pieces back in stock' : 'Good pieces' }} (of {{ $selectedDamagedGood->quantity_damaged }})</div>
                     <x-number-input wire:model="goodPieces" max="{{ $selectedDamagedGood->quantity_damaged }}" class="dg-textarea" style="height:auto" />
                     <div style="font-size:11px;color:var(--text-dim);margin-top:6px">They go back into stock at {{ $selectedDamagedGood->location_type?->value === 'warehouse' ? 'the warehouse' : 'the shop' }} as an opened box. If the product is sold by full box only, its pieces can then be sold one by one under Loose boxes. The loss goes down by their share; anything still damaged stays here for you to decide.</div>
                     @error('goodPieces') <div class="dg-err" style="margin-top:6px">{{ $message }}</div> @enderror

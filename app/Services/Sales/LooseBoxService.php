@@ -175,38 +175,55 @@ class LooseBoxService
     }
 
     /**
-     * Sell pieces of one loose box inside a sale being built. The price comes from
-     * the box, never from the browser. Returns the line total.
+     * Sell a loose box inside a sale being built: some of its pieces, or the whole box
+     * (every piece left, as one line). The list price comes from the box (piece price ×
+     * pieces); the seller may change it at the till like any price (reason + owner
+     * approval above the threshold, checked by the POS). Returns [line total, modified].
      *
-     * @throws \DomainException
+     * @return array{0:int,1:bool}
      */
-    public function sellInSale(Sale $sale, int $boxId, int $qty, int $shopId): int
+    public function sellInSale(Sale $sale, int $boxId, int $qty, int $shopId, ?int $price = null, bool $whole = false, ?string $reason = null): array
     {
         $box = Box::with('product')->whereKey($boxId)->lockForUpdate()->first();
 
         if (! $box || (int) $box->location_id !== $shopId || ! $this->isLooseBox($box)) {
             throw new \DomainException('That loose box can no longer be sold by the piece (it was sold, moved or is full again). Remove it from the cart.');
         }
-        if ($qty < 1 || $qty > (int) $box->items_remaining) {
-            throw new \DomainException("Only {$box->items_remaining} pieces of {$box->product->name} left in that loose box.");
+        $left = (int) $box->items_remaining;
+        if ($whole) {
+            if ($qty !== $left) {
+                throw new \DomainException("That loose box of {$box->product->name} now holds {$left} pieces. Open it again in the cart.");
+            }
+        } elseif ($qty < 1 || $qty > $left) {
+            throw new \DomainException("Only {$left} pieces of {$box->product->name} left in that loose box.");
         }
 
-        $price = $this->piecePrice($box);
-        $total = $price * $qty;
+        $piece = $this->piecePrice($box);
+        $list  = $whole ? $piece * $qty : $piece;            // per piece, or the whole box
+        $price = $price === null ? $list : max(0, $price);
+        $modified = $price !== $list;
+        if ($modified && trim((string) $reason) === '') {
+            throw new \DomainException("Give a reason for the price change on the loose box of {$box->product->name}.");
+        }
+        $total = $whole ? $price : $price * $qty;
 
         $sale->items()->create([
-            'product_id'          => $box->product_id,
-            'box_id'              => $box->id,
-            'quantity_sold'       => $qty,
-            'is_full_box'         => false,
-            'original_unit_price' => $this->autoPiecePrice($box->product),
-            'actual_unit_price'   => $price,
-            'line_total'          => $total,
-            'price_was_modified'  => false,     // the box's price was set on the Loose boxes page, not at the till
+            'product_id'                => $box->product_id,
+            'box_id'                    => $box->id,
+            'quantity_sold'             => $qty,
+            'is_full_box'               => false,
+            // The whole loose box is one unit, priced like a pack: price per "box", qty in pieces
+            'sell_unit_name'            => $whole ? 'Loose box' : null,
+            'sell_unit_size'            => $whole ? $qty : null,
+            'original_unit_price'       => $list,
+            'actual_unit_price'         => $price,
+            'line_total'                => $total,
+            'price_was_modified'        => $modified,
+            'price_modification_reason' => $modified ? $reason : null,
         ]);
 
         $box->consumeItems($qty, "Loose box sale: {$sale->sale_number}", $sale->id, 'sale');
 
-        return $total;
+        return [$total, $modified];
     }
 }

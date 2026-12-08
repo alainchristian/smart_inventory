@@ -124,10 +124,10 @@ class WarehouseItemSalesTest extends TestCase
         $opened = $this->product($this->catBoxOnly, 'WH Shoe opened');
         $this->whBox($opened, 'partial', 6, '2026-01-01');
 
-        Livewire::actingAs($this->seller)->test(UnifiedPos::class)
-            ->call('selectProduct', $opened, 'warehouse')
-            ->assertSet('showAddModal', false)
-            ->assertDispatched('notification', fn ($n, $p) => str_contains(json_encode($p), 'sold by full box only'));
+        // Only an opened box of a box-only product: no card at all, and it can't be opened
+        $pos = Livewire::actingAs($this->seller)->test(UnifiedPos::class);
+        $this->assertNull(collect($pos->get('warehouseStock'))->firstWhere('id', $opened));
+        $pos->call('selectProduct', $opened, 'warehouse')->assertSet('showAddModal', false);
     }
 
     public function test_loose_items_come_from_opened_boxes_first(): void

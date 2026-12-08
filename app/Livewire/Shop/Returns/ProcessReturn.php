@@ -574,7 +574,7 @@ class ProcessReturn extends Component
 
         $fromWarehouse = $return->replacement_source === 'warehouse';
         session()->flash('success', $return->approved_at
-            ? "Return {$return->return_number} processed and approved."
+            ? "Return {$return->return_number} processed and approved. The returned pieces wait under Damaged Goods: put them back in stock, sell them as is, or dismiss them."
                 . ($fromWarehouse ? " The warehouse will hand over the replacement. Pickup code: {$return->fulfillment_pickup_code}." : '')
             : "Return {$return->return_number} sent to the owner for approval. Nothing is refunded or restocked until it is approved."
                 . ($fromWarehouse ? " Pickup code for the warehouse: {$return->fulfillment_pickup_code}." : ''));

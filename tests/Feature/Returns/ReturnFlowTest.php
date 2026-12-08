@@ -207,6 +207,98 @@ class ReturnFlowTest extends TestCase
         $this->assertStringStartsWith('RET-' . business_today()->format('Ymd') . '-', $a->return_number);
     }
 
+    /** "Back in stock" for every good piece of a return (the decision on the Damaged Goods page). */
+    private function backInStock(ReturnModel $r, ?User $by = null): void
+    {
+        foreach (\App\Models\DamagedGood::where('source_type', 'return')->where('source_id', $r->id)->where('condition', 'good')->get() as $rec) {
+            app(\App\Services\Inventory\DamagedRecoveryService::class)->recover($rec, (int) $rec->quantity_damaged, $by ?? $this->owner);
+        }
+    }
+
+    // ── Returned goods wait for a decision (owner or that shop) ─────────
+
+    private function goodRecord(ReturnModel $r): \App\Models\DamagedGood
+    {
+        return \App\Models\DamagedGood::where('source_type', 'return')->where('source_id', $r->id)->where('condition', 'good')->firstOrFail();
+    }
+
+    public function test_returned_pieces_wait_and_the_shop_puts_some_back_in_stock(): void
+    {
+        $sale = $this->sellDozen();
+        $before = $this->stock($this->plates);
+        $rec = $this->goodRecord($this->ret($sale));
+
+        $this->assertTrue($rec->isPending());
+        $this->assertSame(12, (int) $rec->quantity_damaged);
+        $this->assertSame($before, $this->stock($this->plates), 'nothing back on sale yet');
+
+        app(\App\Services\Inventory\DamagedRecoveryService::class)->recover($rec, 5, $this->seller);
+
+        $this->assertSame($before + 5, $this->stock($this->plates));
+        $rec->refresh();
+        $this->assertSame(7, (int) $rec->quantity_damaged, '7 still to decide');
+        $this->assertTrue($rec->isPending());
+        $this->assertSame(1, \App\Models\Alert::where('title', 'Returned Goods Decided')->where('entity_id', $rec->id)->where('user_id', $this->owner->id)->count(), 'the owner is told');
+    }
+
+    public function test_the_shop_dismisses_or_sells_returned_pieces_as_is_and_the_sale_is_final(): void
+    {
+        $sale = $this->sellDozen();
+        $rec = $this->goodRecord($this->ret($sale));
+
+        $page = Livewire::actingAs($this->seller)->test(\App\Livewire\Shop\DamagedGoods\DamagedGoodsList::class)
+            ->call('openDispositionModal', $rec->id)
+            ->set('dispositionDecision', 'discount_sale')->set('clearancePrice', 300)->set('clearanceQty', 12)
+            ->call('saveDisposition')->assertHasNoErrors();
+        $rec->refresh();
+        $this->assertSame(\App\Enums\DispositionType::DISCOUNT_SALE, $rec->disposition);
+        $this->assertSame(12, (int) $rec->clearance_qty_left);
+
+        // sold at the till as clearance: a final sale
+        $this->actingAs($this->seller);
+        $sold = (new SaleService())->createMixedSale([
+            'shop_id' => $this->shopId, 'payments' => [['method' => 'cash', 'amount' => 600, 'reference' => null]],
+            'items' => [['product_id' => $this->plates->id, 'source' => 'shop', 'source_id' => $this->shopId, 'mode' => 'clearance',
+                'damaged_good_id' => $rec->id, 'qty' => 2, 'price' => 300, 'items_per_box' => 24, 'price_modified' => false]],
+        ]);
+        $this->assertTrue($sold->items()->first()->isSpecialSale());
+
+        // another record: dismissed
+        $rec2 = $this->goodRecord($this->ret($this->sellDozen()));
+        Livewire::actingAs($this->seller)->test(\App\Livewire\Shop\DamagedGoods\DamagedGoodsList::class)
+            ->call('openDispositionModal', $rec2->id)->set('dispositionDecision', 'write_off')->call('saveDisposition');
+        $this->assertSame(\App\Enums\DispositionType::WRITE_OFF, $rec2->fresh()->disposition);
+    }
+
+    public function test_only_the_owner_or_that_shop_decides_returned_goods(): void
+    {
+        $rec = $this->goodRecord($this->ret($this->sellDozen()));
+        $otherShop = DB::table('shops')->insertGetId(['name' => 'Other ' . uniqid(), 'code' => 'O' . substr(uniqid(), -7), 'created_at' => now(), 'updated_at' => now()]);
+        $other = User::forceCreate([
+            'name' => 'Other seller', 'email' => 'os' . uniqid() . '@example.test', 'password' => 'x', 'is_active' => true, 'must_change_password' => false,
+            'role' => 'shop_manager', 'location_type' => 'shop', 'location_id' => $otherShop,
+        ]);
+
+        $d = app(\App\Services\Inventory\DamageDecisions::class);
+        $this->assertTrue($d->canDecide($this->seller, $rec));
+        $this->assertTrue($d->canDecide($this->owner, $rec));
+        $this->assertFalse($d->canDecide($other, $rec));
+
+        try {
+            $d->assertCanDecide($this->seller, $rec, 'return_to_supplier');
+            $this->fail('a shop may only restock, sell as is or dismiss');
+        } catch (\DomainException) {
+        }
+
+        // damage recorded by hand (not a return) stays the owner's call
+        $manual = \App\Models\DamagedGood::create([
+            'damage_reference' => 'DG-T-' . uniqid(), 'source_type' => 'manual', 'product_id' => $this->plates->id, 'quantity_damaged' => 1,
+            'location_type' => 'shop', 'location_id' => $this->shopId, 'disposition' => 'pending', 'damage_description' => 'x',
+            'estimated_loss' => 500, 'recorded_by' => $this->owner->id, 'recorded_at' => now(),
+        ]);
+        $this->assertFalse($d->canDecide($this->seller, $manual));
+    }
+
     // ── Stock always finds a home ───────────────────────────────────────
 
     public function test_returned_pieces_go_back_into_the_box_they_came_from(): void
@@ -215,7 +307,9 @@ class ReturnFlowTest extends TestCase
         $sale  = $this->sell(['qty' => 1, 'unit_size' => 12, 'price' => 5000]);   // takes 12 from that box
         $this->assertSame(12, $this->stock($this->plates));
 
-        $this->ret($sale);
+        $r = $this->ret($sale);
+        $this->assertSame(12, $this->stock($this->plates), 'returned pieces wait for a decision');
+        $this->backInStock($r);
 
         $this->assertSame(24, $this->stock($this->plates));
         $this->assertSame(24, Box::find($boxId)->items_remaining);
@@ -228,7 +322,7 @@ class ReturnFlowTest extends TestCase
         $sale  = $this->sell(['qty' => 1, 'mode' => 'box', 'price' => 11000]);
         $this->assertSame('empty', Box::find($boxId)->status->value);
 
-        $this->ret($sale, ['mode' => 'box', 'qty' => 1]);
+        $this->backInStock($this->ret($sale, ['mode' => 'box', 'qty' => 1]));
 
         $this->assertSame('full', Box::find($boxId)->fresh()->status->value);
         $this->assertSame(24, $this->stock($this->plates));
@@ -241,7 +335,7 @@ class ReturnFlowTest extends TestCase
         $sale  = $this->sell(['qty' => 1, 'unit_size' => 12, 'price' => 5000]);
         Box::whereKey($boxId)->update(['location_type' => 'warehouse', 'location_id' => $this->warehouseId]);
 
-        $this->ret($sale);
+        $this->backInStock($this->ret($sale));
 
         $this->assertSame(12, $this->stock($this->plates), 'the 12 pieces are countable at the shop again');
         $this->assertSame(1, Box::where('box_code', 'like', 'RTN-%')->where('product_id', $this->plates->id)->count());
@@ -251,6 +345,7 @@ class ReturnFlowTest extends TestCase
     {
         $sale = $this->sellDozen();
         $r = $this->ret($sale, ['qty_damaged' => 4]);
+        $this->backInStock($r);
 
         $this->assertSame(24 - 4, $this->stock($this->plates));
         $this->assertSame(4, (int) DB::table('damaged_goods')->where('source_type', 'return')->where('source_id', $r->id)->sum('quantity_damaged'));
@@ -287,6 +382,7 @@ class ReturnFlowTest extends TestCase
         $r->refresh();
         $this->assertSame(5000, $r->refund_amount);
         $this->assertNotNull($r->effects_applied_at);
+        $this->backInStock($r);
         $this->assertSame($after + 12, $this->stock($this->plates));
         $this->assertSame(5000, app(DailySessionService::class)->computeLiveSummary($session)['total_refunds_cash']);
         $this->assertSame(0, \App\Models\Alert::where('entity_type', 'return')->where('entity_id', $r->id)->where('is_resolved', false)
@@ -394,6 +490,7 @@ class ReturnFlowTest extends TestCase
         $this->assertSame(22, $this->stock($this->plates));
 
         $r = $this->exchange($sale, $this->cups->id);
+        $this->backInStock($r);
 
         $this->assertSame(0, $r->refund_amount);
         $this->assertSame(24, $this->stock($this->plates), 'the plates are back');
@@ -497,6 +594,7 @@ class ReturnFlowTest extends TestCase
         $sale = $this->sell(['qty' => 2, 'price' => 500]);
 
         $r = $this->exchangeFromWarehouse($sale);
+        $this->backInStock($r);
 
         $this->assertSame('warehouse', $r->replacement_source);
         $this->assertSame($this->warehouseId, (int) $r->replacement_warehouse_id);
@@ -924,6 +1022,7 @@ class ReturnFlowTest extends TestCase
         $this->assertSame(11000 + 1375, $r->refund_amount, 'one box + 3/24 of the other; damaged pieces are refunded in full');
         $this->assertSame(27, (int) $r->items()->sum('quantity_returned'));
         $this->assertSame(2, (int) $r->items()->sum('quantity_damaged'));
+        $this->backInStock($r);
         $this->assertSame(25, $this->stock($this->plates), '27 back, 2 of them damaged');
         $this->assertSame(2, (int) \App\Models\DamagedGood::where('source_type', 'return')->where('source_id', $r->id)->sum('quantity_damaged'));
     }
@@ -940,6 +1039,7 @@ class ReturnFlowTest extends TestCase
 
         $r = ReturnModel::where('sale_id', $sale->id)->firstOrFail();
         $this->assertSame(11000, $r->refund_amount);
+        $this->backInStock($r);
         $box = Box::find($line->box_id);
         $this->assertSame('partial', $box->status->value);
         $this->assertSame(22, (int) $box->items_remaining);

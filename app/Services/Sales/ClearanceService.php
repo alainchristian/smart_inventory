@@ -24,11 +24,9 @@ class ClearanceService
 
     public function offer(DamagedGood $dg, int $pricePerPiece, int $qty, User $by): DamagedGood
     {
-        if (! ($by->isOwner() || $by->isAdmin())) {
-            throw new \DomainException('Only the owner can put damaged goods on clearance.');
-        }
+        app(\App\Services\Inventory\DamageDecisions::class)->assertCanDecide($by, $dg, 'discount_sale');
 
-        return DB::transaction(function () use ($dg, $pricePerPiece, $qty, $by) {
+        $dg = DB::transaction(function () use ($dg, $pricePerPiece, $qty, $by) {
             RowLock::fresh($dg);
             if ($dg->location_type?->value !== 'shop') {
                 throw new \DomainException('Clearance sales are only possible for damaged goods held at a shop.');
@@ -63,6 +61,11 @@ class ClearanceService
 
             return $dg;
         });
+
+        app(\App\Services\Inventory\DamageDecisions::class)->notifyOwners($dg, $by,
+            "sell {$qty} as is at " . number_format($pricePerPiece) . ' RWF a piece (final sale)');
+
+        return $dg;
     }
 
     public function offeredForShop(int $shopId): Collection

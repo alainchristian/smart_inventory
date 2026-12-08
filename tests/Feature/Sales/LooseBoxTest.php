@@ -169,22 +169,91 @@ class LooseBoxTest extends TestCase
             ->assertSee($mine->box_code)->assertSee($theirs->box_code);
     }
 
-    public function test_pos_lists_loose_boxes_and_adds_pieces(): void
+    public function test_pos_sells_some_pieces_of_a_loose_box_from_its_modal(): void
     {
         $open = $this->box(3);
 
         $pos = Livewire::actingAs($this->seller)->test(UnifiedPos::class);
         $this->assertSame([$open->id], collect($pos->get('looseBoxes'))->pluck('id')->all());
 
-        $pos->call('addLooseBox', $open->id)->call('addLooseBox', $open->id);
+        $pos->call('openLooseBox', $open->id)->assertSet('looseBoxId', $open->id)->assertSet('loosePrice', 5000)
+            ->set('looseQty', 2)->call('confirmLooseBox')->assertSet('looseBoxId', null);
         $line = collect($pos->get('cart'))->firstWhere('mode', 'loose_box');
         $this->assertSame(2, $line['qty']);
         $this->assertSame(10000, $line['line_total']);
 
-        $pos->call('addLooseBox', $open->id)->call('addLooseBox', $open->id);   // 4th piece: only 3 in the box
-        $this->assertSame(3, collect($pos->get('cart'))->firstWhere('mode', 'loose_box')['qty']);
+        // the pencil reopens it; more than the box holds is refused
+        $pos->call('openEditItem', 0)->assertSet('looseBoxId', $open->id)->assertSet('looseQty', 2)
+            ->set('looseQty', 4)->call('confirmLooseBox');
+        $this->assertSame(2, collect($pos->get('cart'))->firstWhere('mode', 'loose_box')['qty']);
+        $this->assertCount(1, $pos->get('cart'), 'one line per loose box');
+    }
 
-        $pos->call('addLooseBox', $open->id, -3);
-        $this->assertNull(collect($pos->get('cart'))->firstWhere('mode', 'loose_box'));
+    public function test_pos_sells_the_whole_loose_box_as_one_line(): void
+    {
+        $open = $this->box(7);
+
+        $pos = Livewire::actingAs($this->seller)->test(UnifiedPos::class)
+            ->call('openLooseBox', $open->id)->set('looseWhole', true)->assertSet('loosePrice', 35000)
+            ->call('confirmLooseBox');
+        $line = $pos->get('cart')[0];
+        $this->assertTrue($line['whole']);
+        $this->assertSame(7, $line['unit_size']);
+        $this->assertSame(35000, $line['line_total']);
+
+        $this->actingAs($this->seller);
+        $sale = (new \App\Services\Sales\SaleService())->createMixedSale([
+            'shop_id' => $this->shopId, 'payments' => [['method' => 'cash', 'amount' => 35000, 'reference' => null]],
+            'items' => [$line + ['source_id' => $this->shopId]],
+        ]);
+        $item = $sale->items()->first();
+        $this->assertSame(7, (int) $item->quantity_sold);
+        $this->assertSame('Loose box', $item->sell_unit_name);
+        $this->assertSame(35000, (int) $item->line_total);
+        $this->assertSame(0, (int) $open->fresh()->items_remaining);
+        $this->assertFalse($item->isSpecialSale(), 'a loose box can still be returned');
+    }
+
+    public function test_a_lower_price_needs_a_reason_and_big_cuts_wait_for_the_owner(): void
+    {
+        app(\App\Services\SettingsService::class)->set('price_override_threshold', 20);
+        $open = $this->box(10);
+
+        $pos = Livewire::actingAs($this->seller)->test(UnifiedPos::class)
+            ->call('openLooseBox', $open->id)->set('looseQty', 2)->set('loosePrice', 4500)
+            ->call('confirmLooseBox')->assertHasErrors('looseReason');
+        $this->assertCount(0, $pos->get('cart'));
+
+        $pos->set('looseReason', 'Faded colour')->call('confirmLooseBox');
+        $line = $pos->get('cart')[0];
+        $this->assertTrue($line['price_modified']);
+        $this->assertFalse($line['requires_owner_approval'], '10% off is within the threshold');
+
+        $pos->call('openLooseBox', $open->id)->set('loosePrice', 3000)->set('looseReason', 'Old stock')->call('confirmLooseBox');
+        $this->assertTrue($pos->get('cart')[0]['requires_owner_approval'], '40% off waits for the owner');
+
+        // the sale records the change
+        $this->actingAs($this->seller);
+        $sale = (new \App\Services\Sales\SaleService())->createMixedSale([
+            'shop_id' => $this->shopId, 'payments' => [['method' => 'cash', 'amount' => 9000, 'reference' => null]],
+            'items' => [['product_id' => $open->product_id, 'source' => 'shop', 'source_id' => $this->shopId, 'mode' => 'loose_box',
+                'box_id' => $open->id, 'qty' => 2, 'price' => 4500, 'items_per_box' => 12, 'price_modified' => true, 'price_modification_reason' => 'Faded colour']],
+        ]);
+        $this->assertTrue((bool) $sale->has_price_override);
+        $this->assertSame(9000, (int) $sale->items()->first()->line_total);
+    }
+
+    public function test_box_only_products_show_only_sealed_boxes_and_vanish_without_one(): void
+    {
+        $open = $this->box(5);
+        $pos = Livewire::actingAs($this->seller)->test(UnifiedPos::class);
+        $this->assertNull(collect($pos->get('shopStock'))->firstWhere('id', $open->product_id), 'only an opened box: no product card');
+
+        $this->box(12);
+        $this->box(12);
+        $pos = Livewire::actingAs($this->seller)->test(UnifiedPos::class);
+        $card = collect($pos->get('shopStock'))->firstWhere('id', $open->product_id);
+        $this->assertSame(2, $card['stock']['full_boxes'], 'the card counts sealed boxes; the opened one is a loose box');
+        $this->assertSame([$open->id], collect($pos->get('looseBoxes'))->pluck('id')->all());
     }
 }

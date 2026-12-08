@@ -494,7 +494,11 @@
     @endif
 
     {{-- Short boxes: opened boxes the owner priced to sell as one unit --}}
-    @php $shortToShow = collect($shortBoxes)->reject(fn ($b) => collect($cart)->contains('box_id', $b['id']))->values(); @endphp
+    @php
+        // Short boxes of box-only products are sold from their loose box (whole box at the offer price)
+        $looseIds    = collect($looseBoxes)->pluck('id');
+        $shortToShow = collect($shortBoxes)->reject(fn ($b) => collect($cart)->contains('box_id', $b['id']) || $looseIds->contains($b['id']))->values();
+    @endphp
     @if($stockFilter !== 'warehouse' && $shortToShow->isNotEmpty())
     <div class="upos-sb-strip">
         <div class="upos-sb-head">
@@ -521,21 +525,21 @@
     <div class="upos-sb-strip">
         <div class="upos-sb-head">
             <span class="upos-sb-title">{{ __('Loose boxes') }} ({{ count($looseBoxes) }})</span>
-            <span class="upos-sb-sub">{{ __('Opened boxes of products normally sold by full box. Their pieces can be sold one by one.') }}</span>
+            <span class="upos-sb-sub">{{ __('Opened boxes of products sold by full box. Sell the whole box or some of its pieces.') }}</span>
         </div>
         <div class="upos-sb-list">
             @foreach($looseBoxes as $lb)
-            @php $inCart = (int) (collect($cart)->first(fn ($i) => ($i['mode'] ?? '') === 'loose_box' && ($i['box_id'] ?? null) === $lb['id'])['qty'] ?? 0); @endphp
+            @php
+                $lbLine = collect($cart)->first(fn ($i) => in_array($i['mode'] ?? '', ['loose_box', 'short_box'], true) && (int) ($i['box_id'] ?? 0) === $lb['id']);
+                $inCart = $lbLine ? (($lbLine['whole'] ?? false) || ($lbLine['mode'] ?? '') === 'short_box' ? $lb['left'] : (int) $lbLine['qty']) : 0;
+            @endphp
             <div class="upos-sb-item" wire:key="lbx-{{ $lb['id'] }}">
                 <div style="flex:1;min-width:0">
                     <div class="upos-sb-name">{{ $lb['name'] }}</div>
-                    <div class="upos-sb-meta">{{ __(':n of :size pieces left', ['n' => $lb['left'] - $inCart, 'size' => $lb['box_size']]) }} · {{ $lb['box_code'] }}@if($lb['price'] !== $lb['auto_price']) · {{ __('set price') }}@endif</div>
+                    <div class="upos-sb-meta">{{ __(':n of :size pieces left', ['n' => $lb['left'], 'size' => $lb['box_size']]) }} · {{ $lb['box_code'] }}@if($lb['offer'] !== null) · {{ __('whole box :p', ['p' => number_format($lb['offer'])]) }}@endif @if($inCart > 0)<span style="color:var(--accent);font-weight:700"> · {{ __(':n in cart', ['n' => $inCart]) }}</span>@endif</div>
                 </div>
                 <span class="upos-sb-price">{{ number_format($lb['price']) }} <span style="font-size:10px;font-weight:500;color:var(--text-dim)">RWF / pc</span></span>
-                @if($inCart > 0)
-                <button type="button" class="upos-sb-add m-tap" style="background:var(--surface2);color:var(--text)" wire:click="addLooseBox({{ $lb['id'] }}, -1)" aria-label="{{ __('One piece less') }}">−</button>
-                @endif
-                <button type="button" class="upos-sb-add m-tap" wire:click="addLooseBox({{ $lb['id'] }})" wire:loading.attr="disabled" wire:target="addLooseBox" @disabled($inCart >= $lb['left'])>{{ $inCart > 0 ? '+1 ('.$inCart.')' : __('Add') }}</button>
+                <button type="button" class="upos-sb-add m-tap" wire:click="openLooseBox({{ $lb['id'] }})" wire:loading.attr="disabled" wire:target="openLooseBox({{ $lb['id'] }})">{{ $inCart > 0 ? __('Edit') : __('Sell') }}</button>
             </div>
             @endforeach
         </div>
@@ -790,6 +794,90 @@
             <button type="button" class="upos-btn-ghost" wire:click="closeAddModal">{{ __('Cancel') }}</button>
             <button type="button" class="upos-btn-primary" wire:click="confirmAddToCart">
                 {{ $stagingCartIndex !== null ? __('Update Item') : __('Add to Cart') }}
+            </button>
+        </div>
+    </div>
+</div>
+@endif
+
+{{-- ── Loose box sale modal: the whole box or some pieces ─────────────────────── --}}
+@php $lbm = $looseBoxId ? collect($looseBoxes)->firstWhere('id', $looseBoxId) : null; @endphp
+@if($lbm)
+<div class="upos-overlay" wire:key="loose-modal-{{ $lbm['id'] }}">
+    <div class="upos-modal-card upos-sm-card" @click.stop>
+        <div class="upos-sm-head">
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
+                <span class="upos-badge shop">{{ __('Loose box') }}</span>
+                <span style="font-size:11px;color:var(--text-dim);font-family:var(--mono)">{{ $lbm['box_code'] }}</span>
+            </div>
+            <h3 class="upos-sm-title">{{ $lbm['name'] }}</h3>
+            <p class="upos-sm-sub">{{ $lbm['sku'] }}@if($lbm['category']) · {{ $lbm['category'] }}@endif</p>
+        </div>
+
+        <div class="upos-sm-body" wire:key="lbm-body-{{ $looseWhole ? 'whole' : 'pieces' }}" x-data="{
+            qty: @entangle('looseQty'),
+            price: @entangle('loosePrice'),
+            list: {{ $this->looseListPrice }},
+            whole: {{ $looseWhole ? 'true' : 'false' }},
+            left: {{ $lbm['left'] }},
+            get isModified() { return parseInt(this.price || 0) !== this.list; },
+            get total() { return this.whole ? parseInt(this.price || 0) : parseInt(this.price || 0) * parseInt(this.qty || 0); },
+        }">
+            <div class="upos-sm-info">
+                <div class="upos-sm-info-row"><span style="color:var(--text-dim)">{{ __('Pieces left in this box') }}</span><span style="font-weight:700;font-family:var(--mono)">{{ $lbm['left'] }} / {{ $lbm['box_size'] }}</span></div>
+                <div class="upos-sm-info-row"><span style="color:var(--text-dim)">{{ __('Piece price') }}</span><span style="font-weight:700;font-family:var(--mono)">{{ number_format($lbm['price']) }} RWF</span></div>
+            </div>
+
+            <div class="upos-field">
+                <label class="upos-label">{{ __('Sell') }}</label>
+                <div class="upos-mode-toggle">
+                    <button type="button" class="upos-mode-btn {{ $looseWhole ? 'active' : '' }}" wire:click="$set('looseWhole', true)">{{ __('Whole box (:n pcs)', ['n' => $lbm['left']]) }}</button>
+                    <button type="button" class="upos-mode-btn {{ $looseWhole ? '' : 'active' }}" wire:click="$set('looseWhole', false)">{{ __('Some pieces') }}</button>
+                </div>
+            </div>
+
+            @unless($looseWhole)
+            <div class="upos-field">
+                <label class="upos-label">{{ __('Number of pieces') }}</label>
+                <div class="upos-stepper">
+                    <button type="button" class="upos-stepper-btn" @click="if(qty > 1) qty--">−</button>
+                    <x-number-input class="upos-stepper-val" x-model.number="qty" max="{{ $lbm['left'] }}" style="border-left:1px solid var(--border);border-right:1px solid var(--border)" align="center" />
+                    <button type="button" class="upos-stepper-btn" @click="if(qty < left) qty++">+</button>
+                </div>
+            </div>
+            @endunless
+
+            <div class="upos-field">
+                <label class="upos-label">{{ $looseWhole ? __('Price for the whole box (RWF)') : __('Price per piece (RWF)') }}</label>
+                @if($looseWhole && $lbm['offer'] !== null)
+                    <div style="font-size:14px;font-weight:700;font-family:var(--mono);color:var(--text);padding:9px 0">{{ number_format($lbm['offer']) }} RWF</div>
+                    <div style="font-size:12px;color:var(--text-dim);margin-top:-4px">{{ __('Price set by the owner. Final sale, no returns.') }}</div>
+                @elseif($settingAllowPriceOverride)
+                    <div class="upos-price-row">
+                        <x-money-input class="upos-input" x-model.number="price" />
+                        <span class="upos-price-modified-badge" x-show="isModified" style="display:none">{{ __('Modified') }}</span>
+                    </div>
+                    <div class="upos-field" style="margin-top:6px;display:none" x-show="isModified">
+                        <label class="upos-label">{{ __('Reason for price change') }}</label>
+                        <input class="upos-input" type="text" wire:model="looseReason" placeholder="{{ __('Required') }}">
+                        <div style="font-size:11px;color:var(--text-dim);margin-top:4px">{{ __('Above :pct% off, the sale waits for owner approval.', ['pct' => $settingPriceOverrideThreshold]) }}</div>
+                    </div>
+                    @error('looseReason') <div style="font-size:12px;color:var(--red);margin-top:4px">{{ $message }}</div> @enderror
+                @else
+                    <div style="font-size:14px;font-weight:700;font-family:var(--mono);color:var(--text);padding:9px 0" x-text="new Intl.NumberFormat().format(price) + ' RWF'"></div>
+                @endif
+            </div>
+
+            <div class="upos-sm-total">
+                <span class="upos-sm-total-label">{{ __('Line Total') }}</span>
+                <span class="upos-sm-total-val" x-text="new Intl.NumberFormat().format(total) + ' RWF'"></span>
+            </div>
+        </div>
+
+        <div class="upos-sm-foot">
+            <button type="button" class="upos-btn-ghost" wire:click="closeLooseBox">{{ __('Cancel') }}</button>
+            <button type="button" class="upos-btn-primary" wire:click="confirmLooseBox" wire:loading.attr="disabled" wire:target="confirmLooseBox">
+                {{ $this->looseCartIndexFor($lbm['id']) ? __('Update Item') : __('Add to Cart') }}
             </button>
         </div>
     </div>

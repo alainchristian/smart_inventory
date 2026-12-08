@@ -3298,3 +3298,42 @@ cost back. A held return counts nowhere until approved; a rejected one never.
 - Dashboard KPI row is now 18 queries (cap 19 in `DashboardWidgetsRenderTest`);
   Daily Report single-shop day 23 (`DailyReportDataTest`).
 Tests: `tests/Feature/Returns/RefundEverywhereTest.php`.
+
+---
+
+## Returned goods wait for a decision; loose boxes sell whole or in part (2026-12-10, user)
+
+### Returned goods
+- **No returned piece goes straight back on sale.** On approval, `ReturnService::applyEffects()`
+  makes a Damaged Goods record per return line: `condition = 'good'` (ref `RG-…`) for good
+  pieces, `'damaged'` (ref `RD-…`) for damaged ones, both `source_type = 'return'`,
+  `return_item_id` set (migration `2026_12_10_000004`). Stock is unchanged until someone decides.
+- **Who decides:** `App\Services\Inventory\DamageDecisions`. Owner / admin: every record, every
+  option. The manager of the shop holding a RETURNED record: only `recover` ("Back in stock",
+  all or some), `discount_sale` ("Sell as is at a lower price", clearance = final sale) and
+  `write_off` ("Dismiss"). Manual / transfer damage stays owner-only. Every manager decision
+  alerts the owners ("Returned Goods Decided").
+- **Back in stock** goes through `DamagedRecoveryService::recover()`; for a return record it calls
+  `ReturnService::restockReturnedGoods()` (the box the pieces were sold from first, then boxes
+  with room, else a new `RTN-` box; a box sold whole with broken pieces is noted opened). What
+  is not put back stays pending.
+- Loss Analysis still leaves return records out (the refund is the loss). Refund "cost back"
+  (`RefundFigures::COST_BACK_SQL`) still counts good pieces as recovered at approval.
+- Tests that need the old "stock is back" state call `backInStock($return)` (ReturnFlowTest).
+
+### POS: loose boxes
+- A box-only product's card counts **sealed boxes only** and **disappears** when none is left
+  (shop and warehouse); its opened boxes sell from the Loose boxes strip.
+- Tapping a loose box (or the pencil on its cart line) opens a sale modal
+  (`UnifiedPos::openLooseBox` / `confirmLooseBox`): **Whole box** (every piece left as one line,
+  `whole = true`, `unit_size` = pieces, price for the box) or **Some pieces** (qty, price per
+  piece). One cart line per box. The price can be changed like any line: reason required,
+  `requires_owner_approval` above the threshold. A box with an owner short-box offer sells whole
+  only at that fixed price (mode `short_box`, final sale); the separate Short boxes strip no
+  longer lists box-only boxes.
+- `LooseBoxService::sellInSale($sale, $boxId, $qty, $shopId, $price, $whole, $reason)` returns
+  `[total, modified]`. The browser's price counts only when the line has `price_modified`
+  (+ reason); otherwise the box's own price. Whole box = pack-shaped row (`sell_unit_name =
+  'Loose box'`, `sell_unit_size` = pieces). Loose box lines are returnable (not special).
+Tests: `ReturnFlowTest` (returned goods decisions), `LooseBoxTest` (modal, whole box, price
+change, cards), `WarehouseItemSalesTest`.

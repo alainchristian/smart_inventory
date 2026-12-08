@@ -46,6 +46,13 @@ class UnifiedPos extends Component
 
     /** Opened boxes of box-only products, sold by the piece (see LooseBoxService). */
     public array $looseBoxes    = [];
+
+    // ── Loose box sale modal (whole box or some pieces) ───────────────────────
+    public ?int $looseBoxId          = null;
+    public bool $looseWhole          = false;
+    public int $looseQty             = 1;
+    public int $loosePrice           = 0;     // per piece, or the whole box when $looseWhole
+    public string $looseReason       = '';
     public array $warehouseStock = [];
     public string $barcodeInput = '';
     public bool $scanningEnabled = true;
@@ -273,6 +280,7 @@ class UnifiedPos extends Component
     private function loadLooseBoxes(): void
     {
         $service = app(\App\Services\Sales\LooseBoxService::class);
+        $short   = app(\App\Services\Sales\ShortBoxService::class);
 
         $this->looseBoxes = $service->forShop((int) $this->shopId)
             ->map(fn ($b) => [
@@ -287,42 +295,143 @@ class UnifiedPos extends Component
                 'auto_price'    => $service->autoPiecePrice($b->product),
                 'items_per_box' => (int) $b->product->items_per_box,
                 'box_code'      => $b->box_code,
+                // The owner's fixed price for the whole box (ShortBoxService), if offered
+                'offer'         => $short->isOffered($b) ? (int) $b->short_sale_price : null,
             ])->values()->all();
     }
 
-    /** Pieces from a loose box into the cart (repeat taps add up to what is left; negative takes back). */
-    public function addLooseBox(int $boxId, int $qty = 1): void
+    /** The cart line holding this loose box (one line per box: whole or some pieces). */
+    private function looseCartIndex(int $boxId): int|false
     {
+        return collect($this->cart)->search(fn ($i) => in_array($i['mode'] ?? '', [\App\Services\Sales\LooseBoxService::MODE, \App\Services\Sales\ShortBoxService::KIND], true)
+            && (int) ($i['box_id'] ?? 0) === $boxId);
+    }
+
+    /** For the view: is this loose box already in the cart? */
+    public function looseCartIndexFor(int $boxId): bool
+    {
+        return $this->looseCartIndex($boxId) !== false;
+    }
+
+    /** List price in the modal: per piece, or the whole box (owner's offer, else pieces × piece price). */
+    public function getLooseListPriceProperty(): int
+    {
+        $row = collect($this->looseBoxes)->firstWhere('id', $this->looseBoxId);
+        if (! $row) {
+            return 0;
+        }
+
+        return $this->looseWhole ? ($row['offer'] ?? $row['left'] * $row['price']) : $row['price'];
+    }
+
+    /** Open the sale modal for a loose box: a new line, or the box's line already in the cart. */
+    public function openLooseBox(int $boxId): void
+    {
+        $this->loadLooseBoxes();
         $row = collect($this->looseBoxes)->firstWhere('id', $boxId);
         if (! $row) {
             $this->dispatch('notification', ['type' => 'error', 'message' => __('That loose box can no longer be sold by the piece.')]);
-            $this->loadLooseBoxes();
             return;
         }
-        $index  = collect($this->cart)->search(fn ($i) => ($i['mode'] ?? '') === \App\Services\Sales\LooseBoxService::MODE && ($i['box_id'] ?? null) === $boxId);
-        $newQty = ($index === false ? 0 : (int) $this->cart[$index]['qty']) + $qty;
-        if ($newQty > $row['left']) {
-            $this->dispatch('notification', ['type' => 'error', 'message' => __('Only :n pieces left in that box.', ['n' => $row['left']])]);
+        $this->looseBoxId = $boxId;
+        $index = $this->looseCartIndex($boxId);
+        if ($index !== false) {
+            $line = $this->cart[$index];
+            $this->looseWhole  = (bool) ($line['whole'] ?? false) || ($line['mode'] ?? '') === \App\Services\Sales\ShortBoxService::KIND;
+            $this->looseQty    = $this->looseWhole ? $row['left'] : min((int) $line['qty'], $row['left']);
+            $this->loosePrice  = (int) $line['price'];
+            $this->looseReason = (string) ($line['price_modification_reason'] ?? '');
+        } else {
+            $this->looseWhole  = false;
+            $this->looseQty    = 1;
+            $this->loosePrice  = (int) $row['price'];
+            $this->looseReason = '';
+        }
+    }
+
+    public function updatedLooseWhole(): void
+    {
+        $this->loosePrice  = $this->looseListPrice;
+        $this->looseReason = '';
+    }
+
+    public function closeLooseBox(): void
+    {
+        $this->looseBoxId = null;
+        $this->looseWhole = false;
+        $this->looseQty = 1;
+        $this->loosePrice = 0;
+        $this->looseReason = '';
+    }
+
+    /** Put the loose box in the cart: every piece left as one line, or some pieces. */
+    public function confirmLooseBox(): void
+    {
+        $this->loadLooseBoxes();
+        $row = collect($this->looseBoxes)->firstWhere('id', $this->looseBoxId);
+        if (! $row) {
+            $this->dispatch('notification', ['type' => 'error', 'message' => __('That loose box can no longer be sold by the piece.')]);
+            $this->closeLooseBox();
             return;
         }
-        if ($newQty < 1) {
-            if ($index !== false) {
-                array_splice($this->cart, $index, 1);
-                $this->calculateCartTotal();
-            }
+        $left  = (int) $row['left'];
+        $offer = $this->looseWhole ? $row['offer'] : null;
+        $list  = $this->looseListPrice;
+        $price = $offer ?? max(0, (int) $this->loosePrice);   // the owner's offer is a fixed price
+        $qty   = $this->looseWhole ? $left : (int) $this->looseQty;
+
+        if (! $this->looseWhole && ($qty < 1 || $qty > $left)) {
+            $this->dispatch('notification', ['type' => 'error', 'message' => __('Choose between 1 and :n pieces.', ['n' => $left])]);
             return;
         }
-        $line = [
+        $modified = $price !== $list;
+        if ($modified && ! $this->settingAllowPriceOverride) {
+            $this->dispatch('notification', ['type' => 'error', 'message' => __('Price modifications are not allowed')]);
+            return;
+        }
+        if ($modified && trim($this->looseReason) === '') {
+            $this->addError('looseReason', __('Give a reason for the price change.'));
+            return;
+        }
+        $requiresApproval = $modified && $list > 0 && (($list - $price) / $list * 100) > $this->settingPriceOverrideThreshold;
+
+        $base = [
             'product_id' => $row['product_id'], 'product_name' => $row['name'], 'sku' => $row['sku'] ?? '', 'category' => $row['category'] ?? '',
             'source' => 'shop', 'source_id' => $this->shopId, 'source_name' => $this->shopName,
-            'mode' => \App\Services\Sales\LooseBoxService::MODE, 'box_id' => $boxId,
-            'unit_size' => 1, 'unit_name' => __('Loose box :code', ['code' => $row['box_code']]), 'items_per_box' => $row['items_per_box'],
-            'qty' => $newQty, 'price' => $row['price'], 'line_total' => $row['price'] * $newQty,
-            'price_modified' => false, 'price_modification_reason' => null,
-            'is_full_box' => false, 'quantity' => $newQty, 'original_price' => $row['auto_price'], 'requires_owner_approval' => false,
+            'box_id' => $row['id'], 'items_per_box' => $row['items_per_box'], 'is_full_box' => false,
+            'price_modified' => $modified, 'price_modification_reason' => $modified ? trim($this->looseReason) : null,
+            'requires_owner_approval' => $requiresApproval,
         ];
-        if ($index === false) { $this->cart[] = $line; } else { $this->cart[$index] = $line; }
+        if ($offer !== null) {
+            // Whole box at the owner's fixed price: a short box, final sale
+            $line = $base + [
+                'mode' => \App\Services\Sales\ShortBoxService::KIND, 'whole' => true, 'unit_size' => $left,
+                'unit_name' => \App\Services\Sales\ShortBoxService::UNIT_NAME . ' (' . $left . ' of ' . $row['box_size'] . ')',
+                'qty' => 1, 'quantity' => 1, 'price' => $offer, 'line_total' => $offer, 'original_price' => $offer,
+            ];
+        } elseif ($this->looseWhole) {
+            $line = $base + [
+                'mode' => \App\Services\Sales\LooseBoxService::MODE, 'whole' => true, 'unit_size' => $left,
+                'unit_name' => __('Loose box (:n pcs)', ['n' => $left]),
+                'qty' => 1, 'quantity' => 1, 'price' => $price, 'line_total' => $price, 'original_price' => $list,
+            ];
+        } else {
+            $line = $base + [
+                'mode' => \App\Services\Sales\LooseBoxService::MODE, 'whole' => false, 'unit_size' => 1,
+                'unit_name' => __('Loose box :code', ['code' => $row['box_code']]),
+                'qty' => $qty, 'quantity' => $qty, 'price' => $price, 'line_total' => $price * $qty, 'original_price' => $list,
+            ];
+        }
+
+        $index = $this->looseCartIndex($row['id']);
+        if ($index === false) {
+            $this->cart[] = $line;
+        } else {
+            $this->cart[$index] = $line;
+        }
         $this->calculateCartTotal();
+        $this->closeLooseBox();
+        $this->dispatch('notification', ['type' => 'success', 'message' => $index === false ? __('Added to cart') : __('Cart item updated')]);
     }
 
     private function loadClearance(): void
@@ -463,6 +572,12 @@ class UnifiedPos extends Component
         // One grouped query for every product's stock (was 3 queries per product)
         $stockById = Product::stockSummaryFor('shop', $this->shopId, $products->pluck('id'));
 
+        // A product sold by full box only shows its SEALED boxes here; its opened boxes
+        // sell from the Loose boxes strip. With no sealed box left it has no card at all.
+        $settings = app(\App\Services\SettingsService::class);
+        $products = $products->filter(fn ($p) => ($stockById[$p->id]['full_boxes'] ?? 0) > 0
+            || $settings->categoryAllowsIndividualSales($p->category_id));
+
         $this->shopStock = $products
             ->map(function ($product) use ($stockById) {
                 $s     = $stockById[$product->id];
@@ -550,6 +665,10 @@ class UnifiedPos extends Component
                 'source_id'     => $this->warehouseId,
                 'source_name'   => $this->warehouseName,
             ])
+            // Box-only products with only opened boxes at the warehouse can't be sold here
+            ->filter(fn ($p) => $p['stock']['full_boxes'] > 0
+                || app(\App\Services\SettingsService::class)->categoryAllowsIndividualSales($p['category_id']))
+            ->values()
             ->toArray();
     }
 
@@ -927,8 +1046,10 @@ class UnifiedPos extends Component
         $item   = $this->cart[$index];
         $source = $item['source'] ?? 'shop';
 
-        if (($item['mode'] ?? '') === \App\Services\Sales\LooseBoxService::MODE) {
-            $this->dispatch('notification', ['type' => 'info', 'message' => __('Change the pieces with + / − under Loose boxes. Its price is set on the Loose boxes page.')]);
+        // A loose box (some pieces or the whole box, a short box included) reopens its own modal
+        if (($item['mode'] ?? '') === \App\Services\Sales\LooseBoxService::MODE
+            || (($item['mode'] ?? '') === \App\Services\Sales\ShortBoxService::KIND && collect($this->looseBoxes)->contains('id', (int) ($item['box_id'] ?? 0)))) {
+            $this->openLooseBox((int) $item['box_id']);
             return;
         }
         if (in_array($item['mode'] ?? '', [\App\Services\Sales\ShortBoxService::KIND, \App\Services\Sales\ClearanceService::MODE], true)) {
@@ -1619,6 +1740,7 @@ class UnifiedPos extends Component
                     'price_modification_reason' => $item['price_modification_reason'] ?? null,
                     'box_id'                    => $item['box_id'] ?? null,
                     'damaged_good_id'           => $item['damaged_good_id'] ?? null,
+                    'whole'                     => (bool) ($item['whole'] ?? false),
                 ];
             })->toArray();
 

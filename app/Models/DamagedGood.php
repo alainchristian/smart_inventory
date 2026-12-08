@@ -39,6 +39,8 @@ class DamagedGood extends Model
         'recovered_box_id',
         'recovered_by',
         'recovered_at',
+        'condition',
+        'return_item_id',
     ];
 
     protected $casts = [
@@ -78,6 +80,23 @@ class DamagedGood extends Model
     public function dispositionDecidedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'disposition_decided_by');
+    }
+
+    public function returnItem(): BelongsTo
+    {
+        return $this->belongsTo(ReturnItem::class);
+    }
+
+    /** Pieces that came back in a return (good or damaged): owner or that shop decides. */
+    public function isReturned(): bool
+    {
+        return $this->source_type === 'return';
+    }
+
+    /** A returned piece in good condition (not damaged), waiting for a decision. */
+    public function isGoodReturn(): bool
+    {
+        return $this->isReturned() && $this->condition === 'good';
     }
 
     // Helper methods

@@ -123,19 +123,20 @@ class DamagedGoodsList extends Component
 
     // ── Disposition modal ────────────────────────────────────────────────────────
 
-    /** Deciding what happens to damaged goods is the owner's call. */
-    private function canDecide(): bool
+    /** The owner decides every record; a shop manager decides goods returned at their shop. */
+    public function canDecide(DamagedGood $record): bool
     {
         $u = auth()->user();
 
-        return $u && ($u->isOwner() || $u->isAdmin());
+        return $u && app(\App\Services\Inventory\DamageDecisions::class)->canDecide($u, $record);
     }
 
     public function openDispositionModal(int $damagedGoodId): void
     {
-        abort_unless($this->canDecide(), 403);
-        $this->selectedDamagedGood = DamagedGood::with('product')->findOrFail($damagedGoodId);
-        $this->goodPieces = '';
+        $record = DamagedGood::with('product')->findOrFail($damagedGoodId);
+        abort_unless($this->canDecide($record), 403);
+        $this->selectedDamagedGood = $record;
+        $this->goodPieces = $record->isGoodReturn() ? (string) $record->quantity_damaged : '';
         $this->dispositionDecision = '';
         $this->dispositionNotes    = '';
         $this->clearancePrice = '';
@@ -160,10 +161,20 @@ class DamagedGoodsList extends Component
             'dispositionDecision' => 'required|in:return_to_supplier,dispose,discount_sale,write_off,repair,recover',
             'dispositionNotes'    => 'nullable|string|max:1000',
         ]);
-        abort_unless($this->canDecide(), 403);
-
         if (!$this->selectedDamagedGood) {
             session()->flash('error', 'No damaged good selected.');
+            return;
+        }
+        // Fresh from the database: the decision is checked against the stored record
+        $this->selectedDamagedGood = DamagedGood::with('product')->findOrFail($this->selectedDamagedGood->id);
+        try {
+            app(\App\Services\Inventory\DamageDecisions::class)->assertCanDecide(auth()->user(), $this->selectedDamagedGood, $this->dispositionDecision);
+        } catch (\DomainException $e) {
+            abort(403, $e->getMessage());
+        }
+        if (! $this->selectedDamagedGood->isPending()) {
+            $this->dispatch('notification', ['type' => 'error', 'message' => 'This record has already been decided.']);
+            $this->closeDispositionModal();
             return;
         }
 
@@ -214,6 +225,9 @@ class DamagedGoodsList extends Component
                 'disposition_notes'        => $this->dispositionNotes,
             ]);
 
+            app(\App\Services\Inventory\DamageDecisions::class)->notifyOwners($this->selectedDamagedGood, $user,
+                $this->dispositionDecision === 'write_off' ? 'dismissed (written off)' : DispositionType::from($this->dispositionDecision)->label());
+
             ActivityLog::create([
                 'user_id'           => $user->id,
                 'user_name'         => $user->name,
@@ -227,7 +241,7 @@ class DamagedGoodsList extends Component
                 'user_agent'        => request()->header('User-Agent'),
             ]);
 
-            session()->flash('success', 'Disposition saved.');
+            $this->dispatch('notification', ['type' => 'success', 'message' => $this->dispositionDecision === 'write_off' ? 'Dismissed: written off.' : 'Decision saved.']);
             $this->closeDispositionModal();
         } catch (\Exception $e) {
             session()->flash('error', 'Failed: ' . $e->getMessage());
