@@ -3206,6 +3206,39 @@ A Damaged Goods outcome for when only part of a record is really damaged.
   saves "No description given".
 Tests: `tests/Feature/Inventory/DamagedRecoveryTest.php`.
 
+### Exchange replacement from the warehouse (2026-12-10, user)
+An exchange's replacement can come from the shop's own warehouse
+(`shops.default_warehouse_id`), handed over by customer pickup or transporter,
+with a signature, from the warehouse's Fulfillment queue.
+- **An exchange is not a sale**, so the hand-over lives on `returns`
+  (`replacement_source` shop|warehouse, `replacement_warehouse_id`,
+  `fulfillment_status` pending|fulfilled, `fulfillment_method`,
+  `fulfillment_transporter_id`, `fulfillment_notes`, `fulfillment_pickup_code`
+  (same 12-char shape as sales, unique across both), recipient, signature
+  (`$hidden`), confirmed at/by). Migration `2026_12_10_000003`.
+- `ReturnService::processReturn()` takes `replacement_source`,
+  `fulfillment_method`, `fulfillment_transporter_id`, `fulfillment_notes`
+  (`resolveHandover()`; transporter required for delivery). Stock leaves the
+  warehouse when the return is **approved** (`applyEffects` → `takeFrom()`), like a
+  warehouse sale; then `fulfillment_status = pending`. A held return isn't in the
+  queue; a rejected one never is.
+- `ReturnService::handOverReplacement($return, $by, $recipient, $signature)`:
+  owner/admin or that warehouse's manager, once, signature per
+  `fulfillment_require_signature`; audited `exchange_handed_over`.
+- **Replacement quantity fix:** `return_items.replacement_quantity` is in the
+  replacement's OWN pieces and `replacement_boxes` the whole boxes (null =
+  loose). Before, a box swapped for a product packed differently handed out the
+  returned product's piece count. `ReturnItem::replacementPieces()` (old rows:
+  `quantity_returned`). Whole boxes come from sealed boxes first (shop too).
+- UI: return form step 3 "Give it from" (this shop / warehouse) → pickup or
+  transporter + note; the flash shows the pickup code. Returns list: "Waiting for
+  the warehouse" / "Handed over", code and recipient in the details.
+  Fulfillment queue: "Exchange replacements" card (both dispatch modes,
+  `partials/exchange-row`), "Hand over" modal (`<x-signature-pad>`), scan finds
+  return codes, History tab lists handed-over exchanges. KPI cards still count
+  sales only.
+Tests: `ReturnFlowTest` (warehouse exchange cases).
+
 ---
 
 ## Refunds count in every money module (2026-12-08, user)

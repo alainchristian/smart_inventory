@@ -455,6 +455,11 @@
                             <span class="rl-badge" style="{{ $return->is_exchange ? 'background:var(--violet-dim);color:var(--violet)' : 'background:var(--green-dim);color:var(--green)' }}">
                                 {{ $return->is_exchange ? 'Exchange' : 'Refund' }}
                             </span>
+                            @if($return->awaitsWarehouse())
+                                <div style="font-size:10px;color:var(--amber);font-weight:600;margin-top:3px;white-space:nowrap">Waiting for the warehouse</div>
+                            @elseif($return->fulfillment_status === 'fulfilled')
+                                <div style="font-size:10px;color:var(--green);font-weight:600;margin-top:3px;white-space:nowrap">Handed over</div>
+                            @endif
                         </td>
 
                         <td>
@@ -551,6 +556,22 @@
                                                             {{ ucfirst(str_replace('_', ' ', $return->refund_method ?? '—')) }}
                                                         </span>
                                                     </div>
+                                                @endif
+                                                @if($return->replacement_source === 'warehouse')
+                                                    <div>Replacement:
+                                                        <span style="color:var(--text);font-weight:600">
+                                                            from the warehouse, {{ $return->fulfillment_method === 'transporter' ? 'by ' . ($return->fulfillmentTransporter->name ?? 'transporter') : 'customer pickup' }}
+                                                        </span>
+                                                    </div>
+                                                    @if($return->awaitsWarehouse() || ($return->fulfillment_status === null && ! $return->trashed()))
+                                                        <div>Pickup code:
+                                                            <span style="color:var(--text);font-weight:700;font-family:var(--mono);letter-spacing:1px">{{ $return->fulfillment_pickup_code }}</span>
+                                                        </div>
+                                                    @elseif($return->fulfillment_status === 'fulfilled')
+                                                        <div>Handed to:
+                                                            <span style="color:var(--text);font-weight:600">{{ $return->fulfillment_recipient_name }} · {{ local_time($return->fulfillment_confirmed_at)->format('d M H:i') }}</span>
+                                                        </div>
+                                                    @endif
                                                 @endif
                                                 @if($return->sale)
                                                     <div>Sale:

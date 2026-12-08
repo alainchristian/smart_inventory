@@ -37,7 +37,20 @@ class ReturnModel extends Model
         'rejected_by',
         'rejection_reason',
         'notes',
+        'replacement_source',
+        'replacement_warehouse_id',
+        'fulfillment_status',
+        'fulfillment_method',
+        'fulfillment_transporter_id',
+        'fulfillment_notes',
+        'fulfillment_pickup_code',
+        'fulfillment_recipient_name',
+        'fulfillment_signature',
+        'fulfillment_confirmed_at',
+        'fulfillment_confirmed_by',
     ];
+
+    protected $hidden = ['fulfillment_signature'];
 
     protected $casts = [
         'reason' => ReturnReason::class,
@@ -49,6 +62,7 @@ class ReturnModel extends Model
         'requested_at' => 'datetime',
         'effects_applied_at' => 'datetime',
         'rejected_at' => 'datetime',
+        'fulfillment_confirmed_at' => 'datetime',
     ];
 
     // Relationships
@@ -75,6 +89,27 @@ class ReturnModel extends Model
     public function rejectedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'rejected_by');
+    }
+
+    public function replacementWarehouse(): BelongsTo
+    {
+        return $this->belongsTo(Warehouse::class, 'replacement_warehouse_id');
+    }
+
+    public function fulfillmentTransporter(): BelongsTo
+    {
+        return $this->belongsTo(Transporter::class, 'fulfillment_transporter_id');
+    }
+
+    public function fulfillmentConfirmedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'fulfillment_confirmed_by');
+    }
+
+    /** The replacement waits for the warehouse to hand it over. */
+    public function awaitsWarehouse(): bool
+    {
+        return $this->fulfillment_status === 'pending';
     }
 
     public function items(): HasMany

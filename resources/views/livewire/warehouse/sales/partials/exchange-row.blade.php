@@ -1,0 +1,48 @@
+{{-- One exchange replacement waiting at this warehouse. Expects: $ret (ReturnModel). --}}
+@php
+    $exProds  = \App\Livewire\Warehouse\Sales\FulfillmentQueue::exchangePackList($ret);
+    $exSince  = $ret->approved_at ?? $ret->processed_at;
+    $exMin    = $exSince ? (int) $exSince->diffInMinutes(now()) : 0;
+    $exTone   = $exMin >= 120 ? 'red' : ($exMin >= 30 ? 'amber' : 'dim');
+    $exLabel  = $exMin < 60 ? "{$exMin}m" : floor($exMin / 60) . 'h ' . str_pad($exMin % 60, 2, '0', STR_PAD_LEFT) . 'm';
+@endphp
+<div class="fq-row" wire:key="ex-row-{{ $ret->id }}">
+    <div class="fq-c-ref">
+        <div class="fq-ref">
+            <span class="fq-dot" style="background:var(--{{ $exTone === 'dim' ? 'border-hi' : $exTone }})"></span>
+            {{ $ret->return_number }}
+        </div>
+        <div class="fq-sub">
+            Exchange · <span style="color:var(--{{ $exTone === 'dim' ? 'text-dim' : $exTone }});font-weight:{{ $exTone === 'dim' ? 500 : 700 }}">{{ $exLabel }} waiting</span>
+        </div>
+    </div>
+
+    <div class="fq-c-cust">
+        <div class="fq-main fq-ellip">{{ $ret->customer_name ?: 'Walk-in customer' }}</div>
+        <div class="fq-sub fq-ellip">
+            {{ $ret->shop?->name ?? '—' }}@if($ret->customer_phone) · <span style="font-family:var(--mono)">{{ $ret->customer_phone }}</span>@endif
+        </div>
+    </div>
+
+    <div class="fq-c-items">
+        <div class="fq-main fq-ellip" title="{{ $exProds->map(fn ($p) => $p['name'] . ' ' . $p['qty'])->implode(', ') }}">
+            @foreach($exProds as $p){{ $p['name'] }} <span class="fq-x">{{ $p['qty'] }}</span>{{ $loop->last ? '' : ', ' }}@endforeach
+        </div>
+        <div class="fq-sub">
+            Code <span style="font-family:var(--mono);font-weight:700;color:var(--text)">{{ $ret->fulfillment_pickup_code }}</span>
+            @if($ret->fulfillment_notes) · <span class="fq-note" title="{{ $ret->fulfillment_notes }}">{{ $ret->fulfillment_notes }}</span>@endif
+        </div>
+    </div>
+
+    <div class="fq-c-via">
+        @if($ret->fulfillment_method === 'transporter')
+            <span class="fq-badge" style="background:var(--violet-dim);color:var(--violet)">{{ $ret->fulfillmentTransporter?->name ?? 'Transporter' }}</span>
+        @else
+            <span class="fq-badge" style="background:var(--accent-dim);color:var(--accent)">Customer pickup</span>
+        @endif
+    </div>
+
+    <div class="fq-c-act">
+        <button type="button" class="fq-btn fq-btn-primary fq-btn-sm" wire:click="requestExchangeHandover({{ $ret->id }})">Hand over</button>
+    </div>
+</div>

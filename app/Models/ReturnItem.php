@@ -24,6 +24,8 @@ class ReturnItem extends Model
         'replacement_product_id',
         'replacement_box_id',
         'condition_notes',
+        'replacement_quantity',
+        'replacement_boxes',
     ];
 
     protected $casts = [
@@ -33,7 +35,15 @@ class ReturnItem extends Model
         'unit_price' => 'integer',
         'refund_amount' => 'integer',
         'is_replacement' => 'boolean',
+        'replacement_quantity' => 'integer',
+        'replacement_boxes' => 'integer',
     ];
+
+    /** Pieces of the replacement product handed over (older rows: the returned count). */
+    public function replacementPieces(): int
+    {
+        return (int) ($this->replacement_quantity ?? $this->quantity_returned);
+    }
 
     /** What this line refunded (older rows only stored a per-piece price). */
     public function lineRefund(): int
@@ -55,6 +65,11 @@ class ReturnItem extends Model
     public function originalSaleItem(): BelongsTo
     {
         return $this->belongsTo(SaleItem::class, 'original_sale_item_id');
+    }
+
+    public function replacementProduct(): BelongsTo
+    {
+        return $this->belongsTo(Product::class, 'replacement_product_id');
     }
 
     public function replacementBox(): BelongsTo

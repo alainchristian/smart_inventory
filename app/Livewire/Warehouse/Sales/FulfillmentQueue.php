@@ -3,6 +3,7 @@
 namespace App\Livewire\Warehouse\Sales;
 
 use App\Models\ActivityLog;
+use App\Models\ReturnModel;
 use App\Models\Sale;
 use App\Models\Warehouse;
 use App\Services\SettingsService;
@@ -30,6 +31,11 @@ class FulfillmentQueue extends Component
     // Which UI surfaced the order being confirmed ('queue' or 'scan') — carried
     // into the ActivityLog detail string purely for audit traceability.
     public string $fulfillmentSource = 'scan';
+
+    // Exchange replacements handed over from this warehouse (see ReturnService)
+    public ?int $confirmingExchangeId = null;
+    public string $exchangeRecipient = '';
+    public string $exchangeSignature = '';
 
     // Primary lookup: scan (or manually type) the receipt/sale number
     public string $receiptCode = '';
@@ -103,6 +109,107 @@ class FulfillmentQueue extends Component
             ->with(['items.box', 'items.product', 'shop', 'fulfillmentTransporter', 'payments'])
             ->orderByDesc('sale_date')
             ->get();
+    }
+
+    /** Exchange replacements waiting at this warehouse (oldest first). */
+    public function getPendingExchangesProperty(): \Illuminate\Database\Eloquent\Collection
+    {
+        $term = trim($this->queueCustomerSearch);
+
+        return ReturnModel::where('replacement_warehouse_id', $this->warehouseId)
+            ->where('fulfillment_status', 'pending')
+            ->when($term !== '', fn ($q) => $q->where(fn ($q2) => $q2
+                ->where('customer_name', 'ilike', '%' . $term . '%')
+                ->orWhere('customer_phone', 'ilike', '%' . $term . '%')))
+            ->with(['items.replacementProduct', 'shop', 'fulfillmentTransporter'])
+            ->orderBy('approved_at')
+            ->get();
+    }
+
+    /** Exchanges this warehouse handed over, for the history tab. */
+    public function getHandedExchangesProperty(): \Illuminate\Database\Eloquent\Collection
+    {
+        [$from, $to] = $this->resolveDateRange($this->historyDateFilter);
+        $term = trim($this->historyCustomerSearch);
+
+        return ReturnModel::where('replacement_warehouse_id', $this->warehouseId)
+            ->where('fulfillment_status', 'fulfilled')
+            ->when($from && $to, fn ($q) => $q->whereBetween('fulfillment_confirmed_at', [$from, $to]))
+            ->when($term !== '', fn ($q) => $q->where(fn ($q2) => $q2
+                ->where('customer_name', 'ilike', '%' . $term . '%')
+                ->orWhere('customer_phone', 'ilike', '%' . $term . '%')))
+            ->with(['items.replacementProduct', 'shop', 'fulfillmentTransporter', 'fulfillmentConfirmedBy'])
+            ->latest('fulfillment_confirmed_at')
+            ->limit(50)
+            ->get();
+    }
+
+    /** What to pick for an exchange: "2 boxes" / "5 items" per replacement product. */
+    public static function exchangePackList(ReturnModel $return): \Illuminate\Support\Collection
+    {
+        return $return->items->filter(fn ($i) => $i->is_replacement && $i->replacementProduct)
+            ->map(fn ($i) => [
+                'name' => $i->replacementProduct->name,
+                'sku'  => $i->replacementProduct->sku,
+                'qty'  => $i->replacement_boxes
+                    ? self::packLabel((int) $i->replacement_boxes, 0)
+                    : self::packLabel(0, $i->replacementPieces()),
+            ])->values();
+    }
+
+    /** The exchange matching the last scanned/typed code at this warehouse, any status. */
+    public function getScannedExchangeProperty(): ?ReturnModel
+    {
+        if (! $this->scannedCode) {
+            return null;
+        }
+
+        return ReturnModel::where('replacement_warehouse_id', $this->warehouseId)
+            ->where('fulfillment_pickup_code', $this->scannedCode)
+            ->with(['items.replacementProduct', 'shop', 'fulfillmentTransporter', 'fulfillmentConfirmedBy'])
+            ->first();
+    }
+
+    public function requestExchangeHandover(int $returnId): void
+    {
+        if (! auth()->user()->isOwner() && ! auth()->user()->isWarehouseManager()) {
+            $this->dispatch('notification', ['type' => 'error', 'message' => 'You are not authorized to hand over replacements.']);
+            return;
+        }
+        $this->resetErrorBag();
+        $this->confirmingExchangeId = $returnId;
+        $this->exchangeRecipient = '';
+        $this->exchangeSignature = '';
+    }
+
+    public function cancelExchangeHandover(): void
+    {
+        $this->confirmingExchangeId = null;
+        $this->exchangeRecipient = '';
+        $this->exchangeSignature = '';
+        $this->resetErrorBag();
+    }
+
+    public function handOverExchange(): void
+    {
+        $return = ReturnModel::where('replacement_warehouse_id', $this->warehouseId)->find($this->confirmingExchangeId);
+        if (! $return) {
+            $this->cancelExchangeHandover();
+            return;
+        }
+        $this->validate(['exchangeRecipient' => 'required|string|max:255'], ['exchangeRecipient.required' => 'Enter who is taking the replacement.']);
+
+        try {
+            app(\App\Services\Returns\ReturnService::class)
+                ->handOverReplacement($return, auth()->user(), $this->exchangeRecipient, $this->exchangeSignature ?: null);
+        } catch (\DomainException $e) {
+            $this->addError(str_contains($e->getMessage(), 'signature') ? 'exchangeSignature' : 'exchangeRecipient', $e->getMessage());
+            return;
+        }
+
+        $name = trim($this->exchangeRecipient);
+        $this->cancelExchangeHandover();
+        $this->dispatch('notification', ['type' => 'success', 'message' => "Replacement for {$return->return_number} handed to {$name}."]);
     }
 
     public function getFulfilledHistoryProperty(): \Illuminate\Database\Eloquent\Collection
@@ -412,7 +519,16 @@ class FulfillmentQueue extends Component
                 ->find($this->expandedHistoryId)
             : null;
 
+        $confirmingExchange = $this->confirmingExchangeId
+            ? ReturnModel::where('replacement_warehouse_id', $this->warehouseId)->where('fulfillment_status', 'pending')
+                ->with(['items.replacementProduct', 'shop', 'fulfillmentTransporter'])->find($this->confirmingExchangeId)
+            : null;
+
         return view('livewire.warehouse.sales.fulfillment-queue', [
+            'pendingExchanges'      => $this->activeTab === 'pending' ? $this->pendingExchanges : collect(),
+            'handedExchanges'       => $this->activeTab === 'history' ? $this->handedExchanges : collect(),
+            'scannedExchange'       => $this->scannedExchange,
+            'confirmingExchange'    => $confirmingExchange,
             'stats'                 => $this->stats,
             'confirmingSale'        => $confirmingSale,
             'historySale'           => $historySale,

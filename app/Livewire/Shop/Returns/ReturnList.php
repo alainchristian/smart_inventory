@@ -252,7 +252,7 @@ class ReturnList extends Component
     public function render()
     {
         $query = ReturnModel::query()
-            ->with(['processedBy', 'approvedBy', 'rejectedBy', 'items.product', 'sale', 'shop'])
+            ->with(['processedBy', 'approvedBy', 'rejectedBy', 'items.product', 'sale', 'shop', 'fulfillmentTransporter'])
             ->latest('processed_at');
 
         // Apply shop filter

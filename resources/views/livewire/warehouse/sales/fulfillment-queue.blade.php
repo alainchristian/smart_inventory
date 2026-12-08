@@ -255,6 +255,20 @@
 </div>
 
 @if($activeTab === 'pending')
+    @if($pendingExchanges->isNotEmpty())
+        <div class="fq-card">
+            <div class="fq-card-head">
+                <div>
+                    <div class="fq-card-title">Exchange replacements · {{ $pendingExchanges->count() }}</div>
+                    <div class="fq-card-sub">Customers exchanging goods at a shop, taking the replacement from here · oldest first</div>
+                </div>
+            </div>
+            @foreach($pendingExchanges as $ret)
+                @include('livewire.warehouse.sales.partials.exchange-row', ['ret' => $ret])
+            @endforeach
+        </div>
+    @endif
+
     @if($dispatchMethod === 'scan')
         {{-- ── Scan mode: look up by pickup code (fallback: name/phone) ── --}}
         <div class="fq-card">
@@ -295,6 +309,30 @@
                 </div>
             @elseif($scannedSale)
                 @include('livewire.warehouse.sales.partials.lookup-result', ['sale' => $scannedSale, 'clearable' => true])
+            @elseif($scannedExchange && $scannedExchange->fulfillment_status === 'pending')
+                <div class="fq-card">
+                    <div class="fq-card-head">
+                        <div><div class="fq-card-title">Exchange replacement ready</div><div class="fq-card-sub">Code {{ $scannedCode }}</div></div>
+                        <button type="button" class="fq-link" wire:click="clearScan">Clear</button>
+                    </div>
+                    @include('livewire.warehouse.sales.partials.exchange-row', ['ret' => $scannedExchange])
+                </div>
+            @elseif($scannedExchange)
+                <div class="fq-notice" style="border-left-color:{{ $scannedExchange->fulfillment_status === 'fulfilled' ? 'var(--green)' : 'var(--amber)' }}">
+                    <div class="fq-notice-main">
+                        <div class="fq-notice-t">{{ $scannedExchange->return_number }} · exchange</div>
+                        <div class="fq-notice-s">
+                            @if($scannedExchange->fulfillment_status === 'fulfilled')
+                                Already handed to {{ $scannedExchange->fulfillment_recipient_name }} on {{ local_time($scannedExchange->fulfillment_confirmed_at)->format('d M, H:i') }}@if($scannedExchange->fulfillmentConfirmedBy) by {{ $scannedExchange->fulfillmentConfirmedBy->name }}@endif.
+                            @elseif($scannedExchange->trashed())
+                                This return was rejected: nothing to hand over.
+                            @else
+                                Waiting for the owner to approve the return. Hand nothing over yet.
+                            @endif
+                        </div>
+                    </div>
+                    <button type="button" class="fq-link" wire:click="clearScan">Clear</button>
+                </div>
             @else
                 <div class="fq-notice" style="border-left-color:var(--border-hi)">
                     <div class="fq-notice-main">
@@ -418,6 +456,91 @@
                 </table>
             </div>
         @endif
+    </div>
+    @if($handedExchanges->isNotEmpty())
+        <div class="fq-card">
+            <div class="fq-card-head">
+                <div>
+                    <div class="fq-card-title">Exchange replacements handed over</div>
+                    <div class="fq-card-sub">{{ $handedExchanges->count() }}{{ $handedExchanges->count() >= 50 ? '+' : '' }} in this period</div>
+                </div>
+            </div>
+            @php $xcols = [150, 170, 170, 260, 200, 150]; @endphp
+            <div class="fq-scroll">
+                <table class="fq-table" style="min-width:{{ array_sum($xcols) }}px">
+                    <colgroup>@foreach($xcols as $w)<col style="width:{{ $w }}px">@endforeach</colgroup>
+                    <thead>
+                        <tr><th>Handed over</th><th>Return</th><th>Shop</th><th>Replacement</th><th>Handed to</th><th>Confirmed by</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach($handedExchanges as $ret)
+                            @php $xp = \App\Livewire\Warehouse\Sales\FulfillmentQueue::exchangePackList($ret)->map(fn ($p) => $p['name'] . ' ' . $p['qty']); @endphp
+                            <tr wire:key="hx-{{ $ret->id }}">
+                                <td><div style="font-weight:700;color:var(--text);white-space:nowrap">{{ local_time($ret->fulfillment_confirmed_at)?->format('d M, H:i') ?? '—' }}</div></td>
+                                <td>
+                                    <div class="fq-ellip" style="font-family:var(--mono);font-weight:700;color:var(--text)">{{ $ret->return_number }}</div>
+                                    <div class="fq-sub fq-ellip">{{ $ret->customer_name ?: 'Walk-in customer' }}</div>
+                                </td>
+                                <td><div class="fq-ellip">{{ $ret->shop?->name ?? '—' }}</div></td>
+                                <td><div class="fq-ellip" style="color:var(--text)" title="{{ $xp->implode(', ') }}">{{ $xp->implode(', ') }}</div></td>
+                                <td>
+                                    <div class="fq-ellip" style="color:var(--text)">{{ $ret->fulfillment_recipient_name ?? '—' }}</div>
+                                    <div class="fq-sub fq-ellip">{{ $ret->fulfillment_method === 'transporter' ? ($ret->fulfillmentTransporter?->name ?? 'Transporter') : 'Customer pickup' }}{{ $ret->fulfillment_signature ? ' · signed' : '' }}</div>
+                                </td>
+                                <td><div class="fq-ellip">{{ $ret->fulfillmentConfirmedBy?->name ?? '—' }}</div></td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    @endif
+@endif
+
+{{-- ── Exchange hand-over ── --}}
+@if($confirmingExchange)
+    @php
+        $xProds = \App\Livewire\Warehouse\Sales\FulfillmentQueue::exchangePackList($confirmingExchange);
+        $xTransport = $confirmingExchange->fulfillment_method === 'transporter';
+    @endphp
+    <div class="fq-overlay" wire:key="fq-xconfirm-{{ $confirmingExchange->id }}" x-data @keydown.escape.window="$wire.cancelExchangeHandover()" @click.self="$wire.cancelExchangeHandover()">
+        <div class="fq-modal" role="dialog" aria-modal="true" aria-labelledby="fq-x-title">
+            <div class="fq-modal-head">
+                <h2 class="fq-modal-title" id="fq-x-title">Hand over {{ $confirmingExchange->return_number }}</h2>
+                <p class="fq-modal-sub">
+                    Exchange replacement for {{ $confirmingExchange->customer_name ?: 'the customer' }} ({{ $confirmingExchange->shop?->name }}),
+                    {{ $xTransport ? 'to ' . ($confirmingExchange->fulfillmentTransporter?->name ?? 'the transporter') : 'picked up here' }}. This can’t be undone.
+                </p>
+            </div>
+            <form class="fq-modal-body" wire:submit="handOverExchange" id="fq-x-form">
+                <div class="fq-pack">
+                    @foreach($xProds as $p)
+                        <div class="fq-pack-row"><span style="color:var(--text)">{{ $p['name'] }}</span><span style="font-family:var(--mono);font-weight:700;color:var(--text)">{{ $p['qty'] }}</span></div>
+                    @endforeach
+                </div>
+                <div class="fq-field">
+                    <label class="fq-label" for="fq-x-recipient">{{ $xTransport ? 'Driver / agent collecting' : 'Person collecting' }} <span>*</span></label>
+                    <input id="fq-x-recipient" type="text" class="fq-input" wire:model="exchangeRecipient"
+                           placeholder="{{ $xTransport ? 'Name of the driver or agent' : 'Full name' }}" autocomplete="off"
+                           x-init="$nextTick(() => $el.focus())">
+                    @error('exchangeRecipient') <div class="fq-error">{{ $message }}</div> @enderror
+                </div>
+                @if($requireSignature)
+                <div class="fq-field" style="margin-bottom:0">
+                    <label class="fq-label">Signature <span>*</span></label>
+                    <x-signature-pad model="exchangeSignature" wire:key="xsig-{{ $confirmingExchange->id }}" />
+                    @error('exchangeSignature') <div class="fq-error">{{ $message }}</div> @enderror
+                </div>
+                @endif
+            </form>
+            <div class="fq-modal-foot">
+                <button type="button" class="fq-btn fq-btn-ghost" wire:click="cancelExchangeHandover">Cancel</button>
+                <button type="submit" form="fq-x-form" class="fq-btn fq-btn-primary" wire:loading.attr="disabled" wire:target="handOverExchange">
+                    <span wire:loading.remove wire:target="handOverExchange">Confirm hand-over</span>
+                    <span wire:loading wire:target="handOverExchange" style="display:none">Saving…</span>
+                </button>
+            </div>
+        </div>
     </div>
 @endif
 

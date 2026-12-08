@@ -454,6 +454,157 @@ class ReturnFlowTest extends TestCase
         $this->assertSame($before + 1, ReturnModel::withTrashed()->count());
     }
 
+    // ── Exchange replacement from the warehouse ─────────────────────────
+
+    private function warehouseBox(Product $p, int $remaining, ?int $warehouseId = null): int
+    {
+        return DB::table('boxes')->insertGetId([
+            'product_id' => $p->id, 'box_code' => 'W' . uniqid(), 'items_total' => (int) $p->items_per_box, 'items_remaining' => $remaining,
+            'status' => $remaining >= (int) $p->items_per_box ? 'full' : 'partial', 'location_type' => 'warehouse',
+            'location_id' => $warehouseId ?? $this->warehouseId,
+            'received_by' => $this->seller->id, 'received_at' => '2026-01-01', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+    }
+
+    private function warehouseStock(Product $p): int
+    {
+        return (int) Box::where('product_id', $p->id)->where('location_type', 'warehouse')->where('location_id', $this->warehouseId)
+            ->whereIn('status', ['full', 'partial'])->sum('items_remaining');
+    }
+
+    private function warehouseManager(?int $warehouseId = null): User
+    {
+        return User::forceCreate([
+            'name' => 'WH Manager', 'email' => 'wm' . uniqid() . '@example.test', 'password' => 'x', 'is_active' => true, 'must_change_password' => false,
+            'role' => 'warehouse_manager', 'location_type' => 'warehouse', 'location_id' => $warehouseId ?? $this->warehouseId,
+        ]);
+    }
+
+    private function exchangeFromWarehouse(Sale $sale, array $extra = [], int $qty = 2): ReturnModel
+    {
+        return $this->ret($sale, ['qty' => $qty, 'replacement_product_id' => $this->cups->id], $extra + [
+            'is_exchange' => true, 'refund_method' => null,
+            'replacement_source' => 'warehouse', 'fulfillment_method' => 'pickup',
+        ]);
+    }
+
+    public function test_an_exchange_from_the_warehouse_takes_its_stock_and_waits_for_the_hand_over(): void
+    {
+        $this->box($this->plates, 24);
+        $this->box($this->cups, 24);
+        $this->warehouseBox($this->cups, 24);
+        $sale = $this->sell(['qty' => 2, 'price' => 500]);
+
+        $r = $this->exchangeFromWarehouse($sale);
+
+        $this->assertSame('warehouse', $r->replacement_source);
+        $this->assertSame($this->warehouseId, (int) $r->replacement_warehouse_id);
+        $this->assertSame('pending', $r->fulfillment_status);
+        $this->assertSame(12, strlen($r->fulfillment_pickup_code));
+        $this->assertSame(24, $this->stock($this->plates), 'the plates are back at the shop');
+        $this->assertSame(24, $this->stock($this->cups), "the shop's cups are untouched");
+        $this->assertSame(22, $this->warehouseStock($this->cups), 'two cups leave the warehouse');
+
+        // Another warehouse can't hand it over; this one can
+        $otherWh = DB::table('warehouses')->insertGetId(['name' => 'Other WH', 'code' => 'OW' . substr(uniqid(), -7), 'created_at' => now(), 'updated_at' => now()]);
+        try {
+            app(ReturnService::class)->handOverReplacement($r, $this->warehouseManager($otherWh), 'Jean', 'data:image/png;base64,x');
+            $this->fail('another warehouse');
+        } catch (\DomainException $e) {
+            $this->assertStringContainsString('Only this warehouse', $e->getMessage());
+        }
+
+        $wm = $this->warehouseManager();
+        app(ReturnService::class)->handOverReplacement($r, $wm, 'Jean', 'data:image/png;base64,x');
+        $r->refresh();
+        $this->assertSame('fulfilled', $r->fulfillment_status);
+        $this->assertSame('Jean', $r->fulfillment_recipient_name);
+        $this->assertSame($wm->id, (int) $r->fulfillment_confirmed_by);
+        $this->assertTrue(ActivityLog::where('action', 'exchange_handed_over')->where('entity_id', $r->id)->exists());
+
+        $this->expectException(\DomainException::class);
+        app(ReturnService::class)->handOverReplacement($r, $wm, 'Jean', 'data:image/png;base64,x');   // only once
+    }
+
+    public function test_a_held_exchange_from_the_warehouse_takes_nothing_until_approved(): void
+    {
+        $this->box($this->plates, 24);
+        $this->warehouseBox($this->cups, 24);
+        $sale = $this->sell(['qty' => 2, 'price' => 500]);
+        $this->holdEverything();
+        app(SettingsService::class)->set('return_approval_threshold', 0);
+
+        $r = $this->exchangeFromWarehouse($sale);
+        $this->assertNull($r->fulfillment_status, 'not in the queue while held');
+        $this->assertSame(24, $this->warehouseStock($this->cups));
+
+        app(ReturnService::class)->approveReturn($r, $this->owner);
+        $this->assertSame('pending', $r->fresh()->fulfillment_status);
+        $this->assertSame(22, $this->warehouseStock($this->cups));
+    }
+
+    public function test_a_transporter_is_needed_for_delivery_and_the_warehouse_must_have_the_stock(): void
+    {
+        $this->box($this->plates, 24);
+        $sale = $this->sell(['qty' => 2, 'price' => 500]);
+
+        try {
+            $this->exchangeFromWarehouse($sale, ['fulfillment_method' => 'transporter']);
+            $this->fail('no transporter');
+        } catch (\DomainException $e) {
+            $this->assertStringContainsString('transporter', $e->getMessage());
+        }
+
+        $this->expectException(\DomainException::class);
+        $this->expectExceptionMessage('The warehouse only has 0');
+        $this->exchangeFromWarehouse($sale);   // the warehouse has no cups
+    }
+
+    public function test_a_box_exchanged_for_a_product_packed_differently_gives_that_products_boxes(): void
+    {
+        // Cups packed 12 to a box at the same box price: 1 box of 24 plates = 1 box of 12 cups
+        $this->cups->update(['items_per_box' => 12, 'selling_price' => 917]);
+        $this->box($this->plates, 24);
+        $loose = $this->warehouseBox($this->cups, 5);
+        $sealed = $this->warehouseBox($this->cups, 12);
+        $sale = $this->sell(['mode' => 'box', 'qty' => 1, 'price' => 11000]);
+
+        $r = $this->ret($sale, ['mode' => 'box', 'qty' => 1, 'replacement_product_id' => $this->cups->id], [
+            'is_exchange' => true, 'refund_method' => null, 'replacement_source' => 'warehouse', 'fulfillment_method' => 'pickup',
+        ]);
+
+        $item = $r->items()->first();
+        $this->assertSame(12, $item->replacement_quantity, '12 cups, not 24');
+        $this->assertSame(1, $item->replacement_boxes);
+        $this->assertSame(0, (int) Box::find($sealed)->items_remaining, 'a whole sealed box goes');
+        $this->assertSame(5, (int) Box::find($loose)->items_remaining, 'the opened box is left alone');
+    }
+
+    public function test_the_fulfillment_queue_lists_and_hands_over_an_exchange(): void
+    {
+        app(SettingsService::class)->set('fulfillment_require_signature', false);
+        $this->box($this->plates, 24);
+        $this->warehouseBox($this->cups, 24);
+        $sale = $this->sell(['qty' => 2, 'price' => 500]);
+        $r = $this->exchangeFromWarehouse($sale);
+        $wm = $this->warehouseManager();
+
+        Livewire::actingAs($wm)->test(\App\Livewire\Warehouse\Sales\FulfillmentQueue::class)
+            ->assertSee($r->return_number)
+            ->call('requestExchangeHandover', $r->id)
+            ->set('exchangeRecipient', 'Aline')
+            ->call('handOverExchange')->assertHasNoErrors()
+            ->assertSet('confirmingExchangeId', null);
+
+        $this->assertSame('fulfilled', $r->fresh()->fulfillment_status);
+
+        // Scanning its code (scan-mode warehouses) finds it, already handed over
+        app(SettingsService::class)->set('fulfillment_dispatch_method', 'scan');
+        Livewire::actingAs($wm)->test(\App\Livewire\Warehouse\Sales\FulfillmentQueue::class)
+            ->set('receiptCode', $r->fulfillment_pickup_code)->call('scanReceipt')
+            ->assertSee('Already handed to Aline');
+    }
+
     // ── Screens, audit ──────────────────────────────────────────────────
 
     public function test_the_owner_sees_and_rejects_held_returns_in_the_list(): void

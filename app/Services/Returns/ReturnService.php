@@ -143,6 +143,8 @@ class ReturnService
                 throw new \DomainException("Returns cannot be processed for sales older than {$maxDays} days.");
             }
 
+            $handover = $isExchange ? $this->resolveHandover($data, $shopId) : null;
+
             $lines = $this->resolveLines($sale, $data['items'] ?? [], $isExchange);
             if ($lines === []) {
                 throw new \DomainException('Choose at least one item to return.');
@@ -197,7 +199,7 @@ class ReturnService
                 'requested_at'     => now(),
                 'approval_reason'  => $holdReason,
                 'notes'            => $data['notes'] ?? null,
-            ]);
+            ] + ($handover ?? []));
 
             foreach ($lines as $l) {
                 $return->items()->create([
@@ -210,6 +212,8 @@ class ReturnService
                     'original_sale_item_id'  => $l['sale_item']->id,
                     'is_replacement'         => $l['replacement'] !== null,
                     'replacement_product_id' => $l['replacement']?->id,
+                    'replacement_quantity'   => $l['replacement_pieces'],
+                    'replacement_boxes'      => $l['replacement_boxes'],
                     'condition_notes'        => $l['notes'],
                     'photo_path'             => $l['photo'],
                 ]);
@@ -485,6 +489,8 @@ class ReturnService
             $refund    = min($refund, max(0, $lineTotal - $done['refunded']));
 
             $replacement = null;
+            $replacementPieces = null;
+            $replacementBoxes  = null;
             if ($isExchange) {
                 $replacementId = (int) ($row['replacement_product_id'] ?? 0);
                 if ($replacementId < 1) {
@@ -510,6 +516,10 @@ class ReturnService
                     throw new \DomainException("{$replacement->name} is worth " . number_format($replacementValue) . " RWF but the returned goods were "
                         . number_format($refund) . " RWF. An exchange must be the same value: refund the return and sell the new product instead.");
                 }
+
+                // The customer gets the replacement's own boxes / pieces, not the returned product's
+                $replacementBoxes  = $mode === 'box' ? $qty : null;
+                $replacementPieces = $mode === 'box' ? $qty * max(1, (int) $replacement->items_per_box) : $pieces;
             }
 
             $lines[] = [
@@ -520,6 +530,8 @@ class ReturnService
                 'damaged'     => $dmg,
                 'refund'      => $refund,
                 'replacement' => $replacement,
+                'replacement_pieces' => $replacementPieces,
+                'replacement_boxes'  => $replacementBoxes,
                 'notes'       => isset($row['condition_notes']) && $row['condition_notes'] !== '' ? (string) $row['condition_notes'] : null,
                 'photo'       => $row['photo_path'] ?? null,
             ];
@@ -571,9 +583,22 @@ class ReturnService
 
             if ($item->is_replacement && $item->replacement_product_id) {
                 $replacement = Product::findOrFail($item->replacement_product_id);
-                $firstBox = $this->takeFromShop($replacement, (int) $return->shop_id, $item->quantity_returned, $return);
+                $fromWarehouse = $return->replacement_source === 'warehouse';
+                $firstBox = $this->takeFrom(
+                    $replacement,
+                    $fromWarehouse ? LocationType::WAREHOUSE : LocationType::SHOP,
+                    $fromWarehouse ? (int) $return->replacement_warehouse_id : (int) $return->shop_id,
+                    $item->replacementPieces(),
+                    $item->replacement_boxes !== null,
+                    $return
+                );
                 $item->update(['replacement_box_id' => $firstBox]);
             }
+        }
+
+        // Taken out of the warehouse's stock now; the warehouse hands it over from the Fulfillment queue
+        if ($return->replacement_source === 'warehouse' && $return->fulfillment_status === null) {
+            $return->forceFill(['fulfillment_status' => 'pending'])->save();
         }
     }
 
@@ -683,19 +708,26 @@ class ReturnService
         ]);
     }
 
-    /** Hand the customer replacement goods out of the shop's stock (opened boxes first). Returns the first box used. */
-    private function takeFromShop(Product $product, int $shopId, int $pieces, ReturnModel $return): ?int
+    /**
+     * Hand the customer replacement goods out of the shop's or the warehouse's stock.
+     * Whole boxes come from sealed boxes first; loose pieces from opened boxes first.
+     * Returns the first box used.
+     */
+    private function takeFrom(Product $product, LocationType $type, int $locationId, int $pieces, bool $wholeBoxes, ReturnModel $return): ?int
     {
         $boxes = Box::where('product_id', $product->id)
-            ->where('location_type', LocationType::SHOP)->where('location_id', $shopId)
+            ->where('location_type', $type)->where('location_id', $locationId)
             ->whereIn('status', [BoxStatus::PARTIAL, BoxStatus::FULL])
             ->where('items_remaining', '>', 0)
-            ->orderByRaw("CASE WHEN status = 'partial' THEN 0 ELSE 1 END")
+            ->orderByRaw($wholeBoxes
+                ? "CASE WHEN status = 'full' THEN 0 ELSE 1 END"
+                : "CASE WHEN status = 'partial' THEN 0 ELSE 1 END")
             ->orderBy('received_at')->orderBy('id')
             ->lockForUpdate()->get();
 
         if ($boxes->sum('items_remaining') < $pieces) {
-            throw new \DomainException("The shop only has {$boxes->sum('items_remaining')} of {$product->name} to give as the replacement (needs {$pieces}).");
+            $where = $type === LocationType::WAREHOUSE ? 'The warehouse' : 'The shop';
+            throw new \DomainException("{$where} only has {$boxes->sum('items_remaining')} of {$product->name} to give as the replacement (needs {$pieces}).");
         }
 
         $first = null;
@@ -743,6 +775,117 @@ class ReturnService
             'recorded_by'        => $by->id,
             'recorded_at'        => now(),
         ]);
+    }
+
+    // ─────────────────── exchange from the warehouse ───────────────────
+
+    /**
+     * Where an exchange's replacement comes from. From the warehouse it is the
+     * shop's own (default) warehouse, handed over by pickup or transporter.
+     *
+     * @return array<string, mixed> columns for the return
+     */
+    private function resolveHandover(array $data, int $shopId): array
+    {
+        if (($data['replacement_source'] ?? 'shop') !== 'warehouse') {
+            return ['replacement_source' => 'shop'];
+        }
+
+        $warehouseId = (int) Shop::whereKey($shopId)->value('default_warehouse_id');
+        if ($warehouseId < 1) {
+            throw new \DomainException('This shop has no warehouse to give the replacement from.');
+        }
+        $method = (string) ($data['fulfillment_method'] ?? '');
+        if (! in_array($method, ['pickup', 'transporter'], true)) {
+            throw new \DomainException('Choose how the customer gets the replacement: pickup at the warehouse or a transporter.');
+        }
+        $transporterId = null;
+        if ($method === 'transporter') {
+            $transporterId = (int) ($data['fulfillment_transporter_id'] ?? 0);
+            if ($transporterId < 1 || ! \App\Models\Transporter::active()->whereKey($transporterId)->exists()) {
+                throw new \DomainException('Choose the transporter who delivers the replacement.');
+            }
+        }
+        $notes = trim((string) ($data['fulfillment_notes'] ?? ''));
+
+        return [
+            'replacement_source'         => 'warehouse',
+            'replacement_warehouse_id'   => $warehouseId,
+            'fulfillment_method'         => $method,
+            'fulfillment_transporter_id' => $transporterId,
+            'fulfillment_notes'          => $notes !== '' ? mb_substr($notes, 0, 1000) : null,
+            'fulfillment_pickup_code'    => $this->pickupCode(),
+        ];
+    }
+
+    /** Same shape as a warehouse sale's code; unique across sales and returns (both are scanned). */
+    private function pickupCode(): string
+    {
+        $alphabet = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+        do {
+            $code = '';
+            for ($i = 0; $i < 12; $i++) {
+                $code .= $alphabet[random_int(0, strlen($alphabet) - 1)];
+            }
+        } while (Sale::where('fulfillment_pickup_code', $code)->exists()
+            || ReturnModel::withTrashed()->where('fulfillment_pickup_code', $code)->exists());
+
+        return $code;
+    }
+
+    /**
+     * The warehouse hands an exchange replacement to the customer or the driver.
+     * Stock already left the warehouse when the return was approved.
+     *
+     * @throws \DomainException
+     */
+    public function handOverReplacement(ReturnModel $return, User $by, string $recipient, ?string $signature): ReturnModel
+    {
+        return DB::transaction(function () use ($return, $by, $recipient, $signature) {
+            RowLock::fresh($return);
+
+            $allowed = $by->isOwner() || $by->isAdmin()
+                || ($by->isWarehouseManager() && (int) $by->location_id === (int) $return->replacement_warehouse_id);
+            if (! $allowed) {
+                throw new \DomainException('Only this warehouse can hand over the replacement.');
+            }
+            if ($return->trashed() || $return->fulfillment_status !== 'pending') {
+                throw new \DomainException('This replacement is not waiting to be handed over.');
+            }
+            $recipient = trim($recipient);
+            if ($recipient === '') {
+                throw new \DomainException('Enter who is taking the replacement.');
+            }
+            if (app(SettingsService::class)->fulfillmentRequireSignature() && ! $signature) {
+                throw new \DomainException('Please capture a signature before confirming.');
+            }
+
+            $return->forceFill([
+                'fulfillment_status'         => 'fulfilled',
+                'fulfillment_recipient_name' => mb_substr($recipient, 0, 255),
+                'fulfillment_signature'      => $signature ?: null,
+                'fulfillment_confirmed_at'   => now(),
+                'fulfillment_confirmed_by'   => $by->id,
+            ])->save();
+
+            AuditLogger::log([
+                'actor'             => $by,
+                'action'            => 'exchange_handed_over',
+                'module'            => 'returns',
+                'entity_type'       => 'ReturnModel',
+                'entity_id'         => $return->id,
+                'entity_identifier' => $return->return_number,
+                'details'           => [
+                    'warehouse_id' => (int) $return->replacement_warehouse_id,
+                    'shop_id'      => (int) $return->shop_id,
+                    'recipient'    => $recipient,
+                    'via'          => $return->fulfillment_method,
+                    'signed'       => (bool) $signature,
+                ],
+            ]);
+
+            return $return;
+        });
     }
 
     // ───────────────────────── alerts ─────────────────────────

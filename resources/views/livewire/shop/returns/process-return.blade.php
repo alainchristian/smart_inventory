@@ -575,6 +575,42 @@
                         <div style="font-size:12px;color:var(--text-dim);margin-bottom:12px;line-height:1.5">
                             An exchange is a like-for-like swap of the same value. If the new product costs more or less, refund this return and sell the new product instead.
                         </div>
+                        @if($this->shopWarehouse)
+                            <div class="pr-field">
+                                <label class="pr-lbl">Give it from</label>
+                                <div class="pr-mth-seg">
+                                    <button type="button" wire:click="$set('replacementSource','shop')" class="pr-mth-btn {{ $replacementSource === 'shop' ? 'on' : '' }}">This shop</button>
+                                    <button type="button" wire:click="$set('replacementSource','warehouse')" class="pr-mth-btn {{ $replacementSource === 'warehouse' ? 'on' : '' }}">{{ $this->shopWarehouse->name }}</button>
+                                </div>
+                            </div>
+                            @if($replacementSource === 'warehouse')
+                                <div class="pr-field">
+                                    <label class="pr-lbl">How the customer gets it</label>
+                                    <div class="pr-mth-seg">
+                                        <button type="button" wire:click="$set('fulfillmentMethod','pickup')" class="pr-mth-btn {{ $fulfillmentMethod === 'pickup' ? 'on' : '' }}">Pickup at the warehouse</button>
+                                        <button type="button" wire:click="$set('fulfillmentMethod','transporter')" class="pr-mth-btn {{ $fulfillmentMethod === 'transporter' ? 'on' : '' }}">Transporter</button>
+                                    </div>
+                                </div>
+                                @if($fulfillmentMethod === 'transporter')
+                                    <div class="pr-field">
+                                        <label class="pr-lbl">Transporter <span>*</span></label>
+                                        <select wire:model="fulfillmentTransporterId" class="pr-inp">
+                                            <option value="">Choose a transporter…</option>
+                                            @foreach($this->transporters as $t)
+                                                <option value="{{ $t->id }}">{{ $t->name }}@if($t->company_name) ({{ $t->company_name }})@endif</option>
+                                            @endforeach
+                                        </select>
+                                    </div>
+                                @endif
+                                <div class="pr-field">
+                                    <label class="pr-lbl">Note for the warehouse</label>
+                                    <input type="text" wire:model="fulfillmentNotes" class="pr-inp" placeholder="Optional">
+                                </div>
+                                <div style="font-size:12px;color:var(--text-dim);margin-bottom:12px;line-height:1.5">
+                                    The warehouse hands it over from its Fulfillment queue, with a signature. Give the customer the pickup code shown after saving.
+                                </div>
+                            @endif
+                        @endif
                         @foreach($picks as $pk => $pick)
                             @php
                                 $pg = $groups[$pk] ?? null;

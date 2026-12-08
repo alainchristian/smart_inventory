@@ -39,6 +39,12 @@ class ProcessReturn extends Component
     public $customerPhone = '';
     public $isExchange = false;
     public $refundMethod = 'cash';
+
+    // Exchange: where the replacement comes from (shop | warehouse) and, from the warehouse, how it reaches the customer
+    public string $replacementSource = 'shop';
+    public string $fulfillmentMethod = 'pickup';
+    public $fulfillmentTransporterId = '';
+    public string $fulfillmentNotes = '';
     public $notes = '';
 
     // Confirmation
@@ -545,6 +551,10 @@ class ProcessReturn extends Component
                 'is_exchange'    => $this->isExchange,
                 'refund_method'  => $this->isExchange ? null : $this->refundMethod,
                 'notes'          => $this->notes,
+                'replacement_source'         => $this->isExchange ? $this->replacementSource : null,
+                'fulfillment_method'         => $this->fulfillmentMethod,
+                'fulfillment_transporter_id' => $this->fulfillmentTransporterId !== '' ? (int) $this->fulfillmentTransporterId : null,
+                'fulfillment_notes'          => $this->fulfillmentNotes,
                 // Only WHICH lines come back and how many: the server prices and checks everything
                 'items'          => array_map(
                     fn ($l) => array_diff_key($l, array_flip(['estimate', 'pieces', 'group'])),
@@ -562,9 +572,12 @@ class ProcessReturn extends Component
             return;
         }
 
+        $fromWarehouse = $return->replacement_source === 'warehouse';
         session()->flash('success', $return->approved_at
             ? "Return {$return->return_number} processed and approved."
-            : "Return {$return->return_number} sent to the owner for approval. Nothing is refunded or restocked until it is approved.");
+                . ($fromWarehouse ? " The warehouse will hand over the replacement. Pickup code: {$return->fulfillment_pickup_code}." : '')
+            : "Return {$return->return_number} sent to the owner for approval. Nothing is refunded or restocked until it is approved."
+                . ($fromWarehouse ? " Pickup code for the warehouse: {$return->fulfillment_pickup_code}." : ''));
 
         return redirect()->route('shop.returns.index');
     }
@@ -616,17 +629,43 @@ class ProcessReturn extends Component
         return $options;
     }
 
-    /** Products the shop can hand over in an exchange (in stock, sold at this shop). */
+    /** The shop's warehouse, if it has one (exchange replacements can come from there). */
+    public function getShopWarehouseProperty(): ?\App\Models\Warehouse
+    {
+        $id = Shop::whereKey($this->shopId)->value('default_warehouse_id');
+
+        return $id ? \App\Models\Warehouse::find($id) : null;
+    }
+
+    public function getTransportersProperty()
+    {
+        return \App\Models\Transporter::active()->orderBy('name')->get(['id', 'name', 'company_name']);
+    }
+
+    public function updatedReplacementSource(string $value): void
+    {
+        if (! in_array($value, ['shop', 'warehouse'], true) || ($value === 'warehouse' && ! $this->shopWarehouse)) {
+            $this->replacementSource = 'shop';
+        }
+        // The other place has different stock: choose again
+        foreach (array_keys($this->picks) as $key) {
+            $this->picks[$key]['replacement_product_id'] = null;
+        }
+    }
+
+    /** Products that can be handed over in an exchange (in stock where it comes from, sold at this shop). */
     public function getReplacementOptionsProperty(): array
     {
         if (! $this->isExchange) {
             return [];
         }
         $shop = Shop::find($this->shopId);
+        $fromWarehouse = $this->replacementSource === 'warehouse' && $this->shopWarehouse;
 
         $rows = \Illuminate\Support\Facades\DB::table('boxes')
             ->join('products', 'products.id', '=', 'boxes.product_id')
-            ->where('boxes.location_type', 'shop')->where('boxes.location_id', $this->shopId)
+            ->where('boxes.location_type', $fromWarehouse ? 'warehouse' : 'shop')
+            ->where('boxes.location_id', $fromWarehouse ? $this->shopWarehouse->id : $this->shopId)
             ->whereIn('boxes.status', ['full', 'partial'])->where('boxes.items_remaining', '>', 0)
             ->where('products.is_active', true)
             ->groupBy('products.id', 'products.name', 'products.category_id')
