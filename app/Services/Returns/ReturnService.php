@@ -503,15 +503,17 @@ class ReturnService
                 if ($shop && ! $shop->sellsProduct($replacement)) {
                     throw new \DomainException("{$replacement->name} is not sold at this shop.");
                 }
-                if ($mode === 'item'
-                    && ! $settings->categoryAllowsIndividualSales($replacement->category_id ? (int) $replacement->category_id : null)) {
-                    throw new \DomainException("{$replacement->name} is sold by full box only, so it can't replace loose items.");
-                }
+                // A box-only product can still replace loose pieces, from an opened (loose)
+                // box only, at the loose-box piece price; a sealed box is never opened for it.
+                $looseOnly = $mode === 'item' && $this->looseOnly($replacement);
+                $piecePrice = $looseOnly
+                    ? app(\App\Services\Sales\LooseBoxService::class)->autoPiecePrice($replacement)
+                    : (int) $replacement->selling_price;
 
                 // Value-neutral swap: a price difference has to go through a refund + a new sale
                 $replacementValue = $mode === 'box'
                     ? $qty * $replacement->calculateBoxPrice()
-                    : $pieces * (int) $replacement->selling_price;
+                    : $pieces * $piecePrice;
                 if (abs($replacementValue - $refund) > max(1, (int) round($refund * 0.01))) {
                     throw new \DomainException("{$replacement->name} is worth " . number_format($replacementValue) . " RWF but the returned goods were "
                         . number_format($refund) . " RWF. An exchange must be the same value: refund the return and sell the new product instead.");
@@ -590,7 +592,9 @@ class ReturnService
                     $fromWarehouse ? (int) $return->replacement_warehouse_id : (int) $return->shop_id,
                     $item->replacementPieces(),
                     $item->replacement_boxes !== null,
-                    $return
+                    $return,
+                    $item->replacement_boxes === null && $this->looseOnly($replacement),
+                    $this->soldFromBox($item, $replacement)
                 );
                 $item->update(['replacement_box_id' => $firstBox]);
             }
@@ -714,18 +718,27 @@ class ReturnService
      * Whole boxes come from sealed boxes first; loose pieces from opened boxes first.
      * Returns the first box used.
      */
-    private function takeFrom(Product $product, LocationType $type, int $locationId, int $pieces, bool $wholeBoxes, ReturnModel $return): ?int
+    private function takeFrom(Product $product, LocationType $type, int $locationId, int $pieces, bool $wholeBoxes, ReturnModel $return,
+        bool $openedOnly = false, ?int $preferBoxId = null): ?int
     {
+        // Loose pieces: the box the customer's pieces came from (if still opened), then
+        // any other opened box of the product, and a sealed box only for what is left.
         $boxes = Box::where('product_id', $product->id)
             ->where('location_type', $type)->where('location_id', $locationId)
-            ->whereIn('status', [BoxStatus::PARTIAL, BoxStatus::FULL])
+            ->whereIn('status', $openedOnly ? [BoxStatus::PARTIAL] : [BoxStatus::PARTIAL, BoxStatus::FULL])
             ->where('items_remaining', '>', 0)
+            ->when(! $wholeBoxes && $preferBoxId, fn ($q) => $q->orderByRaw("CASE WHEN id = ? AND status = 'partial' THEN 0 ELSE 1 END", [$preferBoxId]))
             ->orderByRaw($wholeBoxes
                 ? "CASE WHEN status = 'full' THEN 0 ELSE 1 END"
                 : "CASE WHEN status = 'partial' THEN 0 ELSE 1 END")
             ->orderBy('received_at')->orderBy('id')
             ->lockForUpdate()->get();
 
+        if ($openedOnly && $boxes->sum('items_remaining') < $pieces) {
+            $where = $type === LocationType::WAREHOUSE ? 'the warehouse' : 'the shop';
+            throw new \DomainException("{$product->name} is sold by full box only, so loose pieces can only come from an opened box. "
+                . "Opened boxes at {$where} hold {$boxes->sum('items_remaining')} (needs {$pieces}); a sealed box is not opened for an exchange.");
+        }
         if ($boxes->sum('items_remaining') < $pieces) {
             $where = $type === LocationType::WAREHOUSE ? 'The warehouse' : 'The shop';
             throw new \DomainException("{$where} only has {$boxes->sum('items_remaining')} of {$product->name} to give as the replacement (needs {$pieces}).");
@@ -889,6 +902,20 @@ class ReturnService
         });
     }
 
+    /** The box the returned pieces were sold from, when the replacement is the same product. */
+    private function soldFromBox(ReturnItem $item, Product $replacement): ?int
+    {
+        $sold = $item->originalSaleItem;
+
+        return $sold && (int) $sold->product_id === (int) $replacement->id && $sold->box_id ? (int) $sold->box_id : null;
+    }
+
+    /** Loose pieces of this product are only sold out of opened boxes (its category is box-only). */
+    private function looseOnly(Product $product): bool
+    {
+        return ! app(SettingsService::class)->categoryAllowsIndividualSales($product->category_id ? (int) $product->category_id : null);
+    }
+
     /** Who may change a waiting hand-over: owner/admin, the shop that took the return, or the warehouse. */
     private function mayChangeHandover(ReturnModel $return, User $by, bool $warehouseToo): bool
     {
@@ -963,7 +990,8 @@ class ReturnService
                 $pieces  = $item->replacementPieces();
                 $fromWarehouseBox = $item->replacement_box_id;
 
-                $shopBox = $this->takeFrom($product, LocationType::SHOP, (int) $return->shop_id, $pieces, $item->replacement_boxes !== null, $return);
+                $shopBox = $this->takeFrom($product, LocationType::SHOP, (int) $return->shop_id, $pieces, $item->replacement_boxes !== null, $return,
+                    $item->replacement_boxes === null && $this->looseOnly($product), $this->soldFromBox($item, $product));
                 $this->restock($product, $warehouseId, $pieces, null, $return, $by, LocationType::WAREHOUSE, $fromWarehouseBox);
                 $item->update(['replacement_box_id' => $shopBox]);
             }

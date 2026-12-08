@@ -3249,7 +3249,19 @@ with a signature, from the warehouse's Fulfillment queue.
     $preferBoxId)`, code cleared, leaves the queue; all or nothing). Audited
     `exchange_handover_changed` / `exchange_moved_to_shop`.
   - `ReturnList::$isOwner` is now `#[Locked]`.
-Tests: `ReturnFlowTest` (warehouse exchange cases).
+- **Box-only replacements (2026-12-10, user: same rule as Loose boxes):** an
+  exchange may give loose pieces of a product sold by full box only, from
+  OPENED boxes only (shop or warehouse); a sealed box is never opened for it
+  (`takeFrom(..., $openedOnly)`, error names what the opened boxes hold). Valued
+  at `LooseBoxService::autoPiecePrice()`. The form's list shows "N loose in
+  opened boxes" for such products. Before, the exchange was simply refused
+  ("sold by full box only, so it can't replace loose items").
+- **Replacement pieces come from opened boxes first (2026-12-10, user):**
+  `takeFrom()` order for loose pieces: the box the returned pieces were sold
+  from (same product, still opened; `soldFromBox()`), then other opened boxes,
+  and a sealed box only for what the opened ones can't give (never for
+  box-only products). Whole-box replacements still take sealed boxes.
+Tests: `ReturnFlowTest` (warehouse exchange cases, box-only cases).
 
 ---
 

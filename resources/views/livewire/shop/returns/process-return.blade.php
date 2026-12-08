@@ -622,7 +622,7 @@
                                 <select wire:model="picks.{{ $pk }}.replacement_product_id" class="pr-inp">
                                     <option value="">Choose a product…</option>
                                     @foreach($this->replacementOptions as $opt)
-                                        <option value="{{ $opt['id'] }}">{{ $opt['name'] }} — {{ number_format($opt['pieces']) }} in stock</option>
+                                        <option value="{{ $opt['id'] }}">{{ $opt['name'] }} — {{ number_format($opt['pieces']) }} in stock{{ $opt['box_only'] ? ' · ' . number_format($opt['loose']) . ' loose in opened boxes' : '' }}</option>
                                     @endforeach
                                 </select>
                                 @error('picks.' . $pk . '.replacement_product_id') <div style="font-size:12px;color:var(--red);margin-top:4px">{{ $message }}</div> @enderror

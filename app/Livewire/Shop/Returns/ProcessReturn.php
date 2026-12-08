@@ -670,11 +670,17 @@ class ProcessReturn extends Component
             ->where('products.is_active', true)
             ->groupBy('products.id', 'products.name', 'products.category_id')
             ->orderBy('products.name')
-            ->selectRaw('products.id, products.name, products.category_id, SUM(boxes.items_remaining) as pieces')
+            ->selectRaw("products.id, products.name, products.category_id, SUM(boxes.items_remaining) as pieces,
+                COALESCE(SUM(boxes.items_remaining) FILTER (WHERE boxes.status = 'partial'), 0) as loose")
             ->limit(400)->get();
+        $settings = app(\App\Services\SettingsService::class);
 
+        // Box-only products: loose pieces only come out of opened boxes, so say how many there are
         return $rows->filter(fn ($r) => ! $shop || $shop->sellsCategory($r->category_id ? (int) $r->category_id : null))
-            ->map(fn ($r) => ['id' => (int) $r->id, 'name' => $r->name, 'pieces' => (int) $r->pieces])
+            ->map(fn ($r) => [
+                'id' => (int) $r->id, 'name' => $r->name, 'pieces' => (int) $r->pieces, 'loose' => (int) $r->loose,
+                'box_only' => ! $settings->categoryAllowsIndividualSales($r->category_id ? (int) $r->category_id : null),
+            ])
             ->values()->all();
     }
 

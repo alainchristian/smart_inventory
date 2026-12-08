@@ -699,6 +699,120 @@ class ReturnFlowTest extends TestCase
         $this->assertSame('pending', $waiting->fulfillment_status);
     }
 
+    public function test_a_same_product_exchange_uses_the_opened_box_it_was_sold_from(): void
+    {
+        $soldFrom = $this->box($this->plates, 10);              // opened: the sale takes from it
+        $sealed   = $this->box($this->plates, 24);
+        $sale = $this->sell(['qty' => 2, 'price' => 500]);
+        $this->assertSame(8, (int) Box::find($soldFrom)->items_remaining);
+
+        $older = $this->box($this->plates, 15);                 // another opened box, older still
+        DB::table('boxes')->where('id', $older)->update(['received_at' => '2025-12-01']);
+
+        // 2 plates come back damaged, 2 plates go out in their place
+        $this->ret($sale, ['qty' => 2, 'pieces_damaged' => 2, 'condition_notes' => 'Chipped', 'replacement_product_id' => $this->plates->id],
+            ['is_exchange' => true, 'refund_method' => null]);
+
+        $this->assertSame(6, (int) Box::find($soldFrom)->items_remaining, 'taken from the box they were sold from');
+        $this->assertSame(15, (int) Box::find($older)->items_remaining);
+        $this->assertSame(24, (int) Box::find($sealed)->items_remaining, 'no sealed box opened');
+    }
+
+    public function test_an_exchange_opens_a_sealed_box_only_for_what_opened_boxes_cannot_give(): void
+    {
+        $opened = $this->box($this->plates, 3);
+        $sealed = $this->box($this->plates, 24);
+        $sale = $this->sell(['qty' => 2, 'price' => 500]);      // opened box: 1 left
+
+        $this->ret($sale, ['qty' => 2, 'pieces_damaged' => 2, 'condition_notes' => 'Chipped', 'replacement_product_id' => $this->plates->id],
+            ['is_exchange' => true, 'refund_method' => null]);
+
+        $this->assertSame(0, (int) Box::find($opened)->items_remaining, 'the opened box is used up first');
+        $this->assertSame(23, (int) Box::find($sealed)->items_remaining, 'only the 1 missing piece from the sealed box');
+    }
+
+    // ── Box-only products: loose pieces come from opened boxes only ─────
+
+    /** Shoes: a category sold by full box only, 12 a box, 60,000 a box → 5,000 a piece. */
+    private function boxOnlyShoes(): Product
+    {
+        $u = uniqid();
+        $cat = DB::table('categories')->insertGetId(['name' => "Shoes $u", 'code' => 'SH' . substr($u, -7), 'created_at' => now(), 'updated_at' => now()]);
+
+        return Product::forceCreate([
+            'sku' => 'SH' . $u, 'name' => "Shoe $u", 'items_per_box' => 12, 'category_id' => $cat,
+            'purchase_price' => 3000, 'selling_price' => 5000, 'box_selling_price' => 60000, 'is_active' => true,
+            'low_stock_threshold' => 1, 'reorder_point' => 2,
+        ]);
+    }
+
+    private function shoeBox(Product $p, int $remaining, string $where = 'shop'): int
+    {
+        return DB::table('boxes')->insertGetId([
+            'product_id' => $p->id, 'box_code' => 'S' . uniqid(), 'items_total' => 12, 'items_remaining' => $remaining,
+            'status' => $remaining >= 12 ? 'full' : 'partial', 'location_type' => $where,
+            'location_id' => $where === 'shop' ? $this->shopId : $this->warehouseId,
+            'received_by' => $this->seller->id, 'received_at' => '2026-01-01', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+    }
+
+    /** 3 shoes sold out of a loose box, then exchanged for 3 of the same shoe. */
+    private function exchangeLooseShoes(Product $shoe, int $looseBoxId, array $extra = []): ReturnModel
+    {
+        $this->actingAs($this->seller);
+        $sale = (new SaleService())->createMixedSale([
+            'shop_id'  => $this->shopId,
+            'payments' => [['method' => 'cash', 'amount' => 15000, 'reference' => null]],
+            'items'    => [['product_id' => $shoe->id, 'source' => 'shop', 'source_id' => $this->shopId, 'mode' => 'loose_box',
+                'box_id' => $looseBoxId, 'qty' => 3, 'price' => 5000, 'items_per_box' => 12, 'price_modified' => false]],
+        ]);
+
+        return $this->ret($sale, ['qty' => 3, 'pieces_damaged' => 3, 'condition_notes' => 'Torn', 'replacement_product_id' => $shoe->id],
+            $extra + ['is_exchange' => true, 'refund_method' => null]);
+    }
+
+    public function test_a_box_only_product_replaces_loose_pieces_from_an_opened_box(): void
+    {
+        $shoe = $this->boxOnlyShoes();
+        $loose = $this->shoeBox($shoe, 8);
+        $sealed = $this->shoeBox($shoe, 12);
+
+        $r = $this->exchangeLooseShoes($shoe, $loose);
+
+        $this->assertNotNull($r->approved_at);
+        $this->assertSame(2, (int) Box::find($loose)->items_remaining, '8 − 3 sold − 3 replacement');
+        $this->assertSame(12, (int) Box::find($sealed)->items_remaining, 'the sealed box stays sealed');
+    }
+
+    public function test_a_sealed_box_is_never_opened_to_replace_loose_pieces_of_a_box_only_product(): void
+    {
+        $shoe = $this->boxOnlyShoes();
+        $loose = $this->shoeBox($shoe, 3);   // sold out by the sale itself
+        $sealed = $this->shoeBox($shoe, 12);
+
+        try {
+            $this->exchangeLooseShoes($shoe, $loose);
+            $this->fail('only a sealed box is left');
+        } catch (\DomainException $e) {
+            $this->assertStringContainsString('a sealed box is not opened', $e->getMessage());
+        }
+        $this->assertSame(12, (int) Box::find($sealed)->items_remaining);
+    }
+
+    public function test_a_box_only_replacement_can_come_from_an_opened_box_at_the_warehouse(): void
+    {
+        $shoe = $this->boxOnlyShoes();
+        $loose = $this->shoeBox($shoe, 3);
+        $whLoose = $this->shoeBox($shoe, 5, 'warehouse');
+        $whSealed = $this->shoeBox($shoe, 12, 'warehouse');
+
+        $r = $this->exchangeLooseShoes($shoe, $loose, ['replacement_source' => 'warehouse', 'fulfillment_method' => 'pickup']);
+
+        $this->assertSame('pending', $r->fulfillment_status);
+        $this->assertSame(2, (int) Box::find($whLoose)->items_remaining);
+        $this->assertSame(12, (int) Box::find($whSealed)->items_remaining);
+    }
+
     // ── Screens, audit ──────────────────────────────────────────────────
 
     public function test_the_owner_sees_and_rejects_held_returns_in_the_list(): void
