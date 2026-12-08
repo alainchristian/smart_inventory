@@ -53,6 +53,12 @@ class Box extends Model
         return $this->belongsTo(Product::class);
     }
 
+    /** Who set this loose box's piece price (null = automatic). */
+    public function loosePriceBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'loose_price_by');
+    }
+
     public function location(): MorphTo
     {
         return $this->morphTo('location', 'location_type', 'location_id');

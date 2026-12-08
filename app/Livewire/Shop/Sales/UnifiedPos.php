@@ -43,6 +43,9 @@ class UnifiedPos extends Component
 
     /** Damaged pieces the owner put on clearance (see ClearanceService). */
     public array $clearance     = [];
+
+    /** Opened boxes of box-only products, sold by the piece (see LooseBoxService). */
+    public array $looseBoxes    = [];
     public array $warehouseStock = [];
     public string $barcodeInput = '';
     public bool $scanningEnabled = true;
@@ -264,6 +267,62 @@ class UnifiedPos extends Component
         $this->loadWarehouseStock();
         $this->loadShortBoxes();
         $this->loadClearance();
+        $this->loadLooseBoxes();
+    }
+
+    private function loadLooseBoxes(): void
+    {
+        $service = app(\App\Services\Sales\LooseBoxService::class);
+
+        $this->looseBoxes = $service->forShop((int) $this->shopId)
+            ->map(fn ($b) => [
+                'id'            => $b->id,
+                'product_id'    => $b->product_id,
+                'name'          => $b->product->name,
+                'sku'           => $b->product->sku,
+                'category'      => $b->product->category?->name ?? '',
+                'left'          => (int) $b->items_remaining,
+                'box_size'      => (int) $b->items_total,
+                'price'         => $service->piecePrice($b),
+                'auto_price'    => $service->autoPiecePrice($b->product),
+                'items_per_box' => (int) $b->product->items_per_box,
+                'box_code'      => $b->box_code,
+            ])->values()->all();
+    }
+
+    /** Pieces from a loose box into the cart (repeat taps add up to what is left; negative takes back). */
+    public function addLooseBox(int $boxId, int $qty = 1): void
+    {
+        $row = collect($this->looseBoxes)->firstWhere('id', $boxId);
+        if (! $row) {
+            $this->dispatch('notification', ['type' => 'error', 'message' => __('That loose box can no longer be sold by the piece.')]);
+            $this->loadLooseBoxes();
+            return;
+        }
+        $index  = collect($this->cart)->search(fn ($i) => ($i['mode'] ?? '') === \App\Services\Sales\LooseBoxService::MODE && ($i['box_id'] ?? null) === $boxId);
+        $newQty = ($index === false ? 0 : (int) $this->cart[$index]['qty']) + $qty;
+        if ($newQty > $row['left']) {
+            $this->dispatch('notification', ['type' => 'error', 'message' => __('Only :n pieces left in that box.', ['n' => $row['left']])]);
+            return;
+        }
+        if ($newQty < 1) {
+            if ($index !== false) {
+                array_splice($this->cart, $index, 1);
+                $this->calculateCartTotal();
+            }
+            return;
+        }
+        $line = [
+            'product_id' => $row['product_id'], 'product_name' => $row['name'], 'sku' => $row['sku'] ?? '', 'category' => $row['category'] ?? '',
+            'source' => 'shop', 'source_id' => $this->shopId, 'source_name' => $this->shopName,
+            'mode' => \App\Services\Sales\LooseBoxService::MODE, 'box_id' => $boxId,
+            'unit_size' => 1, 'unit_name' => __('Loose box :code', ['code' => $row['box_code']]), 'items_per_box' => $row['items_per_box'],
+            'qty' => $newQty, 'price' => $row['price'], 'line_total' => $row['price'] * $newQty,
+            'price_modified' => false, 'price_modification_reason' => null,
+            'is_full_box' => false, 'quantity' => $newQty, 'original_price' => $row['auto_price'], 'requires_owner_approval' => false,
+        ];
+        if ($index === false) { $this->cart[] = $line; } else { $this->cart[$index] = $line; }
+        $this->calculateCartTotal();
     }
 
     private function loadClearance(): void
@@ -634,10 +693,12 @@ class UnifiedPos extends Component
             // Box-only product with only opened boxes left: it can't be sold
             // loose, and there's no full box to sell — block, the owner decides.
             if (!$hasFullBox && !$looseAllowed) {
-                $this->dispatch('notification', ['type' => 'error', 'message' => __(
-                    'Only opened boxes of :product are left, and :category is sold by full box only.',
-                    ['product' => $product->name, 'category' => $product->category?->name ?? __('this category')]
-                )]);
+                $this->dispatch('notification', collect($this->looseBoxes)->contains('product_id', $product->id)
+                    ? ['type' => 'info', 'message' => __('Only opened boxes of :product are left: sell its pieces from "Loose boxes" above the products.', ['product' => $product->name])]
+                    : ['type' => 'error', 'message' => __(
+                        'Only opened boxes of :product are left, and :category is sold by full box only.',
+                        ['product' => $product->name, 'category' => $product->category?->name ?? __('this category')]
+                    )]);
                 return;
             }
 
@@ -866,6 +927,10 @@ class UnifiedPos extends Component
         $item   = $this->cart[$index];
         $source = $item['source'] ?? 'shop';
 
+        if (($item['mode'] ?? '') === \App\Services\Sales\LooseBoxService::MODE) {
+            $this->dispatch('notification', ['type' => 'info', 'message' => __('Change the pieces with + / − under Loose boxes. Its price is set on the Loose boxes page.')]);
+            return;
+        }
         if (in_array($item['mode'] ?? '', [\App\Services\Sales\ShortBoxService::KIND, \App\Services\Sales\ClearanceService::MODE], true)) {
             $this->dispatch('notification', ['type' => 'info', 'message' => __('A short box has a fixed price and quantity. Remove it to take it out.')]);
             return;

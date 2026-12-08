@@ -134,8 +134,8 @@ Route::middleware(['auth', CheckRole::class . ':owner'])->prefix('owner')->name(
         Route::get('/{box}', function ($box) { return view('owner.boxes.show', ['boxId' => $box]); })->name('show');
     });
 
-    // Opened boxes with missing pieces, priced to sell as one unit
-    Route::get('/short-boxes', fn () => view('owner.short-boxes.index'))->name('short-boxes');
+    // Opened boxes: pieces of box-only products sold one by one, or a box offered whole
+    Route::get('/loose-boxes', fn () => view('inventory.loose-boxes'))->name('loose-boxes');
 
     // Stock intake
     Route::get('/inventory/receive', fn () => view('owner.inventory.receive'))->name('inventory.receive');
@@ -281,6 +281,9 @@ Route::middleware(['auth', CheckRole::class . ':shop_manager,owner', CheckLocati
 
         // Point of Sale
         Route::get('/pos', function () { return view('shop.pos'); })->name('pos');
+
+        // Opened boxes at this shop: piece prices for box-only products
+        Route::get('/loose-boxes', fn () => view('inventory.loose-boxes'))->name('loose-boxes');
 
         // Receipts — print view (standalone, no layout)
         Route::get('/receipt/{sale}/print', [ReceiptController::class, 'print'])->name('receipt.print');

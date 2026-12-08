@@ -500,7 +500,7 @@
                                                     <span x-show="damaged > 0" style="color:var(--red)" x-text="plural(damaged, 'piece', 'pieces') + ' to Damaged Goods'"></span>
                                                 </div>
                                                 <div class="pr-outc-note" x-show="boxes > 0 && damaged > pieces && damaged < total()">
-                                                    Good pieces from a damaged box go back as an opened box. You can price it on the Short Boxes page.
+                                                    Good pieces from a damaged box go back as an opened box. Its pieces can be sold one by one; see Loose boxes.
                                                 </div>
 
                                                 <textarea x-show="damaged > 0" x-model="notes" rows="2" class="pr-inp" style="margin-top:12px;resize:vertical"

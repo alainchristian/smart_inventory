@@ -3129,8 +3129,7 @@ The owner can price it so a shop sells it as ONE unit.
   `special_kind = 'short_box'`, not a price override.
 - **Final sale:** `ReturnService::resolveLines` and `ProcessReturn::toggleItem`
   refuse any `SaleItem::isSpecialSale()` line.
-- **UI:** owner page `owner.short-boxes` (`Owner\Inventory\ShortBoxes`, prefix `sb-`,
-  sidebar link under All Boxes); POS "Short boxes" strip + `addShortBox()`
+- **UI:** offered from the Loose boxes page (below, owner only); POS "Short boxes" strip + `addShortBox()`
   (`UnifiedPos::$shortBoxes`), cart lines can't be edited.
 - Phase 4 (done): `SaleItem::specialLabel()` / `groupedItems()['special_label']` tag the
   lines in Sales History, reprint search, owner sale detail and the receipt ("final sale,
@@ -3155,6 +3154,31 @@ Owner decision "Discount Sale" on a damaged-goods record now means clearance.
   (no quotes needed, those strings are single-quoted PHP). New cost-based SQL must do the same.
 Tests: `ShortBoxTest` (clearance cases).
 Tests: `tests/Feature/Sales/ShortBoxTest.php`, exchange case in `ReturnFlowTest`.
+
+### Loose boxes — box-only products sold by the piece (2026-12-10, user)
+Many things leave an opened box: an exchange, damaged goods, a return. If the
+product's category is sold by full box only, that box's pieces can still be sold
+one by one. A sealed box is never opened for this.
+- `App\Services\Sales\LooseBoxService`: `isLooseBox` (shop box, PARTIAL, pieces left,
+  box-only product), `forShop`, `autoPiecePrice` (box price ÷ box size),
+  `piecePrice` (`boxes.loose_piece_price` if set, else automatic), `canPrice`
+  (owner/admin any shop, shop manager own shop), `setPiecePrice` (null = back to
+  automatic; audited `loose_box_priced`; **a shop manager's change alerts every
+  owner**, "Loose Box Price Changed", warning if below cost), `sellInSale`.
+- **Sale:** cart `mode = 'loose_box'` + `box_id`, handled in `createMixedSale`
+  after short boxes / clearance, priced from the box (never the browser), takes
+  pieces from that exact box only. The line is a normal loose line (`is_full_box`
+  false, no `special_kind`, `price_was_modified` false: the price was set on the
+  page, not at the till) so it can be returned. It skips `assertLooseItemsAllowed`.
+- **POS:** "Loose boxes" strip (`UnifiedPos::$looseBoxes`, `addLooseBox($id, ±n)`;
+  repeat taps add pieces up to what's left, − takes back). Tapping a box-only
+  product with only opened boxes now points to that strip instead of refusing.
+- **Page** `owner.loose-boxes` / `shop.loose-boxes` (`Inventory\LooseBoxes`,
+  prefix `lb-`, wrapper `inventory/loose-boxes.blade.php`), replacing the Short
+  Boxes page: every opened shop box, piece price (sheet), and — owner only — the
+  whole-box short offer. A shop manager sees only their shop.
+- Migration `2026_12_10_000001` (production: run before deploying).
+Tests: `tests/Feature/Sales/LooseBoxTest.php`.
 
 ---
 

@@ -2,7 +2,7 @@
 
 namespace Tests\Feature\Sales;
 
-use App\Livewire\Owner\Inventory\ShortBoxes;
+use App\Livewire\Inventory\LooseBoxes;
 use App\Models\Box;
 use App\Models\DailySession;
 use App\Models\Product;
@@ -136,19 +136,21 @@ class ShortBoxTest extends TestCase
         ], $this->seller);
     }
 
-    public function test_owner_page_sets_prices_and_shop_managers_are_refused(): void
+    public function test_owner_page_sets_prices_and_shop_managers_cannot_offer_whole(): void
     {
         $box = $this->box(18);
 
-        Livewire::actingAs($this->owner)->test(ShortBoxes::class)
+        Livewire::actingAs($this->owner)->test(LooseBoxes::class)
             ->call('openPrice', $box->id)->assertSet('price', '8250')
             ->set('price', '9000')->call('savePrice')->assertSet('pricingId', null);
         $this->assertSame(9000, (int) $box->fresh()->short_sale_price);
 
-        Livewire::actingAs($this->owner)->test(ShortBoxes::class)->call('withdraw', $box->id);
+        Livewire::actingAs($this->owner)->test(LooseBoxes::class)->call('withdraw', $box->id);
         $this->assertNull($box->fresh()->short_sale_price);
 
-        Livewire::actingAs($this->seller)->test(ShortBoxes::class)->assertForbidden();
+        // Shop managers see the page (piece prices) but can't offer a box whole
+        Livewire::actingAs($this->seller)->test(LooseBoxes::class)->assertOk()
+            ->call('openPrice', $box->id)->assertSet('pricingId', null);
     }
 
     public function test_price_may_not_exceed_a_full_box(): void

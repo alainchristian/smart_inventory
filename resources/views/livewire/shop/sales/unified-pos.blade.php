@@ -516,6 +516,32 @@
     </div>
     @endif
 
+    {{-- Loose boxes: opened boxes of products sold by full box only, sold by the piece --}}
+    @if($stockFilter !== 'warehouse' && count($looseBoxes) > 0)
+    <div class="upos-sb-strip">
+        <div class="upos-sb-head">
+            <span class="upos-sb-title">{{ __('Loose boxes') }} ({{ count($looseBoxes) }})</span>
+            <span class="upos-sb-sub">{{ __('Opened boxes of products normally sold by full box. Their pieces can be sold one by one.') }}</span>
+        </div>
+        <div class="upos-sb-list">
+            @foreach($looseBoxes as $lb)
+            @php $inCart = (int) (collect($cart)->first(fn ($i) => ($i['mode'] ?? '') === 'loose_box' && ($i['box_id'] ?? null) === $lb['id'])['qty'] ?? 0); @endphp
+            <div class="upos-sb-item" wire:key="lbx-{{ $lb['id'] }}">
+                <div style="flex:1;min-width:0">
+                    <div class="upos-sb-name">{{ $lb['name'] }}</div>
+                    <div class="upos-sb-meta">{{ __(':n of :size pieces left', ['n' => $lb['left'] - $inCart, 'size' => $lb['box_size']]) }} · {{ $lb['box_code'] }}@if($lb['price'] !== $lb['auto_price']) · {{ __('set price') }}@endif</div>
+                </div>
+                <span class="upos-sb-price">{{ number_format($lb['price']) }} <span style="font-size:10px;font-weight:500;color:var(--text-dim)">RWF / pc</span></span>
+                @if($inCart > 0)
+                <button type="button" class="upos-sb-add m-tap" style="background:var(--surface2);color:var(--text)" wire:click="addLooseBox({{ $lb['id'] }}, -1)" aria-label="{{ __('One piece less') }}">−</button>
+                @endif
+                <button type="button" class="upos-sb-add m-tap" wire:click="addLooseBox({{ $lb['id'] }})" wire:loading.attr="disabled" wire:target="addLooseBox" @disabled($inCart >= $lb['left'])>{{ $inCart > 0 ? '+1 ('.$inCart.')' : __('Add') }}</button>
+            </div>
+            @endforeach
+        </div>
+    </div>
+    @endif
+
     {{-- Clearance: damaged pieces the owner priced to sell --}}
     @if($stockFilter !== 'warehouse' && count($clearance) > 0)
     <div class="upos-sb-strip">

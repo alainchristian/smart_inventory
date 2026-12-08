@@ -109,15 +109,16 @@ class IndividualItemSalesTest extends TestCase
         }
     }
 
-    public function test_pos_blocks_opened_boxes_of_a_box_only_category(): void
+    public function test_pos_sends_opened_boxes_of_a_box_only_category_to_loose_boxes(): void
     {
         $shoe = $this->product($this->catBoxOnly, 'Air Max opened');
         $this->box($shoe, 'partial', 4);
 
+        // Not added as loose items of the product: its opened box is sold from "Loose boxes"
         Livewire::actingAs($this->manager)->test(UnifiedPos::class)
             ->call('selectProduct', $shoe, 'shop')
             ->assertSet('showAddModal', false)
-            ->assertDispatched('notification', fn ($name, $params) => str_contains(json_encode($params), 'sold by full box only'));
+            ->assertDispatched('notification', fn ($name, $params) => str_contains(json_encode($params), 'Loose boxes'));
     }
 
     public function test_pos_allows_opened_boxes_of_a_ticked_category_by_item(): void

@@ -576,7 +576,7 @@ class SaleService
 
             // ── Determine SaleType ────────────────────────────────────────────────
             $hasFullBox  = collect($data['items'])->contains(fn ($i) => ($i['mode'] ?? 'box') === 'box');
-            $hasItemMode = collect($data['items'])->contains(fn ($i) => ($i['mode'] ?? 'box') === 'item');
+            $hasItemMode = collect($data['items'])->contains(fn ($i) => in_array($i['mode'] ?? 'box', ['item', LooseBoxService::MODE], true));
             $saleType = ($hasFullBox && $hasItemMode)
                 ? SaleType::MIXED
                 : ($hasItemMode ? SaleType::INDIVIDUAL_ITEMS : SaleType::FULL_BOX);
@@ -628,6 +628,13 @@ class SaleService
                 $subtotal += app(ClearanceService::class)->sellInSale($sale, (int) ($itemData['damaged_good_id'] ?? 0), (int) $itemData['qty'], (int) $data['shop_id']);
             }
             $shopItems = array_values(array_filter($shopItems, fn ($i) => ! $isClear($i)));
+
+            // ── Loose boxes: pieces of an opened box of a box-only product, priced by the box ──
+            $isLooseBox = fn ($i) => ($i['mode'] ?? '') === LooseBoxService::MODE;
+            foreach (array_values(array_filter($shopItems, $isLooseBox)) as $itemData) {
+                $subtotal += app(LooseBoxService::class)->sellInSale($sale, (int) ($itemData['box_id'] ?? 0), (int) $itemData['qty'], (int) $data['shop_id']);
+            }
+            $shopItems = array_values(array_filter($shopItems, fn ($i) => ! $isLooseBox($i)));
 
             // ── Shop items (FIFO consumeItems path) ───────────────────────────────
             foreach ($shopItems as $itemData) {
