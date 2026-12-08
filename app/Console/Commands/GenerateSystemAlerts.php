@@ -53,6 +53,9 @@ class GenerateSystemAlerts extends Command
         // Generate overdue credit alerts
         $alertsCreated += $this->generateOverdueCreditAlerts();
 
+        // Returned items waiting too long for a decision (per shop)
+        $alertsCreated += $this->generateReturnedItemsAlerts();
+
         // Resolve alerts for issues that have been fixed
         $alertsResolved = $this->resolveFixedIssues();
 
@@ -354,6 +357,48 @@ class GenerateSystemAlerts extends Command
     /**
      * Resolve alerts for issues that have been fixed
      */
+    /**
+     * One open "Returned Items Waiting" alert per shop while returned pieces
+     * wait longer than returned_items_alert_days; resolved once none do.
+     */
+    private function generateReturnedItemsAlerts(): int
+    {
+        $days = app(\App\Services\SettingsService::class)->returnedItemsAlertDays();
+        $late = \App\Models\DamagedGood::where('source_type', 'return')->where('location_type', 'shop')
+            ->where('disposition', 'pending')->where('quantity_damaged', '>', 0)
+            ->where('recorded_at', '<', now()->subDays($days))
+            ->toBase()->selectRaw('location_id, COUNT(*) AS products, SUM(quantity_damaged) AS pieces, SUM(estimated_loss) AS value')
+            ->groupBy('location_id')->get()->keyBy('location_id');
+
+        $open = Alert::where('title', 'Returned Items Waiting')->where('entity_type', \App\Models\Shop::class)->unresolved()->get();
+        foreach ($open as $alert) {
+            if (! $late->has($alert->entity_id)) {
+                $alert->markAsResolved();
+            }
+        }
+
+        $count = 0;
+        foreach ($late as $shopId => $row) {
+            if ($open->firstWhere('entity_id', (int) $shopId)) {
+                continue;
+            }
+            $shop = \App\Models\Shop::find($shopId);
+            Alert::create([
+                'title'        => 'Returned Items Waiting',
+                'message'      => ($shop?->name ?? 'A shop') . " has {$row->products} returned " . ((int) $row->products === 1 ? 'product' : 'products')
+                    . " ({$row->pieces} pieces, " . number_format((int) $row->value) . " RWF) waiting more than {$days} days for a decision.",
+                'severity'     => AlertSeverity::WARNING,
+                'entity_type'  => \App\Models\Shop::class,
+                'entity_id'    => (int) $shopId,
+                'action_url'   => route('owner.returned-items', ['shop' => $shopId]),
+                'action_label' => 'Decide returned items',
+            ]);
+            $count++;
+        }
+
+        return $count;
+    }
+
     private function resolveFixedIssues(): int
     {
         $count = 0;

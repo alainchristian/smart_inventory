@@ -34,6 +34,8 @@ class Topbar extends Component
         'owner.boxes.show'                   => 'Box Details',
         'owner.loose-boxes'                  => 'Loose Boxes',
         'shop.loose-boxes'                   => 'Loose Boxes',
+        'owner.returned-items'               => 'Returned Items',
+        'shop.returned-items'                => 'Returned Items',
         'owner.inventory.receive'            => 'Receive Stock',
         'owner.customers.index'              => 'Customers',
         'owner.users.index'                  => 'Users',

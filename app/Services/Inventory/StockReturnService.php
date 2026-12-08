@@ -106,6 +106,69 @@ class StockReturnService
     }
 
     /**
+     * Loose pieces (returned items) sent to the shop's warehouse. They travel in
+     * carrier boxes (one per box size of pieces, held IN_TRANSIT at the shop, so
+     * never on sale). On receipt the warehouse pours them into its own opened
+     * boxes of the product (StockPutBack), so no extra opened box appears there.
+     *
+     * @throws \DomainException
+     */
+    public function sendPieces(Shop $shop, \App\Models\Product $product, int $pieces, ?string $reason, User $user): StockReturn
+    {
+        if (! $user->isOwner() && ! $user->isAdmin() && ! ($user->isShopManager() && (int) $user->location_id === $shop->id)) {
+            throw new \DomainException('Only this shop or the owner can send stock back.');
+        }
+        if (! $shop->default_warehouse_id) {
+            throw new \DomainException("{$shop->name} has no default warehouse to send these pieces to.");
+        }
+        if ($pieces < 1) {
+            throw new \DomainException('Enter how many pieces to send.');
+        }
+
+        return DB::transaction(function () use ($shop, $product, $pieces, $reason, $user) {
+            $return = StockReturn::create([
+                'return_number' => $this->nextNumber(),
+                'shop_id'       => $shop->id,
+                'warehouse_id'  => $shop->default_warehouse_id,
+                'status'        => StockReturn::IN_TRANSIT,
+                'reason'        => $reason ?: null,
+                'sent_by'       => $user->id,
+                'sent_at'       => now(),
+            ]);
+
+            $ipb  = max(1, (int) $product->items_per_box);
+            $left = $pieces;
+            while ($left > 0) {
+                $put = min($left, $ipb);
+                $box = Box::create([
+                    'product_id'      => $product->id,
+                    'box_code'        => 'PCS-' . strtoupper(\Illuminate\Support\Str::random(12)),
+                    'status'          => BoxStatus::IN_TRANSIT,
+                    'items_total'     => $ipb,
+                    'items_remaining' => $put,
+                    'location_type'   => LocationType::SHOP,
+                    'location_id'     => $shop->id,
+                    'received_by'     => $user->id,
+                    'received_at'     => now(),
+                ]);
+                StockReturnBox::create([
+                    'stock_return_id' => $return->id,
+                    'box_id'          => $box->id,
+                    'items_sent'      => $put,
+                    'previous_status' => $put >= $ipb ? BoxStatus::FULL->value : BoxStatus::PARTIAL->value,
+                    'loose_pieces'    => true,
+                ]);
+                $this->movement($box, $return, $user, 'return_sent', 'Returned pieces sent to the warehouse', $shop->default_warehouse_id);
+                $left -= $put;
+            }
+
+            $this->log('stock_return_sent', $return, $user, ['pieces' => $pieces, 'product' => $product->name, 'loose_pieces' => true]);
+
+            return $return;
+        });
+    }
+
+    /**
      * @param array<int,string> $outcomes box_id => received | damaged | missing
      *                          (boxes not listed count as received).
      */
@@ -145,7 +208,24 @@ class StockReturnService
                     $box->status        = $outcome === StockReturnBox::DAMAGED
                         ? BoxStatus::DAMAGED
                         : ($box->items_remaining >= $box->items_total ? BoxStatus::FULL : BoxStatus::PARTIAL);
-                    $box->save();
+
+                    if ($line->loose_pieces && $outcome === StockReturnBox::RECEIVED) {
+                        // Loose pieces: into the warehouse's opened boxes first; the carrier
+                        // box is only used (as an emptied box) when none has room.
+                        $pieces = (int) $box->items_remaining;
+                        $box->items_remaining = 0;
+                        $box->status = BoxStatus::EMPTY;
+                        $box->save();
+                        app(StockPutBack::class)->put($box->product, LocationType::WAREHOUSE, (int) $return->warehouse_id, $pieces, $user, [
+                            'preferEmpty' => [$box->id],
+                            'refType'     => 'stock_return',
+                            'refId'       => $return->id,
+                            'label'       => "Returned pieces received: {$return->return_number}",
+                            'prefix'      => 'RTW',
+                        ]);
+                    } else {
+                        $box->save();
+                    }
 
                     $discrepancy = $discrepancy || $outcome === StockReturnBox::DAMAGED;
                 }
@@ -250,9 +330,23 @@ class StockReturnService
             }
 
             foreach ($return->boxes()->with('box')->get() as $line) {
+                if ($line->loose_pieces) {
+                    // Returned pieces never were on sale: the carrier box is emptied and
+                    // the pieces wait in Returned Items again (below).
+                    $this->movement($line->box, $return, $user, 'return_cancelled', 'Return cancelled — pieces wait for a decision again', null);
+                    $line->box->update(['status' => BoxStatus::EMPTY, 'items_remaining' => 0]);
+                    continue;
+                }
                 $line->box->update(['status' => BoxStatus::from($line->previous_status)]);
                 $this->movement($line->box, $return, $user, 'return_cancelled', 'Return cancelled — back on sale', null);
             }
+
+            \App\Models\DamagedGood::where('stock_return_id', $return->id)
+                ->where('disposition', \App\Enums\DispositionType::SENT_TO_WAREHOUSE)
+                ->update([
+                    'disposition' => \App\Enums\DispositionType::PENDING->value, 'disposition_decided_by' => null,
+                    'disposition_decided_at' => null, 'stock_return_id' => null, 'updated_at' => now(),
+                ]);
 
             $return->update([
                 'status'        => StockReturn::CANCELLED,

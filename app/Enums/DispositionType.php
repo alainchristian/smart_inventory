@@ -11,6 +11,7 @@ enum DispositionType: string
     case WRITE_OFF = 'write_off';
     case REPAIR = 'repair';
     case RESTOCKED = 'restocked';   // every piece turned out fine and went back into stock
+    case SENT_TO_WAREHOUSE = 'sent_to_warehouse';   // returned pieces sent into the warehouse's stock
 
     public function label(): string
     {
@@ -22,6 +23,7 @@ enum DispositionType: string
             self::WRITE_OFF => 'Write Off',
             self::REPAIR => 'Repair',
             self::RESTOCKED => 'Back in Stock',
+            self::SENT_TO_WAREHOUSE => 'Sent to Warehouse',
         };
     }
 }

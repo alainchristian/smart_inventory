@@ -210,7 +210,7 @@ class ReturnFlowTest extends TestCase
     /** "Back in stock" for every good piece of a return (the decision on the Damaged Goods page). */
     private function backInStock(ReturnModel $r, ?User $by = null): void
     {
-        foreach (\App\Models\DamagedGood::where('source_type', 'return')->where('source_id', $r->id)->where('condition', 'good')->get() as $rec) {
+        foreach ($this->records($r)->where('condition', 'good')->where('disposition', 'pending')->get() as $rec) {
             app(\App\Services\Inventory\DamagedRecoveryService::class)->recover($rec, (int) $rec->quantity_damaged, $by ?? $this->owner);
         }
     }
@@ -219,7 +219,14 @@ class ReturnFlowTest extends TestCase
 
     private function goodRecord(ReturnModel $r): \App\Models\DamagedGood
     {
-        return \App\Models\DamagedGood::where('source_type', 'return')->where('source_id', $r->id)->where('condition', 'good')->firstOrFail();
+        return $this->records($r)->where('condition', 'good')->firstOrFail();
+    }
+
+    /** The waiting records a return fed (one record may hold several returns of a product). */
+    private function records(ReturnModel $r)
+    {
+        return \App\Models\DamagedGood::where('source_type', 'return')->whereIn('id',
+            DB::table('damaged_good_sources')->where('source_type', 'return')->where('source_id', $r->id)->pluck('damaged_good_id'));
     }
 
     public function test_returned_pieces_wait_and_the_shop_puts_some_back_in_stock(): void
@@ -1096,5 +1103,324 @@ class ReturnFlowTest extends TestCase
         $c->call('chooseReplacement', $key, 999999)->assertSet("picks.$key.replacement_product_id", null)
             ->call('chooseReplacement', $key, $this->cups->id)->assertSet("picks.$key.replacement_product_id", $this->cups->id)
             ->call('goToStep', 6)->assertSet('currentStep', 6)->assertSeeText('Hand-over')->assertSeeText($this->cups->name);
+    }
+
+    // ── Returned items: one record per product, put back into opened boxes first ──
+
+    public function test_returns_of_one_product_add_up_into_one_waiting_record(): void
+    {
+        $a = $this->ret($this->sellDozen());
+        $b = $this->ret($this->sellDozen(), ['qty' => 5]);
+        $c = $this->ret($this->sellDozen(), ['qty' => 4, 'pieces_damaged' => 4, 'condition_notes' => 'Chipped']);
+
+        $good = $this->goodRecord($a);
+        $this->assertSame($good->id, $this->goodRecord($b)->id, 'same product, shop and condition: one record');
+        $this->assertSame(17, (int) $good->quantity_damaged);
+        $this->assertSame(2, DB::table('damaged_good_sources')->where('damaged_good_id', $good->id)->count(), 'every return is kept as a source');
+        $this->assertSame((int) DB::table('damaged_good_sources')->where('damaged_good_id', $good->id)->sum('value'), (int) $good->estimated_loss);
+
+        $damaged = $this->records($c)->where('condition', 'damaged')->firstOrFail();
+        $this->assertNotSame($good->id, $damaged->id, 'damaged pieces are their own record');
+        $this->assertSame(4, (int) $damaged->quantity_damaged);
+    }
+
+    public function test_back_in_stock_fills_the_opened_box_first_until_it_is_full(): void
+    {
+        $sale = $this->sellDozen();                       // the sold box now holds 12
+        $opened = (int) $sale->items()->first()->box_id;
+        $other  = $this->box($this->plates, 20);          // another opened box, 20 of 24
+        DB::table('boxes')->where('id', $other)->update(['loose_piece_price' => 450, 'short_reason' => 'Opened for exchange']);
+        $before = DB::table('boxes')->where('product_id', $this->plates->id)->count();
+
+        $rec = $this->goodRecord($this->ret($sale));
+        app(\App\Services\Inventory\DamagedRecoveryService::class)->recover($rec, 12, $this->seller);
+
+        $o = Box::find($other);
+        $this->assertSame(BoxStatus::FULL, $o->status, 'the fullest opened box is filled first and becomes a full box');
+        $this->assertSame(24, (int) $o->items_remaining);
+        $this->assertNull($o->loose_piece_price, 'a full box is sold as a box again');
+        $this->assertNull($o->short_reason);
+        $this->assertSame(20, (int) Box::find($opened)->items_remaining, 'the other 8 pieces fill the next opened box');
+        $this->assertSame($before, DB::table('boxes')->where('product_id', $this->plates->id)->count(), 'no new box');
+    }
+
+    public function test_one_step_decision_split_across_outcomes(): void
+    {
+        $rec = $this->goodRecord($this->ret($this->sellDozen()));
+        $stock = $this->stock($this->plates);
+        $value = (int) $rec->estimated_loss;
+
+        app(\App\Services\Inventory\DamagedDecisionService::class)
+            ->decide($rec, ['recover' => 5, 'discount_sale' => 4, 'write_off' => 2], $this->seller, 300, 'Inspected');
+
+        $this->assertSame($stock + 5, $this->stock($this->plates));
+        $rec->refresh();
+        $this->assertTrue($rec->isPending(), '1 piece still waiting');
+        $this->assertSame(1, (int) $rec->quantity_damaged);
+
+        $parts = \App\Models\DamagedGood::where('split_from_id', $rec->id)->get()->keyBy(fn ($d) => $d->disposition->value);
+        $this->assertSame(4, (int) $parts['discount_sale']->quantity_damaged);
+        $this->assertSame(4, (int) $parts['discount_sale']->clearance_qty_left);
+        $this->assertSame(300, (int) $parts['discount_sale']->clearance_price);
+        $this->assertSame(2, (int) $parts['write_off']->quantity_damaged);
+        $this->assertSame($value, (int) $rec->estimated_loss + (int) $rec->loss_recovered + $parts->sum('estimated_loss'), 'value is split, never lost');
+        $this->assertSame(1, \App\Models\Alert::where('title', 'Returned Goods Decided')->where('user_id', $this->owner->id)->count(), 'the owner is told once');
+    }
+
+    public function test_decisions_are_checked(): void
+    {
+        $rec = $this->goodRecord($this->ret($this->sellDozen()));
+        $svc = app(\App\Services\Inventory\DamagedDecisionService::class);
+
+        foreach ([
+            [['recover' => 13], null, $this->seller],
+            [['return_to_supplier' => 2], null, $this->seller],
+            [['discount_sale' => 2], null, $this->seller],
+            [[], null, $this->owner],
+        ] as [$parts, $price, $by]) {
+            try {
+                $svc->decide($rec, $parts, $by, $price);
+                $this->fail('should be refused: ' . json_encode($parts));
+            } catch (\DomainException) {
+            }
+        }
+        $this->assertSame(12, (int) $rec->fresh()->quantity_damaged);
+
+        $svc->decide($rec, ['return_to_supplier' => 12], $this->owner);
+        $this->assertSame(\App\Enums\DispositionType::RETURN_TO_SUPPLIER, $rec->fresh()->disposition, 'all of it: the record itself is decided');
+    }
+
+    public function test_the_returned_items_page_decides_in_one_step(): void
+    {
+        $rec = $this->goodRecord($this->ret($this->sellDozen()));
+
+        Livewire::actingAs($this->seller)->test(\App\Livewire\Inventory\ReturnedItems::class)
+            ->assertSee($this->plates->name)
+            ->call('openDecide', $rec->id)
+            ->assertSet('parts.recover', '12')
+            ->set('parts.recover', '10')->set('parts.write_off', '2')
+            ->call('saveDecision')->assertHasNoErrors()->assertSet('decidingId', null);
+
+        $rec->refresh();
+        $this->assertSame(\App\Enums\DispositionType::WRITE_OFF, $rec->disposition);
+        $this->assertSame(10, (int) $rec->pieces_recovered);
+
+        Livewire::actingAs($this->seller)->test(\App\Livewire\Inventory\ReturnedItems::class)->set('tab', 'decided')
+            ->assertSee('Dismissed');
+    }
+
+    public function test_a_shop_only_sees_its_own_returned_items(): void
+    {
+        $rec = $this->goodRecord($this->ret($this->sellDozen()));
+        $otherShop = DB::table('shops')->insertGetId(['name' => 'Other ' . uniqid(), 'code' => 'O' . substr(uniqid(), -7), 'created_at' => now(), 'updated_at' => now()]);
+        $other = User::forceCreate([
+            'name' => 'Other seller', 'email' => 'os' . uniqid() . '@example.test', 'password' => 'x', 'is_active' => true, 'must_change_password' => false,
+            'role' => 'shop_manager', 'location_type' => 'shop', 'location_id' => $otherShop,
+        ]);
+
+        Livewire::actingAs($other)->test(\App\Livewire\Inventory\ReturnedItems::class)
+            ->set('shopFilter', (string) $this->shopId)
+            ->assertDontSee($this->plates->name);
+        $this->expectException(\Illuminate\Database\Eloquent\ModelNotFoundException::class);
+        Livewire::actingAs($other)->test(\App\Livewire\Inventory\ReturnedItems::class)->call('openDecide', $rec->id);
+    }
+
+    public function test_damage_recorded_by_hand_adds_up_per_product_and_returns_leave_the_damaged_goods_page(): void
+    {
+        $this->goodRecord($this->ret($this->sellDozen()));
+        $page = fn () => Livewire::actingAs($this->owner)->test(\App\Livewire\Shop\DamagedGoods\DamagedGoodsList::class)
+            ->set('recordProductId', $this->plates->id)->set('recordLocationId', (string) $this->shopId)
+            ->set('recordQuantity', '3')->set('recordEstimatedLoss', '1500')->set('recordDescription', 'Dropped')
+            ->call('saveRecord')->assertHasNoErrors();
+        $page();
+        $page();
+
+        $manual = \App\Models\DamagedGood::where('source_type', 'manual')->where('product_id', $this->plates->id)->get();
+        $this->assertCount(1, $manual);
+        $this->assertSame(6, (int) $manual->first()->quantity_damaged);
+        $this->assertSame(3000, (int) $manual->first()->estimated_loss);
+
+        Livewire::actingAs($this->owner)->test(\App\Livewire\Shop\DamagedGoods\DamagedGoodsList::class)
+            ->assertSee('Open Returned Items')
+            ->assertViewHas('damagedGoods', fn ($p) => collect($p->items())->every(fn ($d) => $d->source_type !== 'return'));
+    }
+
+    public function test_a_reminder_when_returned_items_wait_too_long(): void
+    {
+        app(SettingsService::class)->set('returned_items_alert_days', 3);
+        $rec = $this->goodRecord($this->ret($this->sellDozen()));
+        $alert = fn () => \App\Models\Alert::where('title', 'Returned Items Waiting')->where('entity_id', $this->shopId)->where('is_resolved', false);
+
+        $this->artisan('alerts:generate');
+        $this->assertSame(0, $alert()->count(), 'not yet');
+
+        $rec->forceFill(['recorded_at' => now()->subDays(4)])->save();
+        $this->artisan('alerts:generate');
+        $this->artisan('alerts:generate');
+        $this->assertSame(1, $alert()->count(), 'one reminder per shop');
+
+        app(\App\Services\Inventory\DamagedDecisionService::class)->decide($rec, ['recover' => 12], $this->seller);
+        $this->artisan('alerts:generate');
+        $this->assertSame(0, $alert()->count(), 'resolved once decided');
+    }
+
+    // ── Send to the warehouse, repair, supplier claims, photos, merge ────
+
+    public function test_returned_pieces_sent_to_the_warehouse_fill_its_opened_box_on_arrival(): void
+    {
+        $rec = $this->goodRecord($this->ret($this->sellDozen()));
+        $whOpen = $this->warehouseBox($this->plates, 20);
+        $whBoxes = Box::where('product_id', $this->plates->id)->where('location_type', 'warehouse')->count();
+        $shopStock = $this->stock($this->plates);
+
+        app(\App\Services\Inventory\DamagedDecisionService::class)->decide($rec, ['sent_to_warehouse' => 12], $this->seller);
+        $rec->refresh();
+        $this->assertSame(\App\Enums\DispositionType::SENT_TO_WAREHOUSE, $rec->disposition);
+        $this->assertNotNull($rec->stock_return_id);
+        $this->assertSame($shopStock, $this->stock($this->plates), 'never on sale at the shop');
+
+        app(\App\Services\Inventory\StockReturnService::class)->receive($rec->stockReturn, [], null, $this->warehouseManager());
+
+        $this->assertSame(24, (int) Box::find($whOpen)->items_remaining, 'the warehouse\'s opened box is filled first');
+        $this->assertSame(BoxStatus::FULL, Box::find($whOpen)->status);
+        $this->assertSame(20 + 12, $this->warehouseStock($this->plates));
+        $this->assertSame($whBoxes + 1, Box::where('product_id', $this->plates->id)->where('location_type', 'warehouse')->count(),
+            'only the carrier box is reused for the 8 pieces that did not fit: no extra box');
+    }
+
+    public function test_a_cancelled_send_puts_the_pieces_back_to_waiting(): void
+    {
+        $rec = $this->goodRecord($this->ret($this->sellDozen()));
+        app(\App\Services\Inventory\DamagedDecisionService::class)->decide($rec, ['sent_to_warehouse' => 12], $this->seller);
+        $rec->refresh();
+        $stock = $this->stock($this->plates);
+
+        app(\App\Services\Inventory\StockReturnService::class)->cancel($rec->stockReturn, 'Wrong', $this->seller);
+
+        $rec->refresh();
+        $this->assertTrue($rec->isPending());
+        $this->assertNull($rec->stock_return_id);
+        $this->assertSame($stock, $this->stock($this->plates), 'the carrier box never becomes stock');
+    }
+
+    public function test_damaged_pieces_cannot_go_to_the_warehouse(): void
+    {
+        $r = $this->ret($this->sellDozen(), ['pieces_damaged' => 12, 'condition_notes' => 'Broken']);
+        $rec = $this->records($r)->where('condition', 'damaged')->firstOrFail();
+        $this->expectException(\DomainException::class);
+        app(\App\Services\Inventory\DamagedDecisionService::class)->decide($rec, ['sent_to_warehouse' => 12], $this->owner);
+    }
+
+    public function test_repair_comes_back_as_waiting_and_repaired(): void
+    {
+        $r = $this->ret($this->sellDozen(), ['pieces_damaged' => 12, 'condition_notes' => 'Broken']);
+        $rec = $this->records($r)->where('condition', 'damaged')->firstOrFail();
+        $svc = app(\App\Services\Inventory\DamagedDecisionService::class);
+        $svc->decide($rec, ['repair' => 12], $this->owner);
+        $this->assertTrue($rec->fresh()->isAtRepair());
+
+        Livewire::actingAs($this->seller)->test(\App\Livewire\Inventory\ReturnedItems::class)->set('tab', 'follow')
+            ->assertSee('At repair')
+            ->call('openFollow', $rec->id)->set('followAmount', '2000')->call('saveFollow')->assertHasNoErrors();
+
+        $rec->refresh();
+        $this->assertTrue($rec->isPending());
+        $this->assertSame('repaired', $rec->condition);
+        $this->assertSame(2000, (int) $rec->repair_cost);
+
+        $svc->decide($rec, ['recover' => 12], $this->seller);
+        $this->assertSame(12, (int) $rec->fresh()->pieces_recovered);
+    }
+
+    public function test_supplier_claims_credit_or_replace(): void
+    {
+        $svc = app(\App\Services\Inventory\DamagedDecisionService::class);
+        $r = $this->ret($this->sellDozen(), ['pieces_damaged' => 12, 'condition_notes' => 'Faulty']);
+        $rec = $this->records($r)->where('condition', 'damaged')->firstOrFail();
+        $loss = (int) $rec->estimated_loss;
+        $svc->decide($rec, ['return_to_supplier' => 12], $this->owner, null, null, 'Acme');
+        $rec->refresh();
+        $this->assertTrue($rec->hasOpenClaim());
+        $this->assertSame('Acme', $rec->supplier_name);
+
+        try {
+            $svc->settleClaim($rec, 'credited', $this->seller, 1000);
+            $this->fail('only the owner settles');
+        } catch (\DomainException) {
+        }
+        $svc->settleClaim($rec, 'credited', $this->owner, 1000);
+        $rec->refresh();
+        $this->assertSame('credited', $rec->claim_status);
+        $this->assertSame($loss - 1000, (int) $rec->estimated_loss, 'the credit comes off the loss');
+
+        $r2 = $this->ret($this->sellDozen(), ['pieces_damaged' => 12, 'condition_notes' => 'Faulty']);
+        $rec2 = $this->records($r2)->where('condition', 'damaged')->firstOrFail();
+        $svc->decide($rec2, ['return_to_supplier' => 12], $this->owner);
+        $stock = $this->stock($this->plates);
+        Livewire::actingAs($this->owner)->test(\App\Livewire\Inventory\ReturnedItems::class)
+            ->call('openFollow', $rec2->id)->set('claimResult', 'replaced')->set('followPieces', '12')
+            ->call('saveFollow')->assertHasNoErrors();
+        $this->assertSame($stock + 12, $this->stock($this->plates), 'replaced pieces go into stock');
+        $this->assertSame(0, (int) $rec2->fresh()->estimated_loss);
+    }
+
+    public function test_damage_photos_are_kept_with_the_returned_items(): void
+    {
+        $sale = $this->sellDozen();
+        $rec  = $this->records($this->ret($sale, ['pieces_damaged' => 2, 'condition_notes' => 'Cracked']))->where('condition', 'damaged')->firstOrFail();
+        $line = DB::table('damaged_good_sources')->where('damaged_good_id', $rec->id)->value('return_item_id');
+
+        $id = app(\App\Services\Inventory\DamagePhotos::class)->store(
+            \Illuminate\Http\UploadedFile::fake()->image('crack.jpg', 3000, 2000), $this->seller, $line);
+        $row = DB::table('damage_photos')->find($id);
+        $this->assertSame(1280, (int) $row->width, 'shrunk to 1280 px');
+        $this->assertSame([$id], $rec->photoIds());
+
+        $this->actingAs($this->seller)->get(route('damage-photos.show', $id))->assertOk()->assertHeader('Content-Type', 'image/jpeg');
+        $stranger = User::forceCreate([
+            'name' => 'Other', 'email' => 'x' . uniqid() . '@example.test', 'password' => 'x', 'is_active' => true, 'must_change_password' => false,
+            'role' => 'shop_manager', 'location_type' => 'shop', 'location_id' => DB::table('shops')->insertGetId(['name' => 'S' . uniqid(), 'code' => 'Z' . substr(uniqid(), -7), 'created_at' => now(), 'updated_at' => now()]),
+        ]);
+        $this->actingAs($stranger)->get(route('damage-photos.show', $id))->assertNotFound();
+    }
+
+    public function test_existing_waiting_records_are_merged(): void
+    {
+        $a = $this->goodRecord($this->ret($this->sellDozen()));
+        // An older record of the same product made before aggregation
+        $b = $a->replicate(['damage_reference']);
+        $b->damage_reference = 'RG-OLD-' . uniqid();
+        $b->quantity_damaged = 3;
+        $b->estimated_loss = 1251;
+        $b->save();
+        DB::table('damaged_good_sources')->insert(['damaged_good_id' => $b->id, 'source_type' => 'return', 'quantity' => 3, 'value' => 1251,
+            'recorded_at' => now(), 'created_at' => now(), 'updated_at' => now()]);
+        $total = (int) $a->estimated_loss + 1251;
+
+        $this->assertGreaterThanOrEqual(1, \App\Services\Inventory\DamagedGoodsLedger::mergeWaiting());
+
+        $a->refresh();
+        $this->assertSame(15, (int) $a->quantity_damaged);
+        $this->assertSame($total, (int) $a->estimated_loss);
+        $this->assertSoftDeleted('damaged_goods', ['id' => $b->id]);
+        $this->assertSame(2, DB::table('damaged_good_sources')->where('damaged_good_id', $a->id)->count());
+    }
+
+    public function test_photos_uploaded_on_the_return_form_reach_the_returned_items(): void
+    {
+        $sale = $this->sellDozen();
+        $key  = ProcessReturn::groupKey($sale->items()->first());
+
+        Livewire::actingAs($this->seller)->test(ProcessReturn::class)
+            ->call('selectSale', $sale->id)
+            ->call('savePick', $key, 0, 4, 2, 'Cracked rims')
+            ->set("photos.$key", [\Illuminate\Http\UploadedFile::fake()->image('a.jpg', 800, 600)])
+            ->assertHasNoErrors()
+            ->set('refundMethod', 'cash')->set('reason', 'damaged')
+            ->call('submitReturn');
+
+        $r   = ReturnModel::where('sale_id', $sale->id)->latest('id')->firstOrFail();
+        $rec = $this->records($r)->where('condition', 'damaged')->firstOrFail();
+        $this->assertCount(1, $rec->photoIds());
     }
 }

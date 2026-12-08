@@ -125,6 +125,7 @@ class OwnerActions extends Component
 
         // ── 3. Damaged goods pending disposition ──────────────────────────────
         $pendingDamaged = DamagedGood::where('disposition', 'pending')
+            ->where('source_type', '!=', 'return')   // returned items: Returned Items page + reminder
             ->whereNull('deleted_at')
             ->where('recorded_at', '<=', now()->subDays(3))
             ->with('product')

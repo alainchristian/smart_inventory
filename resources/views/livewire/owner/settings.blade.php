@@ -622,6 +622,22 @@
 
     <div class="st-row">
         <div>
+            <div class="st-label">Returned items reminder</div>
+            <div class="st-hint">Returned pieces still without a decision (back in stock, sell as is, dismiss) after this many days raise a reminder.</div>
+        </div>
+        <div>
+            <div class="st-input-wrap">
+                <x-number-input wire:model="returnedItemsAlertDays" max="90" class="st-input" />
+                <span class="st-input-unit">days</span>
+            </div>
+            @error('returnedItemsAlertDays')
+                <div class="st-input-error">{{ $message }}</div>
+            @enderror
+        </div>
+    </div>
+
+    <div class="st-row">
+        <div>
             <div class="st-label">Maximum days after sale</div>
             <div class="st-hint">
                 Returns for sales older than this are blocked with an error.

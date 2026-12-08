@@ -601,109 +601,24 @@ class ReturnService
     }
 
     /**
-     * Give returned pieces a home, in this order: the box they were sold from,
-     * then boxes of that product at the shop with room (opened ones first for loose
-     * pieces, emptied ones first for whole boxes), and only then a new box.
-     * Never loses stock: the refund was paid, so the goods must be countable.
+     * Give pieces a home through the one put-back rule (StockPutBack): the box
+     * they came from, then opened boxes of the product (filled up until they are
+     * full again), then emptied boxes (the one they were sold from first), and
+     * only then a new box. Never loses stock.
+     *
+     * @return int[] the boxes the pieces went into
      */
-    /** @return int[] the boxes the pieces went into */
-    private function restock(Product $product, int $shopId, int $pieces, ?SaleItem $saleItem, ReturnModel $return, User $by,
-        LocationType $where = LocationType::SHOP, ?int $preferBoxId = null): array
+    private function restock(Product $product, int $locationId, int $pieces, ?SaleItem $saleItem, ReturnModel $return, User $by,
+        LocationType $where = LocationType::SHOP, ?int $firstBoxId = null, array $preferEmpty = [], ?string $openedNote = null): array
     {
-        $remaining = $pieces;
-        $used = [];
-        $wholeBoxes = $pieces >= max(1, (int) $product->items_per_box) && $pieces % max(1, (int) $product->items_per_box) === 0;
-
-        $base = fn () => Box::where('product_id', $product->id)
-            ->where('location_type', $where)->where('location_id', $shopId)
-            ->whereIn('status', [BoxStatus::EMPTY, BoxStatus::PARTIAL, BoxStatus::FULL])
-            ->whereColumn('items_remaining', '<', 'items_total')
-            ->lockForUpdate();
-
-        $order = [];
-        if ($preferBoxId ?? $saleItem?->box_id) {
-            $order[] = $base()->whereKey($preferBoxId ?? $saleItem->box_id)->get();
-        }
-        $emptied = $base()->where('status', BoxStatus::EMPTY)->orderByDesc('received_at')->get();
-        $opened  = $base()->where('status', BoxStatus::PARTIAL)->orderByDesc('received_at')->get();
-        $order[] = $wholeBoxes ? $emptied->concat($opened) : $opened->concat($emptied);
-
-        $seen = [];
-        foreach ($order as $group) {
-            foreach ($group as $box) {
-                if ($remaining <= 0 || isset($seen[$box->id])) {
-                    continue;
-                }
-                $seen[$box->id] = true;
-                $added = $this->refill($box, $remaining, $return, $by);
-                if ($added > 0) {
-                    $used[] = $box->id;
-                }
-                $remaining -= $added;
-            }
-        }
-
-        // No room anywhere: make a box for them rather than lose them.
-        $ipb = max(1, (int) $product->items_per_box);
-        while ($remaining > 0) {
-            $put = min($remaining, $ipb);
-            $box = Box::create([
-                'product_id'      => $product->id,
-                'box_code'        => 'RTN-' . strtoupper(Str::random(12)),
-                'status'          => $put >= $ipb ? BoxStatus::FULL : BoxStatus::PARTIAL,
-                'items_total'     => $ipb,
-                'items_remaining' => $put,
-                'location_type'   => $where,
-                'location_id'     => $shopId,
-                'received_by'     => $by->id,
-                'received_at'     => now(),
-                'damage_notes'    => null,
-            ]);
-            $this->logReturnMovement($box, $put, $return, $by, "Return {$return->return_number}: no box had room, new box created");
-            $used[] = $box->id;
-            $remaining -= $put;
-        }
-
-        return $used;
-    }
-
-    private function refill(Box $box, int $want, ReturnModel $return, User $by): int
-    {
-        $room = (int) $box->items_total - (int) $box->items_remaining;
-        $add  = min($want, $room);
-        if ($add <= 0) {
-            return 0;
-        }
-
-        $before = (int) $box->items_remaining;
-        $box->items_remaining = $before + $add;
-        $box->status = $box->items_remaining >= $box->items_total ? BoxStatus::FULL : BoxStatus::PARTIAL;
-        $box->save();
-        if ($box->status === BoxStatus::FULL) {
-            app(\App\Services\Sales\ShortBoxService::class)->clear($box);   // whole again: no longer short
-        }
-
-        $this->logReturnMovement($box, $add, $return, $by, "Return: {$return->return_number}", "Returned {$add} items. Remaining: {$before} → {$box->items_remaining}");
-
-        return $add;
-    }
-
-    private function logReturnMovement(Box $box, int $items, ReturnModel $return, User $by, string $reason, ?string $notes = null): void
-    {
-        BoxMovement::create([
-            'box_id'             => $box->id,
-            'from_location_type' => null,
-            'from_location_id'   => null,
-            'to_location_type'   => $box->location_type,
-            'to_location_id'     => $box->location_id,
-            'movement_type'      => 'return',
-            'moved_by'           => $by->id,
-            'moved_at'           => now(),
-            'reference_type'     => 'return',
-            'reference_id'       => $return->id,
-            'reason'             => $reason,
-            'items_moved'        => $items,
-            'notes'              => $notes ?? "Returned {$items} items.",
+        return app(\App\Services\Inventory\StockPutBack::class)->put($product, $where, $locationId, $pieces, $by, [
+            'first'       => $firstBoxId,
+            'preferEmpty' => array_filter(array_merge($preferEmpty, [$saleItem?->box_id])),
+            'refType'     => 'return',
+            'refId'       => $return->id,
+            'label'       => "Return {$return->return_number}",
+            'prefix'      => 'RTN',
+            'openedNote'  => $openedNote,
         ]);
     }
 
@@ -757,55 +672,51 @@ class ReturnService
         return $first;
     }
 
+    /** Returned pieces join the shop's waiting record for that product + condition (DamagedGoodsLedger). */
     private function createDamagedGoodsRecord(
         Product $product, int $shopId, int $quantity, ReturnModel $return, User $by,
         string $description, ?string $photoPath = null, ?int $unitPrice = null, int $lineId = 0, string $condition = 'damaged'
     ): void {
         // Valued at the price the customer was refunded, like every other damaged-goods source
-        $estimatedLoss = ($unitPrice ?: (int) $product->selling_price) * $quantity;
-
-        DamagedGood::create([
-            'damage_reference'   => ($condition === 'good' ? 'RG-' : 'RD-') . "{$return->return_number}-{$lineId}",
-            'condition'          => $condition,
-            'return_item_id'     => $lineId ?: null,
-            'source_type'        => 'return',
-            'source_id'          => $return->id,
-            'product_id'         => $product->id,
-            'quantity_damaged'   => $quantity,
-            'box_id'             => null,
-            'location_type'      => LocationType::SHOP,
-            'location_id'        => $shopId,
-            'disposition'        => DispositionType::PENDING,
-            'damage_description' => $description,
-            'photos'             => $photoPath ? [$photoPath] : null,
-            'estimated_loss'     => $estimatedLoss,
-            'recorded_by'        => $by->id,
-            'recorded_at'        => now(),
-        ]);
+        app(\App\Services\Inventory\DamagedGoodsLedger::class)->add(
+            $product, LocationType::SHOP, $shopId, $quantity, ($unitPrice ?: (int) $product->selling_price) * $quantity, $by, [
+                'source_type'    => 'return',
+                'source_id'      => $return->id,
+                'return_item_id' => $lineId ?: null,
+                'condition'      => $condition,
+                'description'    => $description,
+                'photo'          => $photoPath,
+            ]
+        );
     }
 
     /**
-     * "Back in stock" for returned pieces: they go back the way a return used to put
-     * them, into the box they were sold from first, then boxes with room, else a new
-     * box. A box sold whole that came back with broken pieces is noted as opened.
+     * "Back in stock" for returned pieces (one waiting record may hold several
+     * returns): opened boxes of the product are filled first, then the boxes
+     * they were sold from, else a new box. A box sold whole that came back with
+     * broken pieces is noted as opened.
      *
      * @return Box the first box the pieces went into
      */
     public function restockReturnedGoods(DamagedGood $record, int $pieces, User $by): Box
     {
-        $item = ReturnItem::with(['originalSaleItem', 'product'])->findOrFail($record->return_item_id);
-        $return = ReturnModel::withTrashed()->findOrFail($item->return_id);
-
-        $boxIds = $this->restock($item->product, (int) $record->location_id, $pieces, $item->originalSaleItem, $return, $by);
-
-        if ($item->quantity_damaged > 0 && $item->originalSaleItem?->is_full_box) {
-            foreach (Box::whereIn('id', $boxIds)->where('status', BoxStatus::PARTIAL)->get() as $box) {
-                app(\App\Services\Sales\ShortBoxService::class)->noteOpened(
-                    $box, "Came back in return {$return->return_number} with {$item->quantity_damaged} damaged piece"
-                        . ($item->quantity_damaged === 1 ? '' : 's'), 'return', $return->id
-                );
-            }
+        $record->loadMissing('product');
+        $lineIds = DB::table('damaged_good_sources')->where('damaged_good_id', $record->split_from_id ?: $record->id)
+            ->whereNotNull('return_item_id')->orderBy('id')->pluck('return_item_id')->all();
+        if ($lineIds === [] && $record->return_item_id) {
+            $lineIds = [(int) $record->return_item_id];
         }
+        $items = ReturnItem::with('originalSaleItem')->whereIn('id', $lineIds)->get()->sortBy(fn ($i) => array_search($i->id, $lineIds));
+        $first = $items->first();
+        $return = ReturnModel::withTrashed()->findOrFail($first?->return_id ?? $record->source_id);
+
+        $broken = $items->first(fn ($i) => $i->quantity_damaged > 0 && $i->originalSaleItem?->is_full_box);
+        $note = $broken
+            ? "Came back in return {$return->return_number} with {$broken->quantity_damaged} damaged piece" . ($broken->quantity_damaged === 1 ? '' : 's')
+            : null;
+
+        $boxIds = $this->restock($record->product, (int) $record->location_id, $pieces, null, $return, $by, LocationType::SHOP, null,
+            $items->map(fn ($i) => $i->originalSaleItem?->box_id)->filter()->values()->all(), $note);
 
         return Box::findOrFail($boxIds[0]);
     }

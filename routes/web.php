@@ -51,6 +51,7 @@ require __DIR__.'/auth.php';
 // Post-login redirect handler
 Route::middleware(['auth'])->group(function () {
     Route::get('/dashboard', [LoginRedirectController::class, 'redirect'])->name('dashboard');
+    Route::get('/damage-photos/{photo}', [\App\Http\Controllers\DamagePhotoController::class, 'show'])->whereNumber('photo')->name('damage-photos.show');
 
     // Two-step sign-in for platform support (see RequireTwoFactor). Plain
     // controller routes, never Livewire: the update endpoint stays shut until the code is passed.
@@ -136,6 +137,9 @@ Route::middleware(['auth', CheckRole::class . ':owner'])->prefix('owner')->name(
 
     // Opened boxes: pieces of box-only products sold one by one, or a box offered whole
     Route::get('/loose-boxes', fn () => view('inventory.loose-boxes'))->name('loose-boxes');
+
+    // Returned pieces waiting for a decision (back in stock, sell as is, dismiss…)
+    Route::get('/returned-items', fn () => view('inventory.returned-items'))->name('returned-items');
 
     // Stock intake
     Route::get('/inventory/receive', fn () => view('owner.inventory.receive'))->name('inventory.receive');
@@ -284,6 +288,9 @@ Route::middleware(['auth', CheckRole::class . ':shop_manager,owner', CheckLocati
 
         // Opened boxes at this shop: piece prices for box-only products
         Route::get('/loose-boxes', fn () => view('inventory.loose-boxes'))->name('loose-boxes');
+
+        // Returned pieces at this shop waiting for a decision
+        Route::get('/returned-items', fn () => view('inventory.returned-items'))->name('returned-items');
 
         // Receipts — print view (standalone, no layout)
         Route::get('/receipt/{sale}/print', [ReceiptController::class, 'print'])->name('receipt.print');

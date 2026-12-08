@@ -12,6 +12,10 @@ use Livewire\Attributes\Locked;
 class ProcessReturn extends Component
 {
     use \App\Livewire\Concerns\RequiresOpenSession;
+    use \Livewire\WithFileUploads;
+
+    /** Photos of the damage per product row (row key => uploads), max 3 each. */
+    public array $photos = [];
     // Shop
     #[Locked]
     public $shopId;
@@ -405,7 +409,50 @@ class ProcessReturn extends Component
 
     public function removePick(string $key): void
     {
-        unset($this->picks[$key]);
+        unset($this->picks[$key], $this->photos[$key]);
+    }
+
+    public function updatedPhotos(): void
+    {
+        foreach ($this->photos as $key => $files) {
+            $files = array_slice(array_values(array_filter((array) $files)), -3);
+            $this->photos[$key] = $files;
+        }
+        $this->validate(['photos.*.*' => 'image|max:10240'], [
+            'photos.*.*.image' => 'Only photos (JPG, PNG, WEBP).',
+            'photos.*.*.max'   => 'A photo may be at most 10 MB.',
+        ]);
+    }
+
+    public function clearPhotos(string $key): void
+    {
+        unset($this->photos[$key]);
+    }
+
+    /** Store the photos against the return lines of each row that has damaged pieces. */
+    private function savePhotos(\App\Models\ReturnModel $return): void
+    {
+        if (! $this->photos) {
+            return;
+        }
+        $groups = $this->groupsFor($this->getLinkedSale());
+        $items  = $return->items()->get();
+        $store  = app(\App\Services\Inventory\DamagePhotos::class);
+        foreach ($this->photos as $key => $files) {
+            $lineIds = collect($groups[$key]['lines'] ?? [])->pluck('id')->all();
+            $line = $items->first(fn ($i) => in_array($i->original_sale_item_id, $lineIds) && $i->quantity_damaged > 0)
+                ?? $items->first(fn ($i) => in_array($i->original_sale_item_id, $lineIds));
+            if (! $line) {
+                continue;
+            }
+            foreach (array_slice((array) $files, 0, 3) as $file) {
+                try {
+                    $store->store($file, auth()->user(), $line->id);
+                } catch (\Throwable $e) {
+                    report($e);   // a bad photo never undoes the return
+                }
+            }
+        }
     }
 
     /**
@@ -640,9 +687,11 @@ class ProcessReturn extends Component
             return;
         }
 
+        $this->savePhotos($return);
+
         $fromWarehouse = $return->replacement_source === 'warehouse';
         session()->flash('success', $return->approved_at
-            ? "Return {$return->return_number} processed and approved. The returned pieces wait under Damaged Goods: put them back in stock, sell them as is, or dismiss them."
+            ? "Return {$return->return_number} processed and approved. The returned pieces wait under Returned Items: put them back in stock, sell them as is, send them to the warehouse, or dismiss them."
                 . ($fromWarehouse ? " The warehouse will hand over the replacement. Pickup code: {$return->fulfillment_pickup_code}." : '')
             : "Return {$return->return_number} sent to the owner for approval. Nothing is refunded or restocked until it is approved."
                 . ($fromWarehouse ? " Pickup code for the warehouse: {$return->fulfillment_pickup_code}." : ''));

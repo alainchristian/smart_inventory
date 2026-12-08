@@ -183,11 +183,19 @@ class NotificationBell extends Component
             ],
             [
                 'type' => 'damaged_goods',
-                'count' => \App\Models\DamagedGood::where('disposition', 'pending')->count(),
+                'count' => \App\Models\DamagedGood::where('disposition', 'pending')->where('source_type', '!=', 'return')->count(),
                 'label' => 'Damaged Goods Decisions',
                 'icon' => 'box',
                 'color' => 'orange',
-                'route' => null,
+                'route' => 'owner.damaged-goods.index',
+            ],
+            [
+                'type' => 'returned_items',
+                'count' => \App\Models\DamagedGood::where('disposition', 'pending')->where('source_type', 'return')->where('quantity_damaged', '>', 0)->count(),
+                'label' => 'Returned Items to Decide',
+                'icon' => 'box',
+                'color' => 'orange',
+                'route' => 'owner.returned-items',
             ],
             [
                 'type' => 'critical_alert',

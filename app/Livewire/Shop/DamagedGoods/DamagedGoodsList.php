@@ -330,33 +330,23 @@ class DamagedGoodsList extends Component
                 $locId   = (int) $this->recordLocationId;
             }
 
-            // Generate reference: DG-YYYY-NNNN
-            $lastRef = DamagedGood::latest('id')->value('damage_reference') ?? '';
-            $nextNum = 1;
-            if ($lastRef && preg_match('/(\d+)$/', $lastRef, $m)) {
-                $nextNum = (int) $m[1] + 1;
-            }
-            $ref = 'DG-' . now()->format('Y') . '-' . str_pad($nextNum, 4, '0', STR_PAD_LEFT);
-
-            DamagedGood::create([
-                'damage_reference'   => $ref,
-                'source_type'        => 'manual',
-                'product_id'         => $this->recordProductId,
-                'quantity_damaged'   => (int) $this->recordQuantity,
-                'location_type'      => $locType,
-                'location_id'        => $locId,
-                'disposition'        => DispositionType::PENDING,
-                'damage_description' => trim($this->recordDescription) !== '' ? $this->recordDescription : 'No description given',   // column is NOT NULL
-                'estimated_loss'     => (int) $this->recordEstimatedLoss,
-                'recorded_by'        => $user->id,
-                'recorded_at'        => now(),
-            ]);
+            // Recorded per product: joins this place's waiting record for the product, if any
+            $record = app(\App\Services\Inventory\DamagedGoodsLedger::class)->add(
+                Product::findOrFail($this->recordProductId), $locType, (int) $locId,
+                (int) $this->recordQuantity, (int) $this->recordEstimatedLoss, $user, [
+                    'source_type' => 'manual',
+                    'condition'   => 'damaged',
+                    'description' => trim($this->recordDescription) !== '' ? $this->recordDescription : null,
+                ]
+            );
+            $ref = $record->damage_reference;
 
             ActivityLog::create([
                 'user_id'           => $user->id,
                 'user_name'         => $user->name,
                 'action'            => 'damaged_good_recorded',
                 'entity_type'       => 'DamagedGood',
+                'entity_id'         => $record->id,
                 'entity_identifier' => $ref,
                 'new_values'        => [
                     'product_id'       => $this->recordProductId,
@@ -379,7 +369,7 @@ class DamagedGoodsList extends Component
 
     protected function getKpiStats(): array
     {
-        $q = DamagedGood::query();
+        $q = DamagedGood::query()->where('source_type', '!=', 'return');
 
         if ($this->isOwner) {
             if ($this->locationFilter !== 'all') {
@@ -425,7 +415,9 @@ class DamagedGoodsList extends Component
 
     public function render()
     {
+        // Returned items have their own page (Returned Items): this page is damage only
         $query = DamagedGood::query()
+            ->where('source_type', '!=', 'return')
             ->with(['product', 'recordedBy', 'dispositionDecidedBy'])
             ->latest('recorded_at');
 
@@ -476,6 +468,9 @@ class DamagedGoodsList extends Component
             'locations'       => $locations,
             'shops'           => $shops,
             'dispositionTypes' => DispositionType::cases(),
+            'returnedWaiting' => DamagedGood::pendingDisposition()->where('source_type', 'return')->where('quantity_damaged', '>', 0)
+                ->when(! $this->isOwner, fn ($q) => $q->where('location_type', $this->locationType)->where('location_id', $this->locationId))
+                ->count(),
         ]);
     }
 }

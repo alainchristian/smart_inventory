@@ -19,7 +19,7 @@ use App\Models\User;
 class DamageDecisions
 {
     /** Decisions a shop manager may take on returned pieces. */
-    public const MANAGER_DECISIONS = ['recover', 'discount_sale', 'write_off'];
+    public const MANAGER_DECISIONS = ['recover', 'sent_to_warehouse', 'discount_sale', 'write_off'];
 
     public function canDecide(User $user, DamagedGood $record): bool
     {
@@ -68,8 +68,8 @@ class DamageDecisions
                 'entity_type'  => 'damaged_good',
                 'entity_id'    => $record->id,
                 'user_id'      => $owner->id,
-                'action_url'   => route('owner.damaged-goods.index'),
-                'action_label' => 'View damaged goods',
+                'action_url'   => $record->isReturned() ? route('owner.returned-items') : route('owner.damaged-goods.index'),
+                'action_label' => $record->isReturned() ? 'View returned items' : 'View damaged goods',
             ]);
         }
     }

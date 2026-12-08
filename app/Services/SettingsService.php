@@ -102,6 +102,12 @@ class SettingsService
         return (bool) $this->get('allow_seller_returns', true);
     }
 
+    /** Days returned items may wait for a decision before a reminder. */
+    public function returnedItemsAlertDays(): int
+    {
+        return max(1, (int) $this->get('returned_items_alert_days', 3));
+    }
+
     public function returnApprovalThreshold(): int
     {
         return (int) $this->get('return_approval_threshold', 100000);

@@ -3360,3 +3360,79 @@ change, cards), `WarehouseItemSalesTest`.
 - POS "Loose boxes" strip is collapsed to one line (count, pieces, in cart) with a
   "Show loose boxes" link (Alpine, no request).
 Tests: `ReturnFlowTest::test_the_wizard_…`, `…_replacement_picker_…`.
+
+---
+
+## Returned Items page; one record per product; opened boxes filled first (2026-12-11, user)
+
+- **Put-back rule (user):** pieces going back into stock never start a new box
+  while an opened box of that product has room. One implementation,
+  `App\Services\Inventory\StockPutBack::put()`, order:
+  1. the exact box they came from (option `first`)
+  2. opened boxes, fullest first
+  3. the record's own damaged box (`revive`)
+  4. emptied boxes (preferred first: the box they were sold from)
+  5. a new box
+
+  A box that reaches its size becomes FULL: a normal sealed box again, with
+  its short-box note and `loose_piece_price` cleared. Used by
+  `ReturnService::restock()` (returned goods, exchange moved back to the shop)
+  and `DamagedRecoveryService` ("Back in stock"). Don't add another refill loop.
+- **One record per product (user):** `DamagedGoodsLedger::add()` adds pieces to
+  the waiting (pending) record with the same product, place, condition and source
+  kind (`return` / `manual`), with no box and not split off; otherwise it starts
+  a new one (refs `RG-`/`RD-`/`DG-` + date + random). Every addition is a row
+  in `damaged_good_sources` (return / return line, quantity, value, note).
+  Returns and manual damage go through it. Transfer damage (a specific box)
+  doesn't. A return's records: look them up through `damaged_good_sources`,
+  never `damaged_goods.source_id` (that is only the first return).
+- **Decide in one step:** `DamagedDecisionService::decide($record, [outcome =>
+  pieces], $by, $clearancePrice, $note)`. Outcomes are applied in this order:
+  recover (back in stock), discount_sale (sell as is, final), write_off
+  (dismiss), then owner-only return_to_supplier / repair / dispose. Anything left
+  keeps waiting. A part smaller than what remains is split off into its own
+  record (`split_from_id`, value in proportion) so reports still read
+  `quantity_damaged` / `estimated_loss`. The owner is told once per decision.
+  Shop managers: only the three outcomes in `DamageDecisions::MANAGER_DECISIONS`.
+- **Page** `owner.returned-items` / `shop.returned-items` (`Inventory\ReturnedItems`,
+  prefix `ri-`, wrapper `inventory/returned-items.blade.php`).
+  - Waiting and Decided tabs; filters: shop (owner only), condition, search.
+  - Three `ui-kpi` cards.
+  - One row per record, with the returns that fed it; the decision is an
+    `m-sheet` with a pieces field per outcome and a live "still waiting"
+    count.
+  - A shop manager sees only their own shop.
+  - The Damaged Goods page no longer lists returns; it links here instead.
+    Sidebar, bell and dashboard counts were split the same way.
+- **Reminder:** setting `returned_items_alert_days` (default 3; owner Settings →
+  Returns). `alerts:generate` keeps one open "Returned Items Waiting" alert per
+  shop and resolves it once nothing is overdue.
+- Migrations `2026_12_11_000001` (sources table + backfill, `split_from_id`,
+  reference length 50, setting), `_000002` (below), `_000003` (merge). They
+  run on deploy.
+- **Send to the warehouse** (outcome `sent_to_warehouse`, managers too; good or
+  repaired pieces only, shop must have a default warehouse):
+  `StockReturnService::sendPieces()` makes a normal stock return whose carrier
+  boxes (`PCS-…`, `stock_return_boxes.loose_pieces = true`) are IN_TRANSIT at the
+  shop. On receipt the pieces are poured into the warehouse's opened boxes via
+  `StockPutBack` (the carrier box is reused only for what doesn't fit), so the
+  warehouse gets no extra opened box. Cancelling empties the carriers and puts the
+  record back to pending. `damaged_goods.stock_return_id` links them.
+- **Repair:** deciding `repair` sets `repair_sent_at`. Follow up tab →
+  `DamagedDecisionService::backFromRepair()` (owner or that shop; optional cost
+  + note): the record is pending again with `condition = 'repaired'`.
+- **Supplier claims:** `return_to_supplier` opens a claim (`claim_status = open`,
+  supplier defaults to `products.supplier`). `settleClaim()` (owner only):
+  credited (amount off `estimated_loss`, into `loss_recovered`), replaced
+  (pieces into stock via `StockPutBack`, their share off the loss), rejected.
+- **Photos:** optional, up to 3 per row on the return form (shown once damage
+  is entered). Stored IN THE DATABASE (`damage_photos`, bytea) because Railway
+  has no persistent disk: `DamagePhotos::store()` shrinks to 1280 px JPEG (also
+  drops location data), linked to the return line. Served by
+  `damage-photos.show` to the owner or that shop's manager only;
+  `DamagedGood::photoIds()` finds a record's photos through its sources.
+- **Existing data:** `DamagedGoodsLedger::mergeWaiting()` (migration `_000003`)
+  merged waiting records that the aggregation rule would have made one: sources
+  move to the oldest record, the others are emptied and soft-deleted with
+  "Merged into …".
+Tests: `ReturnFlowTest` (returned items section).

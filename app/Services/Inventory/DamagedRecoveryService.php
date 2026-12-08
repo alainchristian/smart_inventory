@@ -2,17 +2,13 @@
 
 namespace App\Services\Inventory;
 
-use App\Enums\BoxStatus;
 use App\Enums\DispositionType;
 use App\Models\Box;
-use App\Models\BoxMovement;
 use App\Models\DamagedGood;
 use App\Models\User;
 use App\Services\AuditLogger;
-use App\Services\Sales\ShortBoxService;
 use App\Support\RowLock;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 
 /**
  * Damaged goods outcome "Some pieces are fine": the owner counts the good pieces
@@ -27,7 +23,7 @@ use Illuminate\Support\Str;
 class DamagedRecoveryService
 {
     /** @throws \DomainException */
-    public function recover(DamagedGood $record, int $pieces, User $by, ?string $note = null): DamagedGood
+    public function recover(DamagedGood $record, int $pieces, User $by, ?string $note = null, bool $notify = true): DamagedGood
     {
         app(DamageDecisions::class)->assertCanDecide($by, $record, 'recover');
 
@@ -97,98 +93,30 @@ class DamagedRecoveryService
             return $record;
         });
 
-        app(DamageDecisions::class)->notifyOwners($record, $by, "{$pieces} back in stock");
+        if ($notify) {
+            app(DamageDecisions::class)->notifyOwners($record, $by, "{$pieces} back in stock");
+        }
 
         return $record;
     }
 
-    /** The damaged box itself if it is still here, then the box earlier pieces went to, else a new box. */
+    /**
+     * Through the one put-back rule (StockPutBack): opened boxes of the product
+     * at that place are filled first, then the damaged box itself, then the box
+     * earlier pieces went to, else a new box.
+     */
     private function putBack(DamagedGood $record, int $pieces, User $by): Box
     {
-        $here = fn (?Box $b) => $b
-            && $b->product_id === $record->product_id
-            && $b->location_type === $record->location_type
-            && (int) $b->location_id === (int) $record->location_id;
-
-        $own = $record->box_id ? Box::whereKey($record->box_id)->lockForUpdate()->first() : null;
-        if ($here($own) && $own->status === BoxStatus::DAMAGED) {
-            $box = $own;
-            $box->items_remaining = min($pieces, (int) $box->items_total);
-            $added = (int) $box->items_remaining;
-        } else {
-            $box = $record->recovered_box_id ? Box::whereKey($record->recovered_box_id)->lockForUpdate()->first() : null;
-            if ($here($box) && in_array($box->status, [BoxStatus::PARTIAL, BoxStatus::FULL], true)
-                && (int) $box->items_remaining < (int) $box->items_total) {
-                $room  = (int) $box->items_total - (int) $box->items_remaining;
-                $added = min($room, $pieces);
-                $box->items_remaining = (int) $box->items_remaining + $added;
-            } else {
-                $box   = $this->newBox($record, min($pieces, $this->boxSize($record)), $by);
-                $added = (int) $box->items_remaining;
-            }
-        }
-
-        $this->settle($box, $record, $by, $added);
-        $extra = $pieces - $added;
-
-        // More good pieces than one box holds (rare: a record spanning boxes)
-        while ($extra > 0) {
-            $put   = min($extra, $this->boxSize($record));
-            $more  = $this->newBox($record, $put, $by);
-            $this->settle($more, $record, $by, $put);
-            $extra -= $put;
-        }
-
-        return $box;
-    }
-
-    private function boxSize(DamagedGood $record): int
-    {
-        return max(1, (int) $record->product->items_per_box);
-    }
-
-    private function newBox(DamagedGood $record, int $pieces, User $by): Box
-    {
-        return Box::create([
-            'product_id'      => $record->product_id,
-            'box_code'        => 'RCV-' . strtoupper(Str::random(12)),
-            'status'          => BoxStatus::PARTIAL,
-            'items_total'     => $this->boxSize($record),
-            'items_remaining' => $pieces,
-            'location_type'   => $record->location_type,
-            'location_id'     => $record->location_id,
-            'received_by'     => $by->id,
-            'received_at'     => now(),
+        $ids = app(StockPutBack::class)->put($record->product, $record->location_type, (int) $record->location_id, $pieces, $by, [
+            'revive'      => $record->box_id,
+            'preferEmpty' => array_filter([$record->recovered_box_id]),
+            'refType'     => 'damaged_good',
+            'refId'       => $record->id,
+            'label'       => "Good pieces back from {$record->damage_reference}",
+            'prefix'      => 'RCV',
+            'openedNote'  => "Good pieces from damaged goods {$record->damage_reference}",
         ]);
-    }
 
-    /** Status from what it holds, a reason for opened boxes, and a movement line. */
-    private function settle(Box $box, DamagedGood $record, User $by, int $added): void
-    {
-        $box->status = (int) $box->items_remaining >= (int) $box->items_total ? BoxStatus::FULL : BoxStatus::PARTIAL;
-        $box->save();
-
-        $short = app(ShortBoxService::class);
-        if ($box->status === BoxStatus::FULL) {
-            $short->clear($box);
-        } else {
-            $short->noteOpened($box, "Good pieces from damaged goods {$record->damage_reference}", 'damaged_good', $record->id);
-        }
-
-        BoxMovement::create([
-            'box_id'             => $box->id,
-            'from_location_type' => null,
-            'from_location_id'   => null,
-            'to_location_type'   => $box->location_type,
-            'to_location_id'     => $box->location_id,
-            'movement_type'      => 'return',
-            'moved_by'           => $by->id,
-            'moved_at'           => now(),
-            'reference_type'     => 'damaged_good',
-            'reference_id'       => $record->id,
-            'reason'             => "Good pieces back from {$record->damage_reference}",
-            'items_moved'        => $added,
-            'notes'              => "Box now holds {$box->items_remaining} of {$box->items_total}.",
-        ]);
+        return Box::findOrFail($ids[0]);
     }
 }

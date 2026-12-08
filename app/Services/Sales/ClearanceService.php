@@ -22,7 +22,7 @@ class ClearanceService
     public const KIND = 'damaged_clearance';
     public const MODE = 'clearance';
 
-    public function offer(DamagedGood $dg, int $pricePerPiece, int $qty, User $by): DamagedGood
+    public function offer(DamagedGood $dg, int $pricePerPiece, int $qty, User $by, bool $notify = true): DamagedGood
     {
         app(\App\Services\Inventory\DamageDecisions::class)->assertCanDecide($by, $dg, 'discount_sale');
 
@@ -62,8 +62,10 @@ class ClearanceService
             return $dg;
         });
 
-        app(\App\Services\Inventory\DamageDecisions::class)->notifyOwners($dg, $by,
-            "sell {$qty} as is at " . number_format($pricePerPiece) . ' RWF a piece (final sale)');
+        if ($notify) {
+            app(\App\Services\Inventory\DamageDecisions::class)->notifyOwners($dg, $by,
+                "sell {$qty} as is at " . number_format($pricePerPiece) . ' RWF a piece (final sale)');
+        }
 
         return $dg;
     }

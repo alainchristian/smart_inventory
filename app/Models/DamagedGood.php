@@ -41,6 +41,19 @@ class DamagedGood extends Model
         'recovered_at',
         'condition',
         'return_item_id',
+        'split_from_id',
+        'stock_return_id',
+        'repair_sent_at',
+        'repair_returned_at',
+        'repair_cost',
+        'repair_notes',
+        'supplier_name',
+        'claim_status',
+        'claim_amount',
+        'claim_pieces',
+        'claim_settled_at',
+        'claim_settled_by',
+        'claim_notes',
     ];
 
     protected $casts = [
@@ -54,6 +67,12 @@ class DamagedGood extends Model
         'recovered_at' => 'datetime',
         'pieces_recovered' => 'integer',
         'loss_recovered' => 'integer',
+        'repair_sent_at' => 'datetime',
+        'repair_returned_at' => 'datetime',
+        'repair_cost' => 'integer',
+        'claim_amount' => 'integer',
+        'claim_pieces' => 'integer',
+        'claim_settled_at' => 'datetime',
     ];
 
     // Relationships
@@ -80,6 +99,39 @@ class DamagedGood extends Model
     public function dispositionDecidedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'disposition_decided_by');
+    }
+
+    public function stockReturn(): BelongsTo
+    {
+        return $this->belongsTo(StockReturn::class);
+    }
+
+    /** At the repairer: sent for repair and not back yet. */
+    public function isAtRepair(): bool
+    {
+        return $this->disposition === DispositionType::REPAIR && $this->repair_returned_at === null;
+    }
+
+    /** Returned to the supplier and the claim is not settled yet. */
+    public function hasOpenClaim(): bool
+    {
+        return $this->disposition === DispositionType::RETURN_TO_SUPPLIER && $this->claim_status === 'open';
+    }
+
+    /** Return line ids whose photos belong to this record (through its sources). */
+    public function photoIds(): array
+    {
+        $lines = \Illuminate\Support\Facades\DB::table('damaged_good_sources')
+            ->where('damaged_good_id', $this->split_from_id ?: $this->id)->whereNotNull('return_item_id')->pluck('return_item_id');
+
+        return \Illuminate\Support\Facades\DB::table('damage_photos')
+            ->where(fn ($q) => $q->whereIn('return_item_id', $lines)->orWhere('damaged_good_id', $this->id))
+            ->orderBy('id')->pluck('id')->map(fn ($id) => (int) $id)->all();
+    }
+
+    public function recoveredBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'recovered_by');
     }
 
     public function returnItem(): BelongsTo

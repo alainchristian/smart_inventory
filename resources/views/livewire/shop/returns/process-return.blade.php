@@ -147,6 +147,12 @@
 .pr-est     { display:flex;align-items:center;justify-content:space-between;margin-top:16px;padding:12px 14px;border-radius:12px;background:var(--green-dim);font-size:12px;font-weight:600;color:var(--green) }
 .pr-est-amt { font-family:var(--mono);font-size:17px;font-weight:800;color:var(--green) }
 
+/* ── Damage photos ── */
+.pr-photo   { display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:12px }
+.pr-photo-btn { display:inline-flex;align-items:center;gap:7px;padding:9px 14px;border-radius:10px;border:1.5px dashed var(--border-hi);color:var(--accent);font-size:13px;font-weight:700;cursor:pointer;background:var(--surface) }
+.pr-photo-btn:hover { border-color:var(--accent);background:var(--accent-dim) }
+.pr-photo-n { font-size:12px;font-weight:600;color:var(--text-sub) }
+
 /* ── Choice cards ── */
 .pr-choices { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px }
 .pr-choices.three { grid-template-columns:repeat(3,minmax(0,1fr)) }
@@ -490,6 +496,16 @@
                                             .then(ok => { this.saving = false; if (ok) this.open = false; });
                                     },
                                     remove() { $wire.removePick(this.g.key); this.open = false; },
+                                    uploading: false, photoErr: '',
+                                    photoCount() { const all = $wire.photos || {}; return this.g && all[this.g.key] ? all[this.g.key].length : 0; },
+                                    addPhotos(files) {
+                                        if (!files || !files.length || !this.g) return;
+                                        this.photoErr = ''; this.uploading = true;
+                                        $wire.uploadMultiple('photos.' + this.g.key, Array.from(files).slice(0, 3),
+                                            () => { this.uploading = false },
+                                            () => { this.uploading = false; this.photoErr = 'The photo could not be uploaded. Try a smaller one.' });
+                                    },
+                                    clearPhotos() { if (this.g) $wire.clearPhotos(this.g.key); },
                                  }">
 
                                 <div class="pr-rows">
@@ -618,11 +634,25 @@
                                                     <span x-show="damaged > 0" style="color:var(--red)" x-text="plural(damaged, 'piece', 'pieces') + ' damaged'"></span>
                                                 </div>
                                                 <div class="pr-outc-note" x-show="boxes > 0 && damaged > pieces && damaged < total()">
-                                                    A box with damaged pieces comes back opened. The shop decides under Damaged Goods what happens to each piece.
+                                                    A box with damaged pieces comes back opened. The shop decides under Returned Items what happens to each piece.
                                                 </div>
 
                                                 <textarea x-show="damaged > 0" x-model="notes" rows="2" class="pr-inp" style="margin-top:12px;resize:vertical"
                                                           placeholder="Describe the damage (required)…"></textarea>
+
+                                                <div x-show="damaged > 0" class="pr-photo">
+                                                    <label class="pr-photo-btn">
+                                                        <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+                                                        <span x-text="uploading ? 'Uploading…' : (photoCount() ? 'Replace photos' : 'Add photos of the damage')"></span>
+                                                        <input type="file" accept="image/*" multiple class="sr-only" x-on:change="addPhotos($event.target.files); $event.target.value = ''" :disabled="uploading">
+                                                    </label>
+                                                    <span class="pr-photo-n" x-show="photoCount() > 0">
+                                                        <span x-text="photoCount() + (photoCount() === 1 ? ' photo' : ' photos')"></span>
+                                                        · <button type="button" class="pr-link" style="padding:0" x-on:click="clearPhotos()">Remove</button>
+                                                    </span>
+                                                    <div class="pr-hint" style="flex-basis:100%">Optional, up to 3. They are kept with the returned items for whoever decides.</div>
+                                                    <div x-show="photoErr" x-text="photoErr" style="flex-basis:100%;font-size:12px;font-weight:600;color:var(--red)"></div>
+                                                </div>
 
                                                 <div class="pr-est">
                                                     <span>Refund (estimate)</span>
@@ -875,7 +905,7 @@
                             @if(!$isExchange)<span class="pr-rv-val">{{ number_format($totals['by_row'][$pk] ?? 0) }}</span>@endif
                         </div>
                     @endforeach
-                    <div class="pr-hint" style="margin-top:8px">Returned pieces wait under Damaged Goods for a decision: back in stock, sell as is, or dismiss.</div>
+                    <div class="pr-hint" style="margin-top:8px">Returned pieces wait under Returned Items for a decision: back in stock, sell as is, send to the warehouse, or dismiss.</div>
                 </div>
 
                 <div class="pr-rv">

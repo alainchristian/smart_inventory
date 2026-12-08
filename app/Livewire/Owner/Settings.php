@@ -15,6 +15,7 @@ class Settings extends Component
     // Returns
     public bool $allowSellerReturns       = true;
     public int  $returnApprovalThreshold  = 100000;
+    public int  $returnedItemsAlertDays   = 3;
     public int  $maxReturnDays            = 30;
 
     // Credit
@@ -57,6 +58,7 @@ class Settings extends Component
         $this->individualSaleCategoryIds = $svc->individualSaleCategoryIds();
         $this->allowSellerReturns        = $svc->allowSellerReturns();
         $this->returnApprovalThreshold   = $svc->returnApprovalThreshold();
+        $this->returnedItemsAlertDays    = $svc->returnedItemsAlertDays();
         $this->maxReturnDays             = $svc->maxReturnDays();
         $this->allowCreditSales          = $svc->allowCreditSales();
         $this->creditRequiresCustomer    = $svc->creditRequiresCustomer();
@@ -82,6 +84,7 @@ class Settings extends Component
     {
         $this->validate([
             'returnApprovalThreshold' => 'required|integer|min:0',
+            'returnedItemsAlertDays'  => 'required|integer|min:1|max:90',
             'maxReturnDays'           => 'required|integer|min:0',
             'maxCreditPerCustomer'    => 'required|integer|min:0',
             'overdueCreditDays'       => 'required|integer|min:0|max:365',
@@ -98,6 +101,7 @@ class Settings extends Component
         $svc->set('individual_sale_category_ids', $this->individualSaleCategoryIds);
         $svc->set('allow_seller_returns',         $this->allowSellerReturns);
         $svc->set('return_approval_threshold',    $this->returnApprovalThreshold);
+        $svc->set('returned_items_alert_days',    $this->returnedItemsAlertDays);
         $svc->set('max_return_days',              $this->maxReturnDays);
         $svc->set('allow_credit_sales',           $this->allowCreditSales);
         $svc->set('credit_requires_customer',     $this->creditRequiresCustomer);

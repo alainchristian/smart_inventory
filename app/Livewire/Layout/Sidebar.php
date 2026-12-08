@@ -34,7 +34,20 @@ class Sidebar extends Component
      */
     public function getDamagedGoodsCountProperty(): int
     {
-        return DamagedGood::pendingDisposition()->count();
+        return DamagedGood::pendingDisposition()->where('source_type', '!=', 'return')->count();
+    }
+
+    /** Returned items waiting for a decision (a shop manager: their own shop). */
+    public function getReturnedItemsCountProperty(): int
+    {
+        $u = Auth::user();
+        if (! $u || ! ($u->isOwner() || $u->isAdmin() || $u->isShopManager())) {
+            return 0;
+        }
+
+        return DamagedGood::pendingDisposition()->where('source_type', 'return')->where('quantity_damaged', '>', 0)
+            ->when($u->isShopManager(), fn ($q) => $q->where('location_type', 'shop')->where('location_id', $u->location_id))
+            ->count();
     }
 
     public function render()
