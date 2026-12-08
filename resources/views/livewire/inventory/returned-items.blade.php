@@ -329,7 +329,23 @@
          x-data="{ total: {{ $total }},
                    n(k) { const v = parseInt(String($wire.parts[k] ?? '').replace(/,/g, '')); return isNaN(v) ? 0 : v },
                    used() { return {{ json_encode($allowed) }}.reduce((s, k) => s + this.n(k), 0) },
-                   left() { return this.total - this.used() } }">
+                   left() { return this.total - this.used() },
+                   keys: {{ json_encode($allowed) }}, bal: @js($balancer),
+                   put(k, v) { $wire.parts[k] = v > 0 ? String(v) : '' },
+                   // Like the checkout's payment channels: one number changes, the others follow at once.
+                   // The leftover option takes what remains; when that option itself is edited, the
+                   // other options give or take the difference (the last one first).
+                   edited(k) { this.$nextTick(() => {
+                       const v = Math.min(this.n(k), this.total);
+                       this.put(k, v);
+                       let room = this.total - v;
+                       const others = this.keys.filter(x => x !== k);
+                       const sink = k !== this.bal && this.keys.includes(this.bal) ? this.bal : (this.last && others.includes(this.last) ? this.last : others[0]);
+                       for (const x of others.filter(x => x !== sink)) { const c = Math.min(this.n(x), room); this.put(x, c); room -= c; }
+                       if (sink) this.put(sink, room);
+                       if (k !== this.bal) this.last = k;
+                   }) },
+                   last: null }">
         <div class="m-sheet-handle"></div>
         <div class="m-sheet-head">
             <div style="min-width:0">
@@ -362,7 +378,7 @@
             <div class="ri-sec" style="margin-top:4px">What to do with them</div>
             @foreach($allowed as $k)
                 @php [$t, $sub, $fg, $bg, $path] = $outcomes[$k]; @endphp
-                <div class="ri-out" wire:key="ri-out-{{ $k }}">
+                <div class="ri-out" wire:key="ri-out-{{ $k }}" x-on:input="edited(@js($k))">
                     <span class="ri-out-ico" style="background:{{ $bg }};color:{{ $fg }}">
                         <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="{{ $path }}"/></svg>
                     </span>
@@ -370,7 +386,7 @@
                         <div class="ri-out-ttl">{{ $t }}</div>
                         <div class="ri-out-sub">{{ $managerOnly || ! str_contains($sub, 'Owner only') ? $sub : '' }}@if($k === $balancer)<span class="ri-out-rest">{{ $sub && ($managerOnly || ! str_contains($sub, 'Owner only')) ? ' · ' : '' }}Takes the pieces left over</span>@endif</div>
                     </div>
-                    <x-number-input wire:model.live.debounce.400ms="parts.{{ $k }}" max="{{ $total }}" class="ri-qty" placeholder="0" aria-label="{{ $t }}: pieces" />
+                    <x-number-input wire:model="parts.{{ $k }}" max="{{ $total }}" class="ri-qty" placeholder="0" aria-label="{{ $t }}: pieces" />
                 </div>
                 @if($k === 'discount_sale')
                     <div x-show="n('discount_sale') > 0" x-cloak style="padding:0 0 12px 44px">

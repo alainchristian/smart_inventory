@@ -117,43 +117,6 @@ class ReturnedItems extends Component
         $this->resetErrorBag();
     }
 
-    /**
-     * Keep the split adding up, like the checkout's payment channels: changing
-     * one outcome moves the difference into (or out of) the balancing outcome.
-     * Editing the balancing outcome itself leaves the rest waiting.
-     */
-    public function updatedParts($value, $key): void
-    {
-        $record = $this->decidingId ? DamagedGood::find($this->decidingId) : null;
-        if (! $record || ! array_key_exists($key, $this->parts)) {
-            return;
-        }
-        $total = (int) $record->quantity_damaged;
-        $num   = fn ($v) => max(0, (int) str_replace(',', '', (string) $v));
-        $v     = min($num($value), $total);
-
-        $others = 0;
-        foreach ($this->parts as $k => $p) {
-            if ($k !== $key && $k !== $this->balancer) {
-                $others += $num($p);
-            }
-        }
-
-        if ($key === $this->balancer) {
-            $this->parts[$key] = $this->show(min($v, max(0, $total - $others)));
-
-            return;
-        }
-        $v = min($v, max(0, $total - $others));
-        $this->parts[$key] = $this->show($v);
-        $this->parts[$this->balancer] = $this->show($total - $others - $v);
-    }
-
-    private function show(int $n): string
-    {
-        return $n > 0 ? (string) $n : '';
-    }
-
     public function closeDecide(): void
     {
         $this->decidingId = null;
