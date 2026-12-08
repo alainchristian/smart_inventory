@@ -3180,6 +3180,32 @@ one by one. A sealed box is never opened for this.
 - Migration `2026_12_10_000001` (production: run before deploying).
 Tests: `tests/Feature/Sales/LooseBoxTest.php`.
 
+### Damaged goods: "Some pieces are fine" (2026-12-10, user)
+A Damaged Goods outcome for when only part of a record is really damaged.
+- `App\Services\Inventory\DamagedRecoveryService::recover($record, $pieces, $by, $note)`
+  (owner / admin, pending records only, never `transfer_lost`). The good pieces
+  go back into stock at the record's location: the record's own box if it is
+  still there with status DAMAGED, else the box earlier pieces went to, else a
+  new `RCV-…` box. The box is PARTIAL (FULL if whole), with `short_reason`
+  "Good pieces from damaged goods DG-…", so a box-only product's box shows under
+  Loose boxes. BoxMovement `return`, reference `damaged_good`. Audited
+  `damaged_pieces_restocked`.
+- **The record keeps only what is still damaged:** `quantity_damaged` and
+  `estimated_loss` go down (their share; the last pieces take the rounding), so
+  every loss report stays right with no change. `pieces_recovered`,
+  `loss_recovered`, `recovered_box_id / _by / _at` keep the history. Some still
+  damaged → stays pending for another decision; all back → disposition
+  `restocked` ("Back in Stock", new `disposition_type` value; migration
+  `2026_12_10_000002`, outside a transaction).
+- UI: option in the Decide modal + "Good pieces" field; "+N back in stock" under
+  the quantity; "Back in Stock" filter pill.
+- **Fixed on the way:** Decide (`openDispositionModal` / `saveDisposition`) had no
+  role check and `$isOwner` was a public property, so a manager could decide.
+  Now owner / admin only (Decide shown to the owner only, `$isOwner` locked).
+  Recording damage by hand without a description failed (NOT NULL column); it now
+  saves "No description given".
+Tests: `tests/Feature/Inventory/DamagedRecoveryTest.php`.
+
 ---
 
 ## Refunds count in every money module (2026-12-08, user)

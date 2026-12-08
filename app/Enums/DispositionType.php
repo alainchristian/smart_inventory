@@ -10,6 +10,7 @@ enum DispositionType: string
     case DISCOUNT_SALE = 'discount_sale';
     case WRITE_OFF = 'write_off';
     case REPAIR = 'repair';
+    case RESTOCKED = 'restocked';   // every piece turned out fine and went back into stock
 
     public function label(): string
     {
@@ -20,6 +21,7 @@ enum DispositionType: string
             self::DISCOUNT_SALE => 'Discount Sale',
             self::WRITE_OFF => 'Write Off',
             self::REPAIR => 'Repair',
+            self::RESTOCKED => 'Back in Stock',
         };
     }
 }

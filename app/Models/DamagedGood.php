@@ -34,6 +34,11 @@ class DamagedGood extends Model
         'recorded_at',
         'clearance_price',
         'clearance_qty_left',
+        'pieces_recovered',
+        'loss_recovered',
+        'recovered_box_id',
+        'recovered_by',
+        'recovered_at',
     ];
 
     protected $casts = [
@@ -44,6 +49,9 @@ class DamagedGood extends Model
         'photos' => 'array',
         'disposition_decided_at' => 'datetime',
         'recorded_at' => 'datetime',
+        'recovered_at' => 'datetime',
+        'pieces_recovered' => 'integer',
+        'loss_recovered' => 'integer',
     ];
 
     // Relationships

@@ -337,6 +337,8 @@
 
             <button type="button" wire:click="setDispositionFilter('repair')"
                     class="dg-pill {{ $dispositionFilter === 'repair' ? 'on' : '' }}">Repair</button>
+            <button type="button" wire:click="setDispositionFilter('restocked')"
+                    class="dg-pill {{ $dispositionFilter === 'restocked' ? 'on' : '' }}">Back in Stock</button>
         </div>
     </div>
 
@@ -437,6 +439,7 @@
                             'discount_sale'      => ['bg' => 'var(--green-dim)',  'color' => 'var(--green)'],
                             'write_off'          => ['bg' => 'var(--border)',     'color' => 'var(--text-dim)'],
                             'repair'             => ['bg' => 'var(--accent-dim)', 'color' => 'var(--accent)'],
+                            'restocked'          => ['bg' => 'var(--green-dim)',  'color' => 'var(--green)'],
                         ];
                         $dc = $dispColors[$disp] ?? $dispColors['pending'];
                     @endphp
@@ -458,6 +461,9 @@
                         </td>
                         <td>
                             <span style="font-size:14px;font-weight:800;font-family:var(--mono);color:var(--red)">{{ $dg->quantity_damaged }}</span>
+                            @if($dg->pieces_recovered > 0)
+                                <div style="font-size:11px;color:var(--green);font-weight:600;white-space:nowrap">+{{ $dg->pieces_recovered }} back in stock</div>
+                            @endif
                         </td>
                         <td>
                             <span style="font-size:13px;font-weight:700;font-family:var(--mono)">{{ number_format($dg->estimated_loss) }}</span>
@@ -484,7 +490,7 @@
                                     </svg>
                                     <span x-text="open === {{ $dg->id }} ? 'Hide' : 'Details'">Details</span>
                                 </button>
-                                @if($dg->isPending())
+                                @if($dg->isPending() && $isOwner)
                                     <button type="button"
                                             wire:click="openDispositionModal({{ $dg->id }})"
                                             style="padding:5px 10px;border-radius:7px;font-size:11px;font-weight:700;border:none;background:var(--amber);color:#fff;cursor:pointer;font-family:var(--font);white-space:nowrap">
@@ -777,11 +783,33 @@
                         </div>
                     </button>
 
+                    @if($selectedDamagedGood->source_type !== 'transfer_lost')
+                    <button type="button" wire:click="$set('dispositionDecision','recover')"
+                            class="dg-disp-opt dg-disp-full {{ $dispositionDecision === 'recover' ? 'on' : '' }}">
+                        <div class="dg-disp-ico">
+                            <svg width="13" height="13" fill="none" stroke="{{ $dispositionDecision === 'recover' ? 'var(--accent)' : 'var(--text-dim)' }}" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                        </div>
+                        <div>
+                            <div class="dg-disp-lbl">Some pieces are fine</div>
+                            <div class="dg-disp-sub">Put the good pieces back into stock as an opened box</div>
+                        </div>
+                    </button>
+                    @endif
+
                 </div>
 
                 @error('dispositionDecision')
                     <div class="dg-err" style="margin-bottom:12px">{{ $message }}</div>
                 @enderror
+
+                @if($dispositionDecision === 'recover')
+                <div style="margin-bottom:14px">
+                    <div style="font-size:10px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:var(--text-dim);margin-bottom:6px">Good pieces (of {{ $selectedDamagedGood->quantity_damaged }})</div>
+                    <x-number-input wire:model="goodPieces" max="{{ $selectedDamagedGood->quantity_damaged }}" class="dg-textarea" style="height:auto" />
+                    <div style="font-size:11px;color:var(--text-dim);margin-top:6px">They go back into stock at {{ $selectedDamagedGood->location_type?->value === 'warehouse' ? 'the warehouse' : 'the shop' }} as an opened box. If the product is sold by full box only, its pieces can then be sold one by one under Loose boxes. The loss goes down by their share; anything still damaged stays here for you to decide.</div>
+                    @error('goodPieces') <div class="dg-err" style="margin-top:6px">{{ $message }}</div> @enderror
+                </div>
+                @endif
 
                 @if($dispositionDecision === 'discount_sale')
                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px">

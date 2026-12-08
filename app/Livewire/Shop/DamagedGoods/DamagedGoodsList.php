@@ -20,6 +20,7 @@ class DamagedGoodsList extends Component
     public ?int    $locationId   = null;
     public ?string $locationType = null; // stored as string ('shop'|'warehouse'|null)
     public string  $locationName = '';
+    #[\Livewire\Attributes\Locked]
     public bool    $isOwner      = false;
 
     // Filters
@@ -36,6 +37,7 @@ class DamagedGoodsList extends Component
     public string              $dispositionNotes      = '';
     public $clearancePrice = '';
     public $clearanceQty   = '';
+    public $goodPieces     = '';
 
     // Manual record form
     public bool   $showRecordForm       = false;
@@ -121,9 +123,19 @@ class DamagedGoodsList extends Component
 
     // ── Disposition modal ────────────────────────────────────────────────────────
 
+    /** Deciding what happens to damaged goods is the owner's call. */
+    private function canDecide(): bool
+    {
+        $u = auth()->user();
+
+        return $u && ($u->isOwner() || $u->isAdmin());
+    }
+
     public function openDispositionModal(int $damagedGoodId): void
     {
+        abort_unless($this->canDecide(), 403);
         $this->selectedDamagedGood = DamagedGood::with('product')->findOrFail($damagedGoodId);
+        $this->goodPieces = '';
         $this->dispositionDecision = '';
         $this->dispositionNotes    = '';
         $this->clearancePrice = '';
@@ -139,14 +151,16 @@ class DamagedGoodsList extends Component
         $this->dispositionNotes    = '';
         $this->clearancePrice = '';
         $this->clearanceQty   = '';
+        $this->goodPieces     = '';
     }
 
     public function saveDisposition(): void
     {
         $this->validate([
-            'dispositionDecision' => 'required|in:return_to_supplier,dispose,discount_sale,write_off,repair',
+            'dispositionDecision' => 'required|in:return_to_supplier,dispose,discount_sale,write_off,repair,recover',
             'dispositionNotes'    => 'nullable|string|max:1000',
         ]);
+        abort_unless($this->canDecide(), 403);
 
         if (!$this->selectedDamagedGood) {
             session()->flash('error', 'No damaged good selected.');
@@ -155,6 +169,24 @@ class DamagedGoodsList extends Component
 
         try {
             $user = auth()->user();
+
+            if ($this->dispositionDecision === 'recover') {
+                // Some pieces are fine: they go back into stock as an opened box
+                $this->validate(['goodPieces' => 'required|numeric|min:1'], ['goodPieces.required' => 'Enter how many pieces are fine.', 'goodPieces.min' => 'Enter how many pieces are fine.']);
+                try {
+                    $dg = app(\App\Services\Inventory\DamagedRecoveryService::class)
+                        ->recover($this->selectedDamagedGood, (int) $this->goodPieces, $user, $this->dispositionNotes ?: null);
+                } catch (\DomainException $e) {
+                    $this->addError('goodPieces', $e->getMessage());
+                    return;
+                }
+                $left = (int) $dg->quantity_damaged;
+                $this->dispatch('notification', ['type' => 'success', 'message' => $left > 0
+                    ? "{$this->goodPieces} pieces are back in stock. {$left} still damaged: decide what to do with them."
+                    : 'Every piece is back in stock.']);
+                $this->closeDispositionModal();
+                return;
+            }
 
             if ($this->dispositionDecision === 'discount_sale') {
                 // Clearance: the owner sets price per piece + how many go on sale
@@ -300,7 +332,7 @@ class DamagedGoodsList extends Component
                 'location_type'      => $locType,
                 'location_id'        => $locId,
                 'disposition'        => DispositionType::PENDING,
-                'damage_description' => $this->recordDescription ?: null,
+                'damage_description' => trim($this->recordDescription) !== '' ? $this->recordDescription : 'No description given',   // column is NOT NULL
                 'estimated_loss'     => (int) $this->recordEstimatedLoss,
                 'recorded_by'        => $user->id,
                 'recorded_at'        => now(),
