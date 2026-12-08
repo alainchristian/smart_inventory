@@ -567,6 +567,12 @@
                                                         <div>Pickup code:
                                                             <span style="color:var(--text);font-weight:700;font-family:var(--mono);letter-spacing:1px">{{ $return->fulfillment_pickup_code }}</span>
                                                         </div>
+                                                        @if($return->awaitsWarehouse())
+                                                            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;line-height:1.4">
+                                                                <button type="button" class="rl-modal-cancel" style="padding:5px 10px;font-size:11px" wire:click="openHandover({{ $return->id }}, 'change')">Change delivery</button>
+                                                                <button type="button" class="rl-modal-cancel" style="padding:5px 10px;font-size:11px" wire:click="openHandover({{ $return->id }}, 'shop')">Give it at the shop instead</button>
+                                                            </div>
+                                                        @endif
                                                     @elseif($return->fulfillment_status === 'fulfilled')
                                                         <div>Handed to:
                                                             <span style="color:var(--text);font-weight:600">{{ $return->fulfillment_recipient_name }} · {{ local_time($return->fulfillment_confirmed_at)->format('d M H:i') }}</span>
@@ -698,6 +704,42 @@
                 <button type="button" class="rl-modal-red" wire:click="confirmReject" wire:loading.attr="disabled" wire:target="confirmReject">
                     <span wire:loading.remove wire:target="confirmReject">Reject return</span>
                     <span wire:loading wire:target="confirmReject" style="display:none">Rejecting…</span>
+                </button>
+            </div>
+        </div>
+    </div>
+@endif
+
+@if($handoverReturn)
+    <div class="rl-modal-bg" wire:key="handover-modal" wire:click.self="closeHandover">
+        <div class="rl-modal">
+            @if($handoverMode === 'shop')
+                <div class="rl-modal-ttl">Give the replacement at the shop?</div>
+                <div class="rl-modal-sub">{{ $handoverReturn->return_number }}: the replacement comes out of this shop's stock now and the warehouse gets its pieces back. The warehouse stops waiting for it.</div>
+                <textarea class="rl-modal-ta" rows="2" wire:model="hoReason" placeholder="Why (required), e.g. the customer came back to the shop…"></textarea>
+            @else
+                <div class="rl-modal-ttl">Change delivery</div>
+                <div class="rl-modal-sub">{{ $handoverReturn->return_number }}: the pickup code stays the same.</div>
+                <div style="display:flex;gap:6px;margin-top:12px">
+                    <button type="button" class="rl-modal-cancel" style="flex:1;{{ $hoMethod === 'pickup' ? 'border-color:var(--accent);color:var(--accent)' : '' }}" wire:click="$set('hoMethod','pickup')">Pickup at the warehouse</button>
+                    <button type="button" class="rl-modal-cancel" style="flex:1;{{ $hoMethod === 'transporter' ? 'border-color:var(--accent);color:var(--accent)' : '' }}" wire:click="$set('hoMethod','transporter')">Transporter</button>
+                </div>
+                @if($hoMethod === 'transporter')
+                    <select wire:model="hoTransporterId" class="rl-modal-ta" style="margin-top:10px;height:auto">
+                        <option value="">Choose a transporter…</option>
+                        @foreach($transporters as $t)
+                            <option value="{{ $t->id }}">{{ $t->name }}@if($t->company_name) ({{ $t->company_name }})@endif</option>
+                        @endforeach
+                    </select>
+                @endif
+                <input type="text" wire:model="hoNotes" class="rl-modal-ta" style="margin-top:10px;height:auto" placeholder="Note for the warehouse (optional)">
+            @endif
+            @error('handover') <div style="font-size:12px;color:var(--red);margin-top:6px">{{ $message }}</div> @enderror
+            <div class="rl-modal-btns">
+                <button type="button" class="rl-modal-cancel" wire:click="closeHandover">Cancel</button>
+                <button type="button" class="rl-modal-red" style="background:var(--accent)" wire:click="saveHandover" wire:loading.attr="disabled" wire:target="saveHandover">
+                    <span wire:loading.remove wire:target="saveHandover">{{ $handoverMode === 'shop' ? 'Give at the shop' : 'Save' }}</span>
+                    <span wire:loading wire:target="saveHandover" style="display:none">Saving…</span>
                 </button>
             </div>
         </div>

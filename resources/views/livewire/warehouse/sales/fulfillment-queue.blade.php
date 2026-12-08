@@ -217,20 +217,21 @@
     <div class="ui-kpi">
         <div class="ui-kpi-row">
             <div class="ui-kpi-icon" style="background:var(--accent-dim);color:var(--accent)"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg></div>
-            <div class="ui-kpi-body"><div class="ui-kpi-label">Awaiting dispatch</div><div class="ui-kpi-sub">Sold, not yet handed over</div></div>
+            <div class="ui-kpi-body"><div class="ui-kpi-label">Awaiting dispatch</div><div class="ui-kpi-sub">Sales and exchanges not yet handed over</div></div>
         </div>
         <div class="ui-kpi-val" style="color:var(--text)">{{ $stats['pending'] }}<span class="ui-kpi-unit">{{ $stats['pending'] === 1 ? 'order' : 'orders' }}</span></div>
         <div class="ui-kpi-divider"></div>
         <div class="ui-kpi-footer">
             <div class="ui-kpi-stat"><span class="ui-kpi-stat-v">{{ \App\Livewire\Warehouse\Sales\FulfillmentQueue::packLabel($stats['pending_boxes'], $stats['pending_items']) }}</span><span class="ui-kpi-stat-l">To pick</span></div>
             <div class="ui-kpi-stat"><span class="ui-kpi-stat-v">{{ $stats['pending_transport'] }} · {{ $stats['pending'] - $stats['pending_transport'] }}</span><span class="ui-kpi-stat-l">Via transporter · pickup</span></div>
+            <div class="ui-kpi-stat"><span class="ui-kpi-stat-v">{{ $stats['pending_exchanges'] }}</span><span class="ui-kpi-stat-l">Of which exchanges</span></div>
         </div>
     </div>
 
     <div class="ui-kpi">
         <div class="ui-kpi-row">
             <div class="ui-kpi-icon" style="background:var(--{{ $oldTone === 'text-dim' ? 'surface2' : $oldTone . '-dim' }});color:var(--{{ $oldTone }})"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></div>
-            <div class="ui-kpi-body"><div class="ui-kpi-label">Oldest waiting</div><div class="ui-kpi-sub">Time since the sale</div></div>
+            <div class="ui-kpi-body"><div class="ui-kpi-label">Oldest waiting</div><div class="ui-kpi-sub">Since the sale or approval</div></div>
         </div>
         <div class="ui-kpi-val" style="color:var(--{{ $oldTone === 'green' ? 'text' : $oldTone }})">{{ $fmtAge($stats['oldest_minutes']) }}</div>
         <div class="ui-kpi-divider"></div>
@@ -250,6 +251,7 @@
         <div class="ui-kpi-footer">
             <div class="ui-kpi-stat"><span class="ui-kpi-stat-v">{{ \App\Livewire\Warehouse\Sales\FulfillmentQueue::packLabel($stats['today_boxes'], $stats['today_items']) }}</span><span class="ui-kpi-stat-l">Handed over</span></div>
             <div class="ui-kpi-stat"><span class="ui-kpi-stat-v">{{ $stats['today_transport'] }} · {{ $stats['today'] - $stats['today_transport'] }}</span><span class="ui-kpi-stat-l">Via transporter · pickup</span></div>
+            <div class="ui-kpi-stat"><span class="ui-kpi-stat-v">{{ $stats['today_exchanges'] }}</span><span class="ui-kpi-stat-l">Of which exchanges</span></div>
         </div>
     </div>
 </div>

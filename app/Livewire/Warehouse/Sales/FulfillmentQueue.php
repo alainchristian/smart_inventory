@@ -164,7 +164,8 @@ class FulfillmentQueue extends Component
             return null;
         }
 
-        return ReturnModel::where('replacement_warehouse_id', $this->warehouseId)
+        // Rejected returns included, so their code says "rejected", not "not found"
+        return ReturnModel::withTrashed()->where('replacement_warehouse_id', $this->warehouseId)
             ->where('fulfillment_pickup_code', $this->scannedCode)
             ->with(['items.replacementProduct', 'shop', 'fulfillmentTransporter', 'fulfillmentConfirmedBy'])
             ->first();
@@ -332,7 +333,6 @@ class FulfillmentQueue extends Component
             ->get(['id', 'sale_date', 'fulfillment_method']);
 
         $now     = now();
-        $oldest  = $pending->min('sale_date');
         $today   = Sale::warehouseDirect()
             ->where('source_warehouse_id', $this->warehouseId)
             ->where('fulfillment_status', 'fulfilled')
@@ -340,18 +340,35 @@ class FulfillmentQueue extends Component
             ->with('items.box')
             ->get(['id', 'fulfillment_method']);
 
+        // Exchange replacements count too: waiting since the return was approved
+        $exPending = ReturnModel::where('replacement_warehouse_id', $this->warehouseId)->where('fulfillment_status', 'pending')
+            ->with('items')->get(['id', 'approved_at', 'processed_at', 'fulfillment_method']);
+        $exToday = ReturnModel::where('replacement_warehouse_id', $this->warehouseId)->where('fulfillment_status', 'fulfilled')
+            ->whereBetween('fulfillment_confirmed_at', [business_now()->startOfDay()->utc(), business_now()->endOfDay()->utc()])
+            ->with('items')->get(['id', 'fulfillment_method']);
+
+        $exPack = fn ($r) => [
+            (int) $r->items->where('is_replacement', true)->sum(fn ($i) => (int) $i->replacement_boxes),
+            (int) $r->items->where('is_replacement', true)->filter(fn ($i) => ! $i->replacement_boxes)->sum(fn ($i) => $i->replacementPieces()),
+        ];
+        $waits = $pending->map(fn ($s) => $s->sale_date)
+            ->concat($exPending->map(fn ($r) => $r->approved_at ?? $r->processed_at))->filter();
+        $oldest = $waits->min();
+
         return [
-            'pending'          => $pending->count(),
-            'pending_boxes'    => $pending->sum(fn ($s) => self::packTotals($s)[0]),
-            'pending_items'    => $pending->sum(fn ($s) => self::packTotals($s)[1]),
+            'pending'          => $pending->count() + $exPending->count(),
+            'pending_exchanges'=> $exPending->count(),
+            'pending_boxes'    => $pending->sum(fn ($s) => self::packTotals($s)[0]) + $exPending->sum(fn ($r) => $exPack($r)[0]),
+            'pending_items'    => $pending->sum(fn ($s) => self::packTotals($s)[1]) + $exPending->sum(fn ($r) => $exPack($r)[1]),
             'oldest_minutes'   => $oldest ? (int) $oldest->diffInMinutes($now) : null,
-            'over_2h'          => $pending->filter(fn ($s) => $s->sale_date->diffInMinutes($now) >= 120)->count(),
-            'over_30m'         => $pending->filter(fn ($s) => $s->sale_date->diffInMinutes($now) >= 30)->count(),
-            'pending_transport'=> $pending->where('fulfillment_method', 'transporter')->count(),
-            'today'            => $today->count(),
-            'today_boxes'      => $today->sum(fn ($s) => self::packTotals($s)[0]),
-            'today_items'      => $today->sum(fn ($s) => self::packTotals($s)[1]),
-            'today_transport'  => $today->where('fulfillment_method', 'transporter')->count(),
+            'over_2h'          => $waits->filter(fn ($d) => $d->diffInMinutes($now) >= 120)->count(),
+            'over_30m'         => $waits->filter(fn ($d) => $d->diffInMinutes($now) >= 30)->count(),
+            'pending_transport'=> $pending->where('fulfillment_method', 'transporter')->count() + $exPending->where('fulfillment_method', 'transporter')->count(),
+            'today'            => $today->count() + $exToday->count(),
+            'today_exchanges'  => $exToday->count(),
+            'today_boxes'      => $today->sum(fn ($s) => self::packTotals($s)[0]) + $exToday->sum(fn ($r) => $exPack($r)[0]),
+            'today_items'      => $today->sum(fn ($s) => self::packTotals($s)[1]) + $exToday->sum(fn ($r) => $exPack($r)[1]),
+            'today_transport'  => $today->where('fulfillment_method', 'transporter')->count() + $exToday->where('fulfillment_method', 'transporter')->count(),
         ];
     }
 

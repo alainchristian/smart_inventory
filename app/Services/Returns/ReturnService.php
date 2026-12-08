@@ -609,21 +609,22 @@ class ReturnService
      * Never loses stock: the refund was paid, so the goods must be countable.
      */
     /** @return int[] the boxes the pieces went into */
-    private function restock(Product $product, int $shopId, int $pieces, ?SaleItem $saleItem, ReturnModel $return, User $by): array
+    private function restock(Product $product, int $shopId, int $pieces, ?SaleItem $saleItem, ReturnModel $return, User $by,
+        LocationType $where = LocationType::SHOP, ?int $preferBoxId = null): array
     {
         $remaining = $pieces;
         $used = [];
         $wholeBoxes = $pieces >= max(1, (int) $product->items_per_box) && $pieces % max(1, (int) $product->items_per_box) === 0;
 
         $base = fn () => Box::where('product_id', $product->id)
-            ->where('location_type', LocationType::SHOP)->where('location_id', $shopId)
+            ->where('location_type', $where)->where('location_id', $shopId)
             ->whereIn('status', [BoxStatus::EMPTY, BoxStatus::PARTIAL, BoxStatus::FULL])
             ->whereColumn('items_remaining', '<', 'items_total')
             ->lockForUpdate();
 
         $order = [];
-        if ($saleItem?->box_id) {
-            $order[] = $base()->whereKey($saleItem->box_id)->get();
+        if ($preferBoxId ?? $saleItem?->box_id) {
+            $order[] = $base()->whereKey($preferBoxId ?? $saleItem->box_id)->get();
         }
         $emptied = $base()->where('status', BoxStatus::EMPTY)->orderByDesc('received_at')->get();
         $opened  = $base()->where('status', BoxStatus::PARTIAL)->orderByDesc('received_at')->get();
@@ -654,7 +655,7 @@ class ReturnService
                 'status'          => $put >= $ipb ? BoxStatus::FULL : BoxStatus::PARTIAL,
                 'items_total'     => $ipb,
                 'items_remaining' => $put,
-                'location_type'   => LocationType::SHOP,
+                'location_type'   => $where,
                 'location_id'     => $shopId,
                 'received_by'     => $by->id,
                 'received_at'     => now(),
@@ -882,6 +883,106 @@ class ReturnService
                     'via'          => $return->fulfillment_method,
                     'signed'       => (bool) $signature,
                 ],
+            ]);
+
+            return $return;
+        });
+    }
+
+    /** Who may change a waiting hand-over: owner/admin, the shop that took the return, or the warehouse. */
+    private function mayChangeHandover(ReturnModel $return, User $by, bool $warehouseToo): bool
+    {
+        return $by->isOwner() || $by->isAdmin()
+            || ($by->isShopManager() && (int) $by->location_id === (int) $return->shop_id)
+            || ($warehouseToo && $by->isWarehouseManager() && (int) $by->location_id === (int) $return->replacement_warehouse_id);
+    }
+
+    /**
+     * Change how a waiting replacement reaches the customer (pickup ↔ transporter, note).
+     *
+     * @throws \DomainException
+     */
+    public function changeHandover(ReturnModel $return, User $by, string $method, ?int $transporterId, ?string $notes): ReturnModel
+    {
+        return DB::transaction(function () use ($return, $by, $method, $transporterId, $notes) {
+            RowLock::fresh($return);
+            if (! $this->mayChangeHandover($return, $by, true)) {
+                throw new \DomainException('You can only change exchanges of your own shop or warehouse.');
+            }
+            if ($return->fulfillment_status !== 'pending') {
+                throw new \DomainException('This replacement is not waiting at the warehouse any more.');
+            }
+
+            $new = $this->resolveHandover([
+                'replacement_source' => 'warehouse', 'fulfillment_method' => $method,
+                'fulfillment_transporter_id' => $transporterId, 'fulfillment_notes' => $notes,
+            ], (int) $return->shop_id);
+            unset($new['fulfillment_pickup_code'], $new['replacement_warehouse_id'], $new['replacement_source']);   // same code, same warehouse
+
+            $old = $return->only(['fulfillment_method', 'fulfillment_transporter_id', 'fulfillment_notes']);
+            $return->forceFill($new)->save();
+
+            AuditLogger::log([
+                'actor' => $by, 'action' => 'exchange_handover_changed', 'module' => 'returns',
+                'entity_type' => 'ReturnModel', 'entity_id' => $return->id, 'entity_identifier' => $return->return_number,
+                'old_values' => $old, 'new_values' => $new,
+                'details' => ['shop_id' => (int) $return->shop_id, 'warehouse_id' => (int) $return->replacement_warehouse_id],
+            ]);
+
+            return $return;
+        });
+    }
+
+    /**
+     * The customer takes the replacement at the shop after all: it comes out of the
+     * shop's stock now, the warehouse gets its pieces back, and the exchange leaves
+     * the Fulfillment queue. All or nothing: if the shop is short, nothing changes.
+     *
+     * @throws \DomainException
+     */
+    public function moveReplacementToShop(ReturnModel $return, User $by, string $reason): ReturnModel
+    {
+        return DB::transaction(function () use ($return, $by, $reason) {
+            RowLock::fresh($return);
+            if (! $this->mayChangeHandover($return, $by, false)) {
+                throw new \DomainException('Only the owner or the shop that took the return can do this.');
+            }
+            if ($return->fulfillment_status !== 'pending') {
+                throw new \DomainException('This replacement is not waiting at the warehouse any more.');
+            }
+            $reason = trim($reason);
+            if (mb_strlen($reason) < 3) {
+                throw new \DomainException('Say why the replacement is given at the shop instead.');
+            }
+
+            $warehouseId = (int) $return->replacement_warehouse_id;
+            $items = $return->items()->with('replacementProduct')->get()->filter(fn ($i) => $i->is_replacement && $i->replacementProduct);
+
+            foreach ($items as $item) {
+                $product = $item->replacementProduct;
+                $pieces  = $item->replacementPieces();
+                $fromWarehouseBox = $item->replacement_box_id;
+
+                $shopBox = $this->takeFrom($product, LocationType::SHOP, (int) $return->shop_id, $pieces, $item->replacement_boxes !== null, $return);
+                $this->restock($product, $warehouseId, $pieces, null, $return, $by, LocationType::WAREHOUSE, $fromWarehouseBox);
+                $item->update(['replacement_box_id' => $shopBox]);
+            }
+
+            $old = $return->only(['replacement_warehouse_id', 'fulfillment_method', 'fulfillment_transporter_id', 'fulfillment_pickup_code']);
+            $return->forceFill([
+                'replacement_source'         => 'shop',
+                'replacement_warehouse_id'   => null,
+                'fulfillment_status'         => null,
+                'fulfillment_method'         => null,
+                'fulfillment_transporter_id' => null,
+                'fulfillment_pickup_code'    => null,
+            ])->save();
+
+            AuditLogger::log([
+                'actor' => $by, 'action' => 'exchange_moved_to_shop', 'module' => 'returns',
+                'entity_type' => 'ReturnModel', 'entity_id' => $return->id, 'entity_identifier' => $return->return_number,
+                'old_values' => $old, 'new_values' => ['replacement_source' => 'shop'],
+                'details' => ['shop_id' => (int) $return->shop_id, 'warehouse_id' => $warehouseId, 'reason' => $reason],
             ]);
 
             return $return;

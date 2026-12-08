@@ -605,6 +605,100 @@ class ReturnFlowTest extends TestCase
             ->assertSee('Already handed to Aline');
     }
 
+    public function test_a_waiting_exchange_can_switch_to_a_transporter_keeping_its_code(): void
+    {
+        $this->box($this->plates, 24);
+        $this->warehouseBox($this->cups, 24);
+        $sale = $this->sell(['qty' => 2, 'price' => 500]);
+        $r = $this->exchangeFromWarehouse($sale);
+        $code = $r->fulfillment_pickup_code;
+        $t = DB::table('transporters')->insertGetId(['name' => 'Moto ' . uniqid(), 'phone' => '0788000000', 'is_active' => true, 'created_at' => now(), 'updated_at' => now()]);
+
+        Livewire::actingAs($this->seller)->test(ReturnList::class)
+            ->call('openHandover', $r->id, 'change')
+            ->set('hoMethod', 'transporter')->set('hoTransporterId', (string) $t)
+            ->call('saveHandover')->assertHasNoErrors()->assertSet('handoverId', null);
+
+        $r->refresh();
+        $this->assertSame('transporter', $r->fulfillment_method);
+        $this->assertSame($t, (int) $r->fulfillment_transporter_id);
+        $this->assertSame($code, $r->fulfillment_pickup_code);
+        $this->assertSame('pending', $r->fulfillment_status);
+    }
+
+    public function test_a_waiting_exchange_can_be_given_at_the_shop_instead(): void
+    {
+        $this->box($this->plates, 24);
+        $this->box($this->cups, 24);
+        $whBox = $this->warehouseBox($this->cups, 24);
+        $sale = $this->sell(['qty' => 2, 'price' => 500]);
+        $r = $this->exchangeFromWarehouse($sale);
+        $this->assertSame(22, $this->warehouseStock($this->cups));
+
+        try {
+            app(ReturnService::class)->moveReplacementToShop($r, $this->seller, '');
+            $this->fail('a reason is needed');
+        } catch (\DomainException) {
+        }
+        try {
+            app(ReturnService::class)->moveReplacementToShop($r, $this->warehouseManager(), 'Came back to the shop');
+            $this->fail('the warehouse may not move it to the shop');
+        } catch (\DomainException) {
+        }
+
+        app(ReturnService::class)->moveReplacementToShop($r, $this->seller, 'Came back to the shop');
+
+        $r->refresh();
+        $this->assertSame('shop', $r->replacement_source);
+        $this->assertNull($r->fulfillment_status);
+        $this->assertNull($r->fulfillment_pickup_code);
+        $this->assertSame(24, $this->warehouseStock($this->cups), 'the warehouse has its cups back');
+        $this->assertSame(24, (int) Box::find($whBox)->items_remaining, 'in the box they came from');
+        $this->assertSame(22, $this->stock($this->cups), 'two cups left the shop instead');
+        $this->assertTrue(ActivityLog::where('action', 'exchange_moved_to_shop')->where('entity_id', $r->id)->exists());
+    }
+
+    public function test_giving_it_at_the_shop_changes_nothing_when_the_shop_has_no_stock(): void
+    {
+        $this->box($this->plates, 24);
+        $this->warehouseBox($this->cups, 24);
+        $sale = $this->sell(['qty' => 2, 'price' => 500]);
+        $r = $this->exchangeFromWarehouse($sale);
+
+        try {
+            app(ReturnService::class)->moveReplacementToShop($r, $this->seller, 'Came back to the shop');
+            $this->fail('the shop has no cups');
+        } catch (\DomainException $e) {
+            $this->assertStringContainsString('The shop only has 0', $e->getMessage());
+        }
+        $this->assertSame('pending', $r->fresh()->fulfillment_status);
+        $this->assertSame(22, $this->warehouseStock($this->cups));
+    }
+
+    public function test_the_queue_says_rejected_and_counts_exchanges_in_its_cards(): void
+    {
+        app(SettingsService::class)->set('fulfillment_dispatch_method', 'scan');
+        $this->box($this->plates, 24);
+        $this->warehouseBox($this->cups, 48);
+        $sale = $this->sell(['qty' => 4, 'price' => 500]);
+        $waiting = $this->exchangeFromWarehouse($sale);
+
+        $this->holdEverything();
+        app(SettingsService::class)->set('return_approval_threshold', 0);
+        $rejected = $this->exchangeFromWarehouse($sale);
+        app(ReturnService::class)->rejectReturn($rejected, $this->owner, 'Not our goods');
+
+        $queue = Livewire::actingAs($this->warehouseManager())->test(\App\Livewire\Warehouse\Sales\FulfillmentQueue::class);
+        $stats = $queue->instance()->getStatsProperty();
+        $this->assertSame(1, $stats['pending_exchanges']);
+        $this->assertGreaterThanOrEqual(1, $stats['pending']);
+        $this->assertSame(2, $stats['pending_items'], 'the two cups to pick');
+
+        $queue->set('receiptCode', $rejected->fulfillment_pickup_code)->call('scanReceipt')
+            ->assertSee('This return was rejected');
+        $this->assertSame('pending', $waiting->fulfillment_status);
+    }
+
     // ── Screens, audit ──────────────────────────────────────────────────
 
     public function test_the_owner_sees_and_rejects_held_returns_in_the_list(): void

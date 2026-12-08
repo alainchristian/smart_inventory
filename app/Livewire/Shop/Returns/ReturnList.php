@@ -17,6 +17,7 @@ class ReturnList extends Component
     #[Locked]
     public $shopId;
     public $shopName;
+    #[Locked]
     public $isOwner = false;
 
     // Filters
@@ -29,6 +30,14 @@ class ReturnList extends Component
 
     // Owner: reject with a reason
     public $rejectingId = null;
+
+    // Exchange waiting at the warehouse: change delivery, or give it at the shop instead
+    public ?int $handoverId = null;
+    public string $handoverMode = '';          // change | shop
+    public string $hoMethod = 'pickup';
+    public $hoTransporterId = '';
+    public string $hoNotes = '';
+    public string $hoReason = '';
     public $rejectReason = '';
 
     protected $queryString = [
@@ -203,6 +212,62 @@ class ReturnList extends Component
         }
     }
 
+    /** A waiting exchange this user may change (own shop, or the owner). */
+    private function waitingExchange(int $id): ?ReturnModel
+    {
+        return ReturnModel::where('fulfillment_status', 'pending')
+            ->when(! $this->isOwner, fn ($q) => $q->where('shop_id', $this->shopId))
+            ->find($id);
+    }
+
+    public function openHandover(int $returnId, string $mode): void
+    {
+        $return = $this->waitingExchange($returnId);
+        if (! $return) {
+            $this->toast('error', 'This replacement is no longer waiting at the warehouse.');
+            return;
+        }
+        $this->handoverId      = $return->id;
+        $this->handoverMode    = $mode === 'shop' ? 'shop' : 'change';
+        $this->hoMethod        = $return->fulfillment_method ?? 'pickup';
+        $this->hoTransporterId = (string) ($return->fulfillment_transporter_id ?? '');
+        $this->hoNotes         = (string) ($return->fulfillment_notes ?? '');
+        $this->hoReason        = '';
+        $this->resetErrorBag();
+    }
+
+    public function closeHandover(): void
+    {
+        $this->handoverId = null;
+        $this->handoverMode = '';
+        $this->resetErrorBag();
+    }
+
+    public function saveHandover(): void
+    {
+        $return = $this->handoverId ? $this->waitingExchange($this->handoverId) : null;
+        if (! $return) {
+            $this->toast('error', 'This replacement is no longer waiting at the warehouse.');
+            $this->closeHandover();
+            return;
+        }
+        $service = app(\App\Services\Returns\ReturnService::class);
+
+        try {
+            if ($this->handoverMode === 'shop') {
+                $service->moveReplacementToShop($return, auth()->user(), $this->hoReason);
+                $this->toast('success', "{$return->return_number}: the replacement is given at the shop. The warehouse got its stock back.");
+            } else {
+                $service->changeHandover($return, auth()->user(), $this->hoMethod,
+                    $this->hoTransporterId !== '' ? (int) $this->hoTransporterId : null, $this->hoNotes);
+                $this->toast('success', "{$return->return_number}: delivery changed. The pickup code stays the same.");
+            }
+            $this->closeHandover();
+        } catch (\DomainException $e) {
+            $this->addError('handover', $e->getMessage());
+        }
+    }
+
     protected function getKpiStats(): array
     {
         $baseQuery = ReturnModel::query();
@@ -304,6 +369,8 @@ class ReturnList extends Component
             'returns' => $returns,
             'kpiStats' => $this->getKpiStats(),
             'shops' => $shops,
+            'handoverReturn' => $this->handoverId ? ReturnModel::find($this->handoverId) : null,
+            'transporters' => $this->handoverMode === 'change' ? \App\Models\Transporter::active()->orderBy('name')->get(['id', 'name', 'company_name']) : collect(),
         ]);
     }
 }

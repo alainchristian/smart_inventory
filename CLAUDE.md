@@ -3235,8 +3235,20 @@ with a signature, from the warehouse's Fulfillment queue.
   the warehouse" / "Handed over", code and recipient in the details.
   Fulfillment queue: "Exchange replacements" card (both dispatch modes,
   `partials/exchange-row`), "Hand over" modal (`<x-signature-pad>`), scan finds
-  return codes, History tab lists handed-over exchanges. KPI cards still count
-  sales only.
+  return codes, History tab lists handed-over exchanges.
+- **Follow-ups (2026-12-10):**
+  - The queue's KPI cards count waiting / handed-over exchanges with sales
+    ("Of which exchanges"); an exchange waits from its approval.
+  - Scanning a rejected exchange's code says it was rejected
+    (`withTrashed()`), not "No order found".
+  - A waiting exchange can be changed from the returns list (owner or that
+    shop): `ReturnService::changeHandover()` (pickup ↔ transporter, note; the
+    warehouse may too; same code), and `moveReplacementToShop($return, $by,
+    $reason)` ("Give it at the shop instead": shop stock out, the warehouse's
+    pieces back into the box they came from via `restock(..., WAREHOUSE,
+    $preferBoxId)`, code cleared, leaves the queue; all or nothing). Audited
+    `exchange_handover_changed` / `exchange_moved_to_shop`.
+  - `ReturnList::$isOwner` is now `#[Locked]`.
 Tests: `ReturnFlowTest` (warehouse exchange cases).
 
 ---
