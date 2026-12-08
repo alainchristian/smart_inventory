@@ -1057,4 +1057,44 @@ class ReturnFlowTest extends TestCase
             ->call('savePick', $key, 9, 99, 999, 'all broken')
             ->assertSet("picks.$key.boxes", 2)->assertSet("picks.$key.pieces", 0)->assertSet("picks.$key.damaged", 48);
     }
+
+    public function test_the_wizard_stops_at_the_first_step_that_is_not_done(): void
+    {
+        $sale = $this->sellDozen();
+        $key  = ProcessReturn::groupKey($sale->items()->first());
+
+        $c = Livewire::actingAs($this->seller)->test(ProcessReturn::class)
+            ->call('goToStep', 6)->assertSet('currentStep', 1)
+            ->call('selectSale', $sale->id)->assertSet('currentStep', 2)
+            ->call('goToStep', 6)->assertSet('currentStep', 2)          // nothing chosen yet
+            ->call('savePick', $key, 0, 2, 0, '')
+            ->call('nextStep')->assertSet('currentStep', 3)
+            ->set('isExchange', true)->call('goToStep', 6)->assertSet('currentStep', 4);   // no replacement chosen
+
+        $c->set('isExchange', false)->call('goToStep', 6)->assertSet('currentStep', 6)
+            ->assertSee('Check and confirm')->call('previousStep')->assertSet('currentStep', 5);
+    }
+
+    public function test_the_replacement_picker_counts_boxes_and_the_pieces_in_opened_ones(): void
+    {
+        $this->box($this->cups, 24);
+        $this->box($this->cups, 24);
+        $this->box($this->cups, 7);
+        $this->box($this->cups, 15);
+        $sale = $this->sellDozen();
+        $key  = ProcessReturn::groupKey($sale->items()->first());
+
+        $c = Livewire::actingAs($this->seller)->test(ProcessReturn::class)
+            ->call('selectSale', $sale->id)->call('savePick', $key, 0, 2, 0, '')
+            ->set('isExchange', true)->call('goToStep', 4)->assertSet('currentStep', 4);
+
+        $cups = collect($c->instance()->replacementOptions)->firstWhere('id', $this->cups->id);
+        $this->assertSame(2, $cups['sealed']);
+        $this->assertSame([15, 7], $cups['opened']);
+        $c->assertSeeText('2 sealed boxes of 24 pcs')->assertSeeText('15 pcs');
+
+        $c->call('chooseReplacement', $key, 999999)->assertSet("picks.$key.replacement_product_id", null)
+            ->call('chooseReplacement', $key, $this->cups->id)->assertSet("picks.$key.replacement_product_id", $this->cups->id)
+            ->call('goToStep', 6)->assertSet('currentStep', 6)->assertSeeText('Exchange for');
+    }
 }

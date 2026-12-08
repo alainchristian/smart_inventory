@@ -3344,3 +3344,19 @@ Tests: `tests/Feature/Returns/RefundEverywhereTest.php`.
   them, and whole-box offers (short boxes) stay shop-only.
 Tests: `ReturnFlowTest` (returned goods decisions), `LooseBoxTest` (modal, whole box, price
 change, cards), `WarehouseItemSalesTest`.
+
+### Return form is a 6-step wizard; POS loose boxes collapse (2026-12-08, user)
+- `ProcessReturn` steps: 1 Sale · 2 Products · 3 Refund or exchange · 4 Refund method /
+  Replacement · 5 Customer & reason · 6 Review (Confirm). `goToStep($n)` checks every
+  earlier step (`stepProblem()`) and stops on the first one not done; `nextStep()` /
+  `previousStep()`. One sticky bottom bar (Back / Continue / Confirm + running total);
+  the summary column shows only above 1000px; phones get "Step n of 6" + a progress bar.
+  The sale-age / earlier-return warnings now show on step 2 (they never showed before:
+  selecting a sale left step 1).
+- **Exchange replacement picker** (bottom sheet, search): per product, sealed boxes
+  ("2 sealed boxes of 24 pcs") and each opened box's pieces as chips. Data from
+  `replacementOptions` (`sealed`, `ipb`, `opened` = pieces per opened box, biggest first).
+  Chosen via `chooseReplacement($key, $productId)` (must be in the options).
+- POS "Loose boxes" strip is collapsed to one line (count, pieces, in cart) with a
+  "Show loose boxes" link (Alpine, no request).
+Tests: `ReturnFlowTest::test_the_wizard_…`, `…_replacement_picker_…`.

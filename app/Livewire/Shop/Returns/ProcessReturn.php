@@ -18,7 +18,9 @@ class ProcessReturn extends Component
     public $shopName;
 
     // Step tracking
-    public $currentStep = 1; // 1: Select Sale, 2: Select Items, 3: Return Details
+    // 1 sale · 2 products · 3 refund or exchange · 4 refund method / replacement · 5 customer & reason · 6 review
+    public $currentStep = 1;
+    public const LAST_STEP = 6;
 
     // Sale linking (required) — store ID, not model
     public $saleSearch = '';
@@ -497,18 +499,84 @@ class ProcessReturn extends Component
         ];
     }
 
+    /**
+     * Move to a step. Going forward checks every step before it (the browser can
+     * jump anywhere); on the first one that isn't complete the wizard stops there.
+     */
     public function goToStep($step)
     {
-        if ($step > 1 && !$this->linkedSaleId) {
-            $this->toast('error', 'Please select a sale first.');
-            return;
-        }
-        if ($step > 2 && count($this->picks) === 0) {
-            $this->toast('error', 'Please select at least one item to return.');
-            return;
+        $step = max(1, min(self::LAST_STEP, (int) $step));
+
+        for ($s = 1; $s < $step; $s++) {
+            if ($problem = $this->stepProblem($s)) {
+                $this->currentStep = $s;
+                $this->toast('error', $problem);
+                return;
+            }
         }
 
+        $this->resetErrorBag();
         $this->currentStep = $step;
+    }
+
+    public function nextStep(): void
+    {
+        $this->goToStep((int) $this->currentStep + 1);
+    }
+
+    public function previousStep(): void
+    {
+        $this->goToStep((int) $this->currentStep - 1);
+    }
+
+    /** What still has to be done on a step before the next one, or null. */
+    public function stepProblem(int $step): ?string
+    {
+        return match ($step) {
+            1 => $this->linkedSaleId ? null : 'Choose the sale first.',
+            2 => count($this->picks) > 0 ? null : 'Choose at least one product that comes back.',
+            3 => null,
+            4 => $this->isExchange ? $this->replacementProblem() : $this->refundMethodProblem(),
+            5 => in_array($this->reason, array_map(fn ($c) => $c->value, ReturnReason::cases()), true) ? null : 'Choose why it comes back.',
+            default => null,
+        };
+    }
+
+    protected function refundMethodProblem(): ?string
+    {
+        if ($this->refundMethod === 'credit_balance') {
+            return $this->creditRefundAvailable > 0 ? null : 'This customer owes nothing to this shop: choose another way to refund.';
+        }
+
+        return array_key_exists($this->refundMethod, $this->refundMethodOptions) ? null : 'Choose how the money goes back.';
+    }
+
+    protected function replacementProblem(): ?string
+    {
+        $groups = $this->groupsFor($this->getLinkedSale());
+        foreach ($this->picks as $key => $pick) {
+            if (empty($pick['replacement_product_id'])) {
+                return 'Choose what the customer takes instead of ' . ($groups[$key]['name'] ?? 'each product') . '.';
+            }
+        }
+        if ($this->replacementSource === 'warehouse' && $this->fulfillmentMethod === 'transporter' && $this->fulfillmentTransporterId === '') {
+            return 'Choose the transporter.';
+        }
+
+        return null;
+    }
+
+    /** Exchange: the product handed over in place of one returned row. */
+    public function chooseReplacement(string $key, int $productId): void
+    {
+        if (! isset($this->picks[$key])) {
+            return;
+        }
+        if (! collect($this->replacementOptions)->contains('id', $productId)) {
+            $this->toast('error', 'That product is not in stock there any more.');
+            return;
+        }
+        $this->picks[$key]['replacement_product_id'] = $productId;
     }
 
     // --- Step 3: Confirm and Submit ---
@@ -668,17 +736,24 @@ class ProcessReturn extends Component
             ->where('boxes.location_id', $fromWarehouse ? $this->shopWarehouse->id : $this->shopId)
             ->whereIn('boxes.status', ['full', 'partial'])->where('boxes.items_remaining', '>', 0)
             ->where('products.is_active', true)
-            ->groupBy('products.id', 'products.name', 'products.category_id')
+            ->groupBy('products.id', 'products.name', 'products.sku', 'products.category_id', 'products.items_per_box')
             ->orderBy('products.name')
-            ->selectRaw("products.id, products.name, products.category_id, SUM(boxes.items_remaining) as pieces,
-                COALESCE(SUM(boxes.items_remaining) FILTER (WHERE boxes.status = 'partial'), 0) as loose")
+            ->selectRaw("products.id, products.name, products.sku, products.category_id, products.items_per_box,
+                SUM(boxes.items_remaining) as pieces,
+                COUNT(*) FILTER (WHERE boxes.status = 'full') as sealed,
+                COALESCE(SUM(boxes.items_remaining) FILTER (WHERE boxes.status = 'partial'), 0) as loose,
+                array_to_string(array_agg(boxes.items_remaining ORDER BY boxes.items_remaining DESC) FILTER (WHERE boxes.status = 'partial'), ',') as opened")
             ->limit(400)->get();
         $settings = app(\App\Services\SettingsService::class);
 
         // Box-only products: loose pieces only come out of opened boxes, so say how many there are
         return $rows->filter(fn ($r) => ! $shop || $shop->sellsCategory($r->category_id ? (int) $r->category_id : null))
             ->map(fn ($r) => [
-                'id' => (int) $r->id, 'name' => $r->name, 'pieces' => (int) $r->pieces, 'loose' => (int) $r->loose,
+                'id' => (int) $r->id, 'name' => $r->name, 'sku' => (string) $r->sku, 'pieces' => (int) $r->pieces, 'loose' => (int) $r->loose,
+                'ipb'    => max(1, (int) $r->items_per_box),
+                'sealed' => (int) $r->sealed,
+                // pieces left in each opened box, biggest first
+                'opened' => $r->opened ? array_map('intval', explode(',', $r->opened)) : [],
                 'box_only' => ! $settings->categoryAllowsIndividualSales($r->category_id ? (int) $r->category_id : null),
             ])
             ->values()->all();

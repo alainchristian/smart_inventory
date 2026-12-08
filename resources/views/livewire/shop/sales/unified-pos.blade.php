@@ -88,6 +88,8 @@
 .upos-sb-add { padding:5px 12px; border-radius:20px; font-size:11px; font-weight:700; border:none; cursor:pointer; background:var(--accent-dim); color:var(--accent); white-space:nowrap }
 .upos-sb-add:hover { background:var(--accent-glow) }
 .upos-sb-add:disabled { opacity:.5; cursor:default }
+.upos-sb-toggle { width:100%; display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; border:none; background:transparent; padding:0; cursor:pointer; text-align:left; font-family:var(--font) }
+.upos-sb-link { margin-left:auto; font-size:12px; font-weight:700; color:var(--accent); white-space:nowrap }
 .upos-held-strip { background:var(--surface); border:none; box-shadow:var(--shadow-card); border-radius:var(--r); padding:12px 14px }
 .upos-held-header { display:flex; align-items:center; justify-content:space-between; margin-bottom:10px }
 .upos-held-title { font-size:13px; font-weight:700; color:var(--text) }
@@ -525,12 +527,20 @@
         $looseToShow = collect($looseBoxes)->filter(fn ($b) => ($b['source'] ?? 'shop') === 'warehouse' ? $stockFilter !== 'shop' : $stockFilter !== 'warehouse')->values();
     @endphp
     @if($looseToShow->isNotEmpty())
-    <div class="upos-sb-strip">
-        <div class="upos-sb-head">
+    @php
+        $looseInCart = collect($cart)->filter(fn ($i) => in_array($i['mode'] ?? '', ['loose_box', 'short_box'], true)
+            && $looseToShow->contains('id', (int) ($i['box_id'] ?? 0)))->count();
+        $loosePieces = $looseToShow->sum('left');
+    @endphp
+    {{-- Collapsed by default: one line and a link; the boxes open on demand --}}
+    <div class="upos-sb-strip" x-data="{ open: false }">
+        <button type="button" class="upos-sb-toggle" x-on:click="open = !open" :aria-expanded="open">
             <span class="upos-sb-title">{{ __('Loose boxes') }} ({{ $looseToShow->count() }})</span>
-            <span class="upos-sb-sub">{{ __('Opened boxes of products sold by full box. Sell the whole box or some of its pieces.') }}</span>
-        </div>
-        <div class="upos-sb-list">
+            <span class="upos-sb-sub">{{ __(':n pieces in opened boxes', ['n' => number_format($loosePieces)]) }}@if($looseInCart > 0)<span style="color:var(--accent);font-weight:700"> · {{ __(':n in cart', ['n' => $looseInCart]) }}</span>@endif</span>
+            <span class="upos-sb-link" x-text="open ? @js(__('Hide')) : @js(__('Show loose boxes'))">{{ __('Show loose boxes') }}</span>
+        </button>
+        <div class="upos-sb-list" x-show="open" x-cloak style="margin-top:10px">
+            <div class="upos-sb-sub" style="margin-bottom:2px">{{ __('Opened boxes of products sold by full box. Sell the whole box or some of its pieces.') }}</div>
             @foreach($looseToShow as $lb)
             @php
                 $lbLine = collect($cart)->first(fn ($i) => in_array($i['mode'] ?? '', ['loose_box', 'short_box'], true) && (int) ($i['box_id'] ?? 0) === $lb['id']);

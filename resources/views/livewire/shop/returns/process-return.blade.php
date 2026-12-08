@@ -1,66 +1,87 @@
 <div class="pr-page" style="font-family:var(--font);color:var(--text)">
 <style>
-.pr-page { padding-bottom:80px }
+.pr-page { padding-bottom:24px }
 
 /* ── Header ── */
-.pr-hdr     { display:flex;align-items:center;justify-content:space-between;margin-bottom:28px;gap:16px;flex-wrap:wrap }
+.pr-hdr     { display:flex;align-items:center;justify-content:space-between;margin-bottom:18px;gap:16px;flex-wrap:wrap }
 .pr-hdr-ttl { font-size:22px;font-weight:800;letter-spacing:-.4px;margin:0 0 3px }
 .pr-hdr-sub { font-size:13px;color:var(--text-dim);margin:0 }
 .pr-back-btn { display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border-radius:8px;font-size:13px;font-weight:600;border:1px solid var(--border);background:transparent;color:var(--text-dim);text-decoration:none;transition:all var(--tr) }
 .pr-back-btn:hover { color:var(--accent);border-color:var(--accent) }
 
-/* ── Layout ── */
-.pr-grid    { display:grid;grid-template-columns:2fr 1fr;gap:24px;align-items:start }
-.pr-grid > * { min-width:0 }   /* the period pills' scroller must not widen the column on phones */
-.pr-sidebar { position:sticky;top:24px;display:flex;flex-direction:column;gap:16px }
+/* ── Layout: wizard + summary (desktop) ── */
+.pr-grid    { display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:20px;align-items:start }
+.pr-grid > * { min-width:0 }
+.pr-side    { position:sticky;top:calc(var(--topbar-height) + 16px);display:flex;flex-direction:column;gap:14px }
 
-/* ── Step bar ── */
-.pr-steps   { background:var(--surface);border-radius:var(--r);box-shadow:var(--shadow-card);
-              padding:16px 24px;margin-bottom:20px;display:flex;align-items:center }
-.pr-step    { display:flex;align-items:center;gap:9px;flex-shrink:0 }
-.pr-step-n  { width:26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center;
-              font-size:11px;font-weight:800;flex-shrink:0;transition:all var(--tr) }
-.pr-step-n.done    { background:var(--text);color:var(--surface) }
+/* ── Stepper ── */
+.pr-steps    { background:var(--surface);border-radius:var(--r);box-shadow:var(--shadow-card);padding:12px 14px;margin-bottom:16px }
+.pr-steps-list { display:flex;gap:4px;overflow-x:auto;scrollbar-width:none }
+.pr-steps-list::-webkit-scrollbar { display:none }
+.pr-step     { display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:8px;border:none;background:transparent;font-family:var(--font);flex-shrink:0;cursor:default;text-align:left }
+.pr-step.can { cursor:pointer }
+.pr-step.can:hover { background:var(--surface2) }
+.pr-step-n   { width:24px;height:24px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;flex-shrink:0 }
+.pr-step-n.done    { background:var(--green-dim);color:var(--green) }
 .pr-step-n.active  { background:var(--accent);color:#fff }
-.pr-step-n.pending { background:transparent;color:var(--text-dim);border:1.5px solid var(--border) }
-.pr-step-lbl  { font-size:12px;font-weight:700 }
-.pr-step-hint { font-size:10px;color:var(--text-dim);margin-top:1px }
-.pr-step-line { flex:1;height:1px;background:var(--border);margin:0 14px }
-.pr-step-line.done { background:var(--text) }
+.pr-step-n.todo    { color:var(--text-dim);border:1.5px solid var(--border) }
+.pr-step-lbl { font-size:12px;font-weight:700;color:var(--text-dim);white-space:nowrap }
+.pr-step.on .pr-step-lbl { color:var(--text) }
+.pr-steps-m  { display:none }
+.pr-steps-m-top { display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:8px }
+.pr-steps-m-ttl { font-size:15px;font-weight:800;color:var(--text) }
+.pr-steps-m-of  { font-size:11px;font-weight:700;color:var(--text-dim);white-space:nowrap }
+.pr-prog     { height:4px;border-radius:4px;background:var(--surface2) }
+.pr-prog > div { height:100%;border-radius:4px;background:var(--accent);transition:width var(--tr) }
 
 /* ── Cards ── */
-.pr-card      { background:var(--surface);border-radius:var(--r);box-shadow:var(--shadow-card);margin-bottom:20px }
+.pr-card      { background:var(--surface);border-radius:var(--r);box-shadow:var(--shadow-card);margin-bottom:16px }
 .pr-card-head { padding:16px 20px;border-bottom:1px solid var(--border) }
-.pr-card-ttl  { font-size:14px;font-weight:700;margin:0 }
-.pr-card-sub  { font-size:12px;color:var(--text-dim);margin-top:2px }
-.pr-card-body { padding:20px }
+.pr-card-ttl  { font-size:15px;font-weight:800;margin:0;color:var(--text) }
+.pr-card-sub  { font-size:12px;color:var(--text-dim);margin-top:3px;line-height:1.45 }
+.pr-card-body { padding:18px 20px }
 
 /* ── Form ── */
-.pr-lbl      { display:block;font-size:10px;font-weight:700;color:var(--text-dim);letter-spacing:.6px;text-transform:uppercase;margin-bottom:7px }
+.pr-lbl      { display:block;font-size:12px;font-weight:700;color:var(--text-sub);margin-bottom:6px }
 .pr-lbl span { color:var(--red) }
 .pr-field    { margin-bottom:16px }
 .pr-2col     { display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:16px }
-.pr-inp      { width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;background:var(--surface);color:var(--text);outline:none;box-sizing:border-box;font-family:var(--font);transition:border-color var(--tr) }
-.pr-inp:focus { border-color:var(--accent) }
+.pr-inp      { width:100%;padding:10px 12px;border:1.5px solid var(--border);border-radius:9px;font-size:14px;background:var(--surface);color:var(--text);outline:none;box-sizing:border-box;font-family:var(--font);transition:border-color var(--tr) }
+.pr-inp:focus { border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-dim) }
 .pr-inp.ico  { padding-left:38px }
-.pr-inp-wrap { position:relative }
 .pr-inp-icon { position:absolute;left:12px;top:50%;transform:translateY(-50%);width:15px;height:15px;color:var(--text-dim);pointer-events:none }
-
-/* ── Dropdown ── */
-.pr-drop     { margin-top:4px;border-radius:8px;border:1px solid var(--border);background:var(--surface);box-shadow:0 4px 16px rgba(0,0,0,.08);overflow:hidden }
-.pr-drop-btn { width:100%;padding:11px 16px;text-align:left;border:none;border-bottom:1px solid var(--border);background:transparent;cursor:pointer;transition:background var(--tr);font-family:var(--font);display:flex;justify-content:space-between;align-items:center }
-.pr-drop-btn:hover { background:var(--surface2) }
-.pr-drop-btn:last-child { border-bottom:none }
+.pr-hint     { font-size:12px;color:var(--text-dim);line-height:1.5 }
+.pr-err      { font-size:12px;color:var(--red);margin-top:6px;font-weight:600 }
 
 /* ── Buttons ── */
-.pr-btn     { display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:9px 18px;border-radius:8px;font-size:13px;font-weight:700;border:none;cursor:pointer;transition:all var(--tr);font-family:var(--font) }
-.pr-btn-pr  { background:var(--accent);color:#fff }
-.pr-btn-pr:hover { opacity:.88 }
-.pr-btn-gh  { background:transparent;color:var(--text-dim);border:1px solid var(--border) }
-.pr-btn-gh:hover { color:var(--text);border-color:var(--text-dim) }
-.pr-btn-gr  { background:var(--green);color:#fff;border:none }
-.pr-chg-btn { padding:4px 10px;border-radius:6px;font-size:11px;font-weight:600;border:1px solid var(--border);background:transparent;color:var(--text-dim);cursor:pointer;font-family:var(--font);transition:all var(--tr) }
-.pr-chg-btn:hover { color:var(--text);border-color:var(--text-dim) }
+.pr-btn     { display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:10px 18px;border-radius:9px;font-size:13px;font-weight:700;border:none;cursor:pointer;transition:all var(--tr);font-family:var(--font);white-space:nowrap }
+.pr-btn:disabled { opacity:.5;cursor:not-allowed }
+.pr-btn-pr  { background:var(--accent);color:#fff;box-shadow:0 3px 10px rgba(59,111,212,.25) }
+.pr-btn-pr:hover:not(:disabled) { opacity:.88 }
+.pr-btn-gh  { background:var(--surface);color:var(--text-sub);border:1.5px solid var(--border) }
+.pr-btn-gh:hover { color:var(--text);border-color:var(--border-hi) }
+.pr-btn-gr  { background:var(--green);color:#fff }
+.pr-btn-gr:hover:not(:disabled) { opacity:.9 }
+.pr-chg-btn { padding:5px 11px;border-radius:7px;font-size:12px;font-weight:600;border:1.5px solid var(--border);background:transparent;color:var(--text-sub);cursor:pointer;font-family:var(--font);white-space:nowrap }
+.pr-chg-btn:hover { color:var(--accent);border-color:var(--accent) }
+
+/* ── Step 1: sales ── */
+.pr-pills  { display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin-bottom:14px }
+.pr-pills::-webkit-scrollbar { display:none }
+.pr-pill   { padding:7px 14px;border-radius:20px;font-size:12px;font-weight:600;border:1.5px solid var(--border);background:transparent;color:var(--text-dim);cursor:pointer;font-family:var(--font);white-space:nowrap;flex-shrink:0 }
+.pr-pill.on { background:var(--accent);border-color:var(--accent);color:#fff }
+.pr-list   { border:1px solid var(--border);border-radius:10px }
+.pr-sale   { width:100%;padding:12px 14px;text-align:left;border:none;border-bottom:1px solid var(--border);background:transparent;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:12px;font-family:var(--font);transition:background var(--tr) }
+.pr-sale:last-child { border-bottom:none }
+.pr-sale:hover { background:var(--surface2) }
+.pr-sale-no  { font-size:13px;font-weight:700;font-family:var(--mono);color:var(--text) }
+.pr-sale-meta { font-size:11px;color:var(--text-dim);margin-top:3px }
+.pr-amt     { font-size:13px;font-weight:700;font-family:var(--mono);color:var(--text);white-space:nowrap }
+.pr-amt small { font-size:10px;font-weight:500;color:var(--text-dim) }
+.pr-empty   { text-align:center;padding:28px 12px;color:var(--text-dim);font-size:13px;border:1px dashed var(--border);border-radius:10px }
+
+/* ── Linked sale strip ── */
+.pr-salebar { display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;border-radius:10px;border:1px solid var(--border);margin-bottom:14px }
 
 /* ── Step 2: one row per product ── */
 .pr-rows      { display:flex;flex-direction:column;gap:8px }
@@ -100,66 +121,83 @@
 .pr-outc-note { font-size:11px;color:var(--text-dim);margin-top:6px;line-height:1.45 }
 .pr-est     { display:flex;align-items:center;justify-content:space-between;margin-top:14px;padding-top:12px;border-top:1px solid var(--border);font-size:12px;color:var(--text-dim) }
 .pr-est-amt { font-family:var(--mono);font-size:16px;font-weight:800;color:var(--text) }
-@media(max-width:640px) { .pr-stp-in { font-size:18px } .m-sheet .pr-inp { font-size:16px } }
 
-/* ── Segmented control ── */
-.pr-seg     { display:flex;border:1px solid var(--border);border-radius:8px;padding:3px;gap:2px }
-.pr-seg-btn { flex:1;padding:7px 10px;border:none;border-radius:6px;background:transparent;color:var(--text-dim);font-size:12px;font-weight:600;font-family:var(--font);cursor:pointer;transition:all var(--tr) }
-.pr-seg-btn.on { background:var(--accent);color:#fff;font-weight:700 }
-.pr-seg-btn:hover:not(.on) { color:var(--text) }
+/* ── Choice cards (type, refund method, reason, source) ── */
+.pr-choices { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px }
+.pr-choices.one { grid-template-columns:minmax(0,1fr) }
+.pr-choice  { display:flex;align-items:flex-start;gap:12px;padding:14px;border-radius:10px;border:1.5px solid var(--border);background:var(--surface);cursor:pointer;text-align:left;font-family:var(--font);color:var(--text);transition:border-color var(--tr);touch-action:manipulation;width:100% }
+.pr-choice:hover { border-color:var(--border-hi) }
+.pr-choice.on { border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-dim) }
+.pr-radio   { width:18px;height:18px;border-radius:50%;border:2px solid var(--border-hi);flex-shrink:0;margin-top:1px;display:flex;align-items:center;justify-content:center }
+.pr-choice.on .pr-radio { border-color:var(--accent) }
+.pr-choice.on .pr-radio::after { content:'';width:8px;height:8px;border-radius:50%;background:var(--accent) }
+.pr-choice-ttl { font-size:14px;font-weight:700;color:var(--text) }
+.pr-choice-sub { font-size:12px;color:var(--text-dim);margin-top:3px;line-height:1.45 }
+.pr-tag     { display:inline-block;font-size:10px;font-weight:700;padding:2px 7px;border-radius:20px;background:var(--green-dim);color:var(--green);margin-left:6px;vertical-align:1px }
 
-/* ── Sidebar cards ── */
-.pr-sc { background:var(--surface);border-radius:var(--r);box-shadow:var(--shadow-card) }
-.pr-sc-head { padding:14px 18px;border-bottom:1px solid var(--border) }
-.pr-sc-ttl  { font-size:13px;font-weight:700;margin:0 }
-.pr-sc-body { padding:16px 18px }
+/* ── Replacement ── */
+.pr-repl     { border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin-bottom:10px }
+.pr-repl.missing { border-color:var(--amber) }
+.pr-repl-for { font-size:11px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;color:var(--text-dim) }
+.pr-repl-row { display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:6px }
+.pr-repl-name { font-size:14px;font-weight:700;color:var(--text) }
+.pr-stock    { font-size:12px;color:var(--text-sub);margin-top:3px;line-height:1.5 }
+.pr-stock b  { font-family:var(--mono);color:var(--text) }
+.pr-opt      { width:100%;display:block;text-align:left;padding:12px 14px;border:none;border-bottom:1px solid var(--border);background:transparent;cursor:pointer;font-family:var(--font) }
+.pr-opt:hover { background:var(--surface2) }
+.pr-opt.on   { box-shadow:inset 3px 0 0 var(--accent) }
+.pr-opt-name { font-size:13px;font-weight:700;color:var(--text) }
+.pr-chip     { display:inline-block;font-size:11px;font-family:var(--mono);font-weight:600;padding:1px 6px;border-radius:5px;background:var(--amber-dim);color:var(--amber);margin:2px 3px 0 0 }
 
-/* ── Summary data rows ── */
-.pr-sale-strip { display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--border);margin-bottom:14px }
-.pr-d-row  { display:flex;align-items:center;justify-content:space-between;padding:7px 0;font-size:12px }
+/* ── Review ── */
+.pr-rv       { padding:14px 0;border-bottom:1px solid var(--border) }
+.pr-rv:first-child { padding-top:0 }
+.pr-rv:last-child { border-bottom:none;padding-bottom:0 }
+.pr-rv-head  { display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px }
+.pr-rv-ttl   { font-size:11px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:var(--accent) }
+.pr-rv-line  { display:flex;justify-content:space-between;gap:12px;font-size:13px;padding:3px 0;color:var(--text-sub) }
+.pr-rv-line b { color:var(--text);font-weight:700 }
+.pr-rv-val   { font-family:var(--mono);font-weight:700;color:var(--text);white-space:nowrap }
+
+/* ── Summary (desktop side) ── */
+.pr-sc      { background:var(--surface);border-radius:var(--r);box-shadow:var(--shadow-card) }
+.pr-sc-head { padding:14px 18px;border-bottom:1px solid var(--border);font-size:13px;font-weight:700 }
+.pr-sc-body { padding:14px 18px }
+.pr-d-row   { display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 0;font-size:12px }
 .pr-d-row + .pr-d-row { border-top:1px solid var(--border) }
-.pr-d-lbl  { color:var(--text-dim);font-weight:500 }
-.pr-d-val  { font-family:var(--mono);font-weight:700;color:var(--text) }
+.pr-d-lbl   { color:var(--text-dim) }
+.pr-d-val   { font-family:var(--mono);font-weight:700;color:var(--text);text-align:right }
+.pr-ref-amt { font-size:26px;font-weight:800;font-family:var(--mono);color:var(--green);letter-spacing:-1px;line-height:1.1;margin-top:4px }
 
-/* ── Refund total ── */
-.pr-ref-total { padding:14px 0 4px;border-top:1px solid var(--border);margin-top:4px }
-.pr-ref-lbl   { font-size:10px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:var(--text-dim);margin-bottom:5px }
-.pr-ref-amt   { font-size:28px;font-weight:800;font-family:var(--mono);color:var(--green);letter-spacing:-1px;line-height:1.1 }
-.pr-ref-warn  { display:flex;align-items:center;gap:5px;font-size:11px;font-weight:600;color:var(--amber);margin-top:7px }
+/* ── Notices ── */
+.pr-al       { padding:10px 14px;border-radius:8px;display:flex;align-items:flex-start;gap:8px;font-size:12px;line-height:1.45;margin-bottom:12px }
+.pr-al.amber { background:var(--amber-dim);color:var(--amber) }
+.pr-al.red   { background:var(--red-dim);color:var(--red) }
+.pr-al.info  { background:var(--accent-dim);color:var(--accent) }
 
-/* ── Refund method ── */
-.pr-mth-lbl { font-size:10px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:var(--text-dim);margin:14px 0 8px }
-.pr-mth-seg { display:flex;border:1px solid var(--border);border-radius:8px;padding:3px;gap:2px }
-.pr-mth-btn { flex:1;padding:6px 4px;font-size:11px;font-weight:600;border:none;border-radius:6px;cursor:pointer;font-family:var(--font);background:transparent;color:var(--text-dim);transition:all var(--tr) }
-.pr-mth-btn.on { background:var(--accent);color:#fff;font-weight:700 }
-.pr-mth-btn:hover:not(.on) { color:var(--text) }
+/* ── Bottom action bar ── */
+.pr-bar      { position:sticky;bottom:0;z-index:20;background:var(--surface);border-radius:var(--r) var(--r) 0 0;
+               box-shadow:0 -4px 16px rgba(26,31,54,.08), 0 0 0 1px var(--border);
+               padding:12px 16px calc(12px + var(--m-safe-bottom, 0px));display:flex;align-items:center;justify-content:space-between;gap:12px }
+.pr-bar-info { min-width:0 }
+.pr-bar-main { font-size:14px;font-weight:800;font-family:var(--mono);color:var(--text);white-space:nowrap }
+.pr-bar-sub  { font-size:11px;color:var(--text-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis }
+.pr-bar-btns { display:flex;gap:8px;flex-shrink:0 }
 
-/* ── Confirm block ── */
-.pr-confirm { padding:12px 14px;border-radius:8px;border:1px solid var(--amber);margin-bottom:12px }
-.pr-conf-ttl { font-size:13px;font-weight:700;color:var(--amber);margin-bottom:3px }
-.pr-conf-sub { font-size:12px;color:var(--text-dim) }
-
-/* ── Alerts ── */
-.pr-al-amber { margin-top:12px;padding:10px 14px;border-radius:8px;background:var(--amber-dim);border:1px solid var(--amber);display:flex;align-items:flex-start;gap:8px }
-.pr-al-red   { margin-top:12px;padding:10px 14px;border-radius:8px;background:var(--red-dim);border:1px solid var(--red);display:flex;align-items:flex-start;gap:8px }
-
-/* ── Responsive ── */
-@media(max-width:900px) { .pr-grid { grid-template-columns:1fr } .pr-sidebar { position:static } }
-@media(max-width:640px) { .pr-2col { grid-template-columns:1fr } }
-/* Step bar: three labels + hints overlapped each other on phones */
-@media(max-width:640px) {
-    .pr-steps     { padding:12px 14px }
-    .pr-step      { gap:7px;flex-shrink:1;min-width:0 }
-    .pr-step-hint { display:none }
-    .pr-step-lbl  { white-space:nowrap }
-    .pr-step-line { margin:0 8px;min-width:10px }
-    /* period pills scroll sideways instead of wrapping to a second row */
-    .pr-period-pills { flex-wrap:nowrap !important;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch }
-    .pr-period-pills::-webkit-scrollbar { display:none }
-    .pr-period-pills > button { flex-shrink:0;white-space:nowrap }
+@media(max-width:1000px) {
+    .pr-grid { grid-template-columns:minmax(0,1fr) }
+    .pr-side { display:none }
 }
-@media(max-width:480px) {
-    .pr-step:not(.is-current) .pr-step-lbl { display:none }
+@media(max-width:640px) {
+    .pr-hdr { margin-bottom:12px }
+    .pr-steps-list { display:none }
+    .pr-steps-m { display:block }
+    .pr-card-head { padding:14px 16px }
+    .pr-card-body { padding:14px 16px }
+    .pr-2col, .pr-choices { grid-template-columns:minmax(0,1fr) }
+    .pr-inp, .m-sheet .pr-inp { font-size:16px }
+    .pr-bar { margin:0 -8px;border-radius:0 }
+    .pr-bar-btns .pr-btn { padding:11px 16px }
 }
 </style>
 
@@ -171,17 +209,45 @@
         />
     @else
 
+    @php
+        $stepNames = [
+            1 => 'Sale',
+            2 => 'Products',
+            3 => 'Refund or exchange',
+            4 => $isExchange ? 'Replacement' : 'Refund method',
+            5 => 'Customer & reason',
+            6 => 'Review',
+        ];
+        $step      = (int) $currentStep;
+        $sumPieces = $totals['pieces'];
+        $sumRefund = $isExchange ? 0 : $totals['refund'];
+        $plural    = fn ($n, $one, $many) => number_format($n) . ' ' . ($n === 1 ? $one : $many);
+        $pickText  = function ($pick) use ($plural) {
+            $parts = [];
+            if ($pick['boxes'] > 0)  $parts[] = $plural($pick['boxes'], 'box', 'boxes');
+            if ($pick['pieces'] > 0) $parts[] = $plural($pick['pieces'], 'piece', 'pieces');
+            return implode(' + ', $parts);
+        };
+        $options   = collect($this->replacementOptions)->keyBy('id');
+        $stockText = function ($o) use ($plural) {
+            $t = $o['sealed'] > 0 ? $plural($o['sealed'], 'sealed box', 'sealed boxes') . ' of ' . $o['ipb'] . ' pcs' : 'No sealed box';
+            $n = count($o['opened']);
+            if ($n > 0) $t .= ' · ' . $plural($n, 'opened box', 'opened boxes');
+            return $t;
+        };
+        $methodLabel = $refundMethod === 'credit_balance'
+            ? 'Reduce debt'
+            : ($this->refundMethodOptions[$refundMethod]['label'] ?? ucwords(str_replace('_', ' ', $refundMethod)));
+    @endphp
+
     @if(session()->has('error'))
-        <div style="margin-bottom:16px;padding:12px 16px;border-radius:8px;background:var(--red-dim);border:1px solid var(--red);font-size:13px;font-weight:600;color:var(--red)">{{ session('error') }}</div>
-    @endif
-    @if(session()->has('success'))
-        <div style="margin-bottom:16px;padding:12px 16px;border-radius:8px;background:var(--green-dim);border:1px solid var(--green);font-size:13px;font-weight:600;color:var(--green)">{{ session('success') }}</div>
+        <div class="pr-al red" style="font-weight:600">{{ session('error') }}</div>
     @endif
 
     {{-- Header --}}
-    <div class="pr-hdr">
+    <div class="pr-hdr m-page-head">
         <div>
-            <h1 class="pr-hdr-ttl">Process Return</h1>
+            <h1 class="pr-hdr-ttl m-dup-title">Process Return</h1>
             <p class="pr-hdr-sub">{{ $shopName }}</p>
         </div>
         <a href="{{ route('shop.returns.index') }}" class="pr-back-btn">
@@ -190,152 +256,105 @@
         </a>
     </div>
 
-    <div class="pr-grid">
+    {{-- Stepper: every step on wide screens, "Step n of 6" on phones --}}
+    <div class="pr-steps">
+        <div class="pr-steps-list">
+            @foreach($stepNames as $n => $label)
+                <button type="button" class="pr-step {{ $n === $step ? 'on' : '' }} {{ $n < $step ? 'can' : '' }}"
+                        @if($n < $step) wire:click="goToStep({{ $n }})" @else disabled @endif>
+                    <span class="pr-step-n {{ $n < $step ? 'done' : ($n === $step ? 'active' : 'todo') }}">
+                        @if($n < $step)
+                            <svg width="11" height="11" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="3"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                        @else
+                            {{ $n }}
+                        @endif
+                    </span>
+                    <span class="pr-step-lbl">{{ $label }}</span>
+                </button>
+            @endforeach
+        </div>
+        <div class="pr-steps-m">
+            <div class="pr-steps-m-top">
+                <span class="pr-steps-m-ttl">{{ $stepNames[$step] }}</span>
+                <span class="pr-steps-m-of">Step {{ $step }} of {{ count($stepNames) }}</span>
+            </div>
+            <div class="pr-prog"><div style="width:{{ round($step / count($stepNames) * 100) }}%"></div></div>
+        </div>
+    </div>
 
-        {{-- ── LEFT COLUMN ── --}}
+    <div class="pr-grid">
         <div>
 
-            {{-- Step indicator --}}
-            <div class="pr-steps">
-                @foreach([[1,'Find Sale','Search by sale or customer'],[2,'Select Items','Choose what to return'],[3,'Return Details','Reason and notes']] as [$sn,$sl,$sh])
-                    <div style="display:flex;align-items:center;{{ !$loop->last ? 'flex:1' : '' }}">
-                        <div class="pr-step {{ $currentStep === $sn ? 'is-current' : '' }}">
-                            <div class="pr-step-n {{ $currentStep > $sn ? 'done' : ($currentStep === $sn ? 'active' : 'pending') }}">
-                                @if($currentStep > $sn)
-                                    <svg width="11" height="11" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="3"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
-                                @else
-                                    {{ $sn }}
-                                @endif
-                            </div>
-                            <div>
-                                <div class="pr-step-lbl" style="color:{{ $currentStep === $sn ? 'var(--text)' : 'var(--text-dim)' }}">{{ $sl }}</div>
-                                <div class="pr-step-hint">{{ $sh }}</div>
-                            </div>
-                        </div>
-                        @if(!$loop->last)
-                            <div class="pr-step-line {{ $currentStep > $sn ? 'done' : '' }}"></div>
-                        @endif
+            {{-- Linked sale, on every step after the first --}}
+            @if($step > 1 && $linkedSale)
+                <div class="pr-salebar">
+                    <div style="min-width:0">
+                        <div class="pr-sale-no">{{ $linkedSale->sale_number }}</div>
+                        <div class="pr-sale-meta">{{ $linkedSale->customer_name ?: 'Walk-in' }} · {{ local_time($linkedSale->sale_date)->format('d M Y') }} · {{ number_format($linkedSale->total) }} RWF</div>
                     </div>
-                @endforeach
-            </div>
+                    <button type="button" wire:click="changeSale" class="pr-chg-btn">Change sale</button>
+                </div>
+            @endif
 
-            {{-- ── STEP 1 — Find Sale ── --}}
-            @if($currentStep === 1)
+            {{-- ── 1 · Sale ── --}}
+            @if($step === 1)
                 <div class="pr-card">
                     <div class="pr-card-head">
-                        <div class="pr-card-ttl">Find Sale</div>
-                        <div class="pr-card-sub">Browse by period or search by sale number, customer name or phone</div>
+                        <div class="pr-card-ttl">Which sale is it from?</div>
+                        <div class="pr-card-sub">Browse by day, or search by sale number, customer name or phone.</div>
                     </div>
                     <div class="pr-card-body">
-
-                        {{-- Period filter pills --}}
-                        <div class="pr-period-pills" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px">
-                            @foreach(['today' => 'Today', 'yesterday' => 'Yesterday', 'this_week' => 'This Week', 'this_month' => 'This Month'] as $key => $label)
-                                <button type="button"
-                                        wire:click="loadSalesByPeriod('{{ $key }}')"
-                                        style="padding:6px 14px;border-radius:20px;font-size:12px;font-weight:600;border:1.5px solid {{ $salePeriod === $key && $showQuickSales ? 'var(--accent)' : 'var(--border)' }};background:{{ $salePeriod === $key && $showQuickSales ? 'var(--accent)' : 'transparent' }};color:{{ $salePeriod === $key && $showQuickSales ? '#fff' : 'var(--text-dim)' }};cursor:pointer;font-family:var(--font);transition:all var(--tr)">
-                                    {{ $label }}
-                                </button>
+                        <div class="pr-pills">
+                            @foreach(['today' => 'Today', 'yesterday' => 'Yesterday', 'this_week' => 'This week', 'this_month' => 'This month'] as $key => $label)
+                                <button type="button" wire:click="loadSalesByPeriod('{{ $key }}')" class="pr-pill {{ $salePeriod === $key && $showQuickSales ? 'on' : '' }}">{{ $label }}</button>
                             @endforeach
                         </div>
 
-                        {{-- Search input --}}
                         <div style="position:relative;margin-bottom:14px">
-                            <input type="text"
-                                   wire:model.live.debounce.300ms="saleSearch"
-                                   wire:focus="$set('showSaleSearchDropdown', true)"
-                                   placeholder="Search by sale number, customer name or phone…"
-                                   class="pr-inp ico">
+                            <input type="text" wire:model.live.debounce.300ms="saleSearch" wire:focus="$set('showSaleSearchDropdown', true)"
+                                   placeholder="Sale number, customer name or phone…" class="pr-inp ico">
                             <svg class="pr-inp-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
                         </div>
 
-                        {{-- Results list --}}
                         @if(count($saleSearchResults) > 0)
-                            @php $isSearch = $showSaleSearchDropdown && strlen($saleSearch) >= 2; @endphp
-                            <div style="font-size:10px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:var(--text-dim);margin-bottom:8px">
-                                @if($isSearch)
-                                    {{ count($saleSearchResults) }} result{{ count($saleSearchResults) !== 1 ? 's' : '' }} for "{{ $saleSearch }}"
-                                @else
-                                    {{ count($saleSearchResults) }} sale{{ count($saleSearchResults) !== 1 ? 's' : '' }} —
-                                    {{ ['today'=>'Today','yesterday'=>'Yesterday','this_week'=>'This Week','this_month'=>'This Month'][$salePeriod] ?? '' }}
-                                @endif
-                            </div>
-                            <div style="border:1px solid var(--border);border-radius:10px;overflow:hidden">
+                            <div class="pr-list">
                                 @foreach($saleSearchResults as $result)
-                                    <button type="button" wire:click="selectSale({{ $result['id'] }})"
-                                            style="width:100%;padding:12px 16px;text-align:left;border:none;border-bottom:1px solid var(--border);background:transparent;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:12px;font-family:var(--font);transition:background var(--tr)"
-                                            onmouseover="this.style.background='var(--surface2)'" onmouseout="this.style.background='transparent'">
+                                    <button type="button" class="pr-sale" wire:click="selectSale({{ $result['id'] }})" wire:key="sale-{{ $result['id'] }}">
                                         <div style="min-width:0">
-                                            <div style="display:flex;align-items:center;gap:8px;margin-bottom:3px">
-                                                <span style="font-size:13px;font-weight:700;font-family:var(--mono);color:var(--text)">{{ $result['sale_number'] }}</span>
-                                                @if($result['customer_name'])
-                                                    <span style="font-size:11px;color:var(--text-dim)">· {{ $result['customer_name'] }}</span>
-                                                @endif
-                                            </div>
-                                            <div style="font-size:11px;color:var(--text-dim)">
-                                                {{ $result['created_at'] }}
-                                                @if($result['sold_by'])
-                                                    · by {{ $result['sold_by'] }}
-                                                @endif
-                                                · {{ $result['items_count'] }} item{{ $result['items_count'] !== 1 ? 's' : '' }}
+                                            <div class="pr-sale-no">{{ $result['sale_number'] }}</div>
+                                            <div class="pr-sale-meta">
+                                                {{ $result['customer_name'] ?: 'Walk-in' }} · {{ $result['created_at'] }}
+                                                · {{ $result['items_count'] }} {{ $result['items_count'] === 1 ? 'line' : 'lines' }}
                                             </div>
                                         </div>
-                                        <div style="flex-shrink:0;text-align:right">
-                                            <div style="font-size:13px;font-weight:700;font-family:var(--mono);color:var(--text)">{{ number_format($result['total']) }}</div>
-                                            <div style="font-size:10px;color:var(--text-dim)">RWF</div>
-                                        </div>
+                                        <span class="pr-amt">{{ number_format($result['total']) }} <small>RWF</small></span>
                                     </button>
                                 @endforeach
                             </div>
-                        @elseif($showQuickSales)
-                            <div style="text-align:center;padding:28px 0;color:var(--text-dim);font-size:13px;border:1px solid var(--border);border-radius:10px">
-                                No sales found for this period
-                            </div>
+                        @elseif($showQuickSales || strlen($saleSearch) >= 2)
+                            <div class="pr-empty">No sales found. Try another day or search.</div>
+                        @else
+                            <div class="pr-empty">Pick a day above or type to search.</div>
                         @endif
-
-                        @if($saleAgeWarning)
-                            <div class="pr-al-amber" style="margin-top:14px">
-                                <svg style="width:14px;height:14px;color:var(--amber);flex-shrink:0;margin-top:1px" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-1.964-1.333-2.732 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
-                                <div>
-                                    <div style="font-size:12px;font-weight:700;color:var(--amber)">Sale is over 7 days old</div>
-                                    <div style="font-size:11px;color:var(--text-dim);margin-top:2px">Returns older than 7 days may require owner approval.</div>
-                                </div>
-                            </div>
-                        @endif
-
-                        @if($existingReturnWarning)
-                            <div class="pr-al-red" style="margin-top:14px">
-                                <svg style="width:14px;height:14px;color:var(--red);flex-shrink:0;margin-top:1px" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-1.964-1.333-2.732 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
-                                <div style="font-size:12px;color:var(--red)">{{ $existingReturnWarning }}</div>
-                            </div>
-                        @endif
-
                     </div>
                 </div>
             @endif
 
-            {{-- ── STEP 2 — Select Items ── --}}
-            @if($currentStep === 2)
+            {{-- ── 2 · Products ── --}}
+            @if($step === 2)
                 <div class="pr-card">
                     <div class="pr-card-head">
-                        <div class="pr-card-ttl">Select Items to Return</div>
+                        <div class="pr-card-ttl">What comes back?</div>
+                        <div class="pr-card-sub">Tap a product to say how much comes back and in what condition.</div>
                     </div>
                     <div class="pr-card-body">
-
+                        @if($existingReturnWarning)
+                            <div class="pr-al amber">{{ $existingReturnWarning }}</div>
+                        @endif
+                        @if($saleAgeWarning)
+                            <div class="pr-al amber">This sale is over 7 days old.</div>
+                        @endif
                         @if($linkedSale)
-                            {{-- Linked sale strip --}}
-                            <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;border-radius:8px;border:1px solid var(--border);margin-bottom:16px">
-                                <div>
-                                    <div style="font-size:13px;font-weight:700;font-family:var(--mono);color:var(--text)">{{ $linkedSale->sale_number }}</div>
-                                    <div style="font-size:11px;color:var(--text-dim);margin-top:2px">
-                                        {{ $linkedSale->customer_name ?? 'Walk-in' }} · {{ $linkedSale->sale_date->format('d M Y') }} · {{ number_format($linkedSale->total) }} RWF
-                                    </div>
-                                </div>
-                                <button type="button" wire:click="changeSale" class="pr-chg-btn">Change</button>
-                            </div>
-
-                            <div style="font-size:12px;color:var(--text-dim);margin-bottom:10px">Tap a product to say how much comes back and in what condition.</div>
-
                             <div x-data="{
                                     open: false, saving: false, err: '', g: null, existing: false,
                                     boxes: 0, pieces: 0, damaged: 0, notes: '',
@@ -496,11 +515,11 @@
                                                 </div>
 
                                                 <div class="pr-outc" x-show="total() > 0">
-                                                    <span x-show="total() - damaged > 0" style="color:var(--green)" x-text="plural(total() - damaged, 'piece', 'pieces') + ' back to stock'"></span>
-                                                    <span x-show="damaged > 0" style="color:var(--red)" x-text="plural(damaged, 'piece', 'pieces') + ' to Damaged Goods'"></span>
+                                                    <span x-show="total() - damaged > 0" style="color:var(--green)" x-text="plural(total() - damaged, 'piece', 'pieces') + ' in good condition'"></span>
+                                                    <span x-show="damaged > 0" style="color:var(--red)" x-text="plural(damaged, 'piece', 'pieces') + ' damaged'"></span>
                                                 </div>
                                                 <div class="pr-outc-note" x-show="boxes > 0 && damaged > pieces && damaged < total()">
-                                                    Good pieces from a damaged box go back as an opened box. Its pieces can be sold one by one; see Loose boxes.
+                                                    A box with damaged pieces comes back opened. The shop decides under Damaged Goods what happens to each piece.
                                                 </div>
 
                                                 <textarea x-show="damaged > 0" x-model="notes" rows="2" class="pr-inp" style="margin-top:12px;resize:vertical"
@@ -524,312 +543,357 @@
                                 </div>
                             </div>
                         @endif
-
                     </div>
                 </div>
             @endif
 
-            {{-- ── STEP 3 — Return Details ── --}}
-            @if($currentStep === 3)
+            {{-- ── 3 · Refund or exchange ── --}}
+            @if($step === 3)
                 <div class="pr-card">
                     <div class="pr-card-head">
-                        <div class="pr-card-ttl">Return Details</div>
+                        <div class="pr-card-ttl">Refund or exchange?</div>
                     </div>
                     <div class="pr-card-body">
-
-                        <div class="pr-2col">
-                            <div>
-                                <label class="pr-lbl">Customer Name</label>
-                                <input type="text" wire:model="customerName" placeholder="Optional…" class="pr-inp">
-                            </div>
-                            <div>
-                                <label class="pr-lbl">Phone Number</label>
-                                <input type="text" wire:model="customerPhone" placeholder="Optional…" class="pr-inp">
-                            </div>
+                        <div class="pr-choices">
+                            <button type="button" class="pr-choice {{ !$isExchange ? 'on' : '' }}" wire:click="$set('isExchange', false)">
+                                <span class="pr-radio"></span>
+                                <span>
+                                    <span class="pr-choice-ttl">Refund</span>
+                                    <span class="pr-choice-sub" style="display:block">The customer gets the money back{{ $totals['refund'] > 0 ? ': about ' . number_format($totals['refund']) . ' RWF' : '' }}.</span>
+                                </span>
+                            </button>
+                            <button type="button" class="pr-choice {{ $isExchange ? 'on' : '' }}" wire:click="$set('isExchange', true)">
+                                <span class="pr-radio"></span>
+                                <span>
+                                    <span class="pr-choice-ttl">Exchange</span>
+                                    <span class="pr-choice-sub" style="display:block">The customer takes another product of the same value instead.</span>
+                                </span>
+                            </button>
                         </div>
-
-                        <div class="pr-field">
-                            <label class="pr-lbl">Return Reason <span>*</span></label>
-                            <select wire:model="reason" class="pr-inp">
-                                @foreach($returnReasons as $reasonCase)
-                                    <option value="{{ $reasonCase->value }}">{{ $reasonCase->label() }}</option>
-                                @endforeach
-                            </select>
+                        <div class="pr-hint" style="margin-top:12px">
+                            Different price? Refund this return, then sell the new product at the till.
                         </div>
-
-                        <div class="pr-field">
-                            <label class="pr-lbl">Notes</label>
-                            <textarea wire:model="notes" rows="3" placeholder="Any additional notes…" class="pr-inp" style="resize:vertical"></textarea>
-                        </div>
-
                     </div>
                 </div>
             @endif
 
-            @if($currentStep === 3 && $isExchange)
+            {{-- ── 4 · Refund method ── --}}
+            @if($step === 4 && !$isExchange)
                 <div class="pr-card">
                     <div class="pr-card-head">
-                        <div class="pr-card-ttl">What does the customer take instead?</div>
+                        <div class="pr-card-ttl">How does the money go back?</div>
+                        <div class="pr-card-sub">Refund {{ number_format($totals['refund']) }} RWF (estimate). The way the customer paid is marked.</div>
                     </div>
                     <div class="pr-card-body">
-                        <div style="font-size:12px;color:var(--text-dim);margin-bottom:12px;line-height:1.5">
-                            An exchange is a like-for-like swap of the same value. If the new product costs more or less, refund this return and sell the new product instead.
-                        </div>
-                        @if($this->shopWarehouse)
-                            <div class="pr-field">
-                                <label class="pr-lbl">Give it from</label>
-                                <div class="pr-mth-seg">
-                                    <button type="button" wire:click="$set('replacementSource','shop')" class="pr-mth-btn {{ $replacementSource === 'shop' ? 'on' : '' }}">This shop</button>
-                                    <button type="button" wire:click="$set('replacementSource','warehouse')" class="pr-mth-btn {{ $replacementSource === 'warehouse' ? 'on' : '' }}">{{ $this->shopWarehouse->name }}</button>
-                                </div>
-                            </div>
-                            @if($replacementSource === 'warehouse')
-                                <div class="pr-field">
-                                    <label class="pr-lbl">How the customer gets it</label>
-                                    <div class="pr-mth-seg">
-                                        <button type="button" wire:click="$set('fulfillmentMethod','pickup')" class="pr-mth-btn {{ $fulfillmentMethod === 'pickup' ? 'on' : '' }}">Pickup at the warehouse</button>
-                                        <button type="button" wire:click="$set('fulfillmentMethod','transporter')" class="pr-mth-btn {{ $fulfillmentMethod === 'transporter' ? 'on' : '' }}">Transporter</button>
-                                    </div>
-                                </div>
-                                @if($fulfillmentMethod === 'transporter')
-                                    <div class="pr-field">
-                                        <label class="pr-lbl">Transporter <span>*</span></label>
-                                        <select wire:model="fulfillmentTransporterId" class="pr-inp">
-                                            <option value="">Choose a transporter…</option>
-                                            @foreach($this->transporters as $t)
-                                                <option value="{{ $t->id }}">{{ $t->name }}@if($t->company_name) ({{ $t->company_name }})@endif</option>
-                                            @endforeach
-                                        </select>
-                                    </div>
-                                @endif
-                                <div class="pr-field">
-                                    <label class="pr-lbl">Note for the warehouse</label>
-                                    <input type="text" wire:model="fulfillmentNotes" class="pr-inp" placeholder="Optional">
-                                </div>
-                                <div style="font-size:12px;color:var(--text-dim);margin-bottom:12px;line-height:1.5">
-                                    The warehouse hands it over from its Fulfillment queue, with a signature. Give the customer the pickup code shown after saving.
-                                </div>
-                            @endif
-                        @endif
-                        @foreach($picks as $pk => $pick)
-                            @php
-                                $pg = $groups[$pk] ?? null;
-                                $pPieces = $pg ? $pick['boxes'] * $pg['ipb'] + $pick['pieces'] : 0;
-                            @endphp
-                            @continue(!$pg)
-                            <div class="pr-field">
-                                <label class="pr-lbl">In place of {{ $pg['name'] }} ({{ $pick['boxes'] > 0 ? $pick['boxes'] . ' ' . ($pick['boxes'] === 1 ? 'box' : 'boxes') . ($pick['pieces'] > 0 ? ' + ' : '') : '' }}{{ $pick['pieces'] > 0 ? $pick['pieces'] . ' ' . ($pick['pieces'] === 1 ? 'piece' : 'pieces') : '' }}) <span>*</span></label>
-                                <select wire:model="picks.{{ $pk }}.replacement_product_id" class="pr-inp">
-                                    <option value="">Choose a product…</option>
-                                    @foreach($this->replacementOptions as $opt)
-                                        <option value="{{ $opt['id'] }}">{{ $opt['name'] }} — {{ number_format($opt['pieces']) }} in stock{{ $opt['box_only'] ? ' · ' . number_format($opt['loose']) . ' loose in opened boxes' : '' }}</option>
-                                    @endforeach
-                                </select>
-                                @error('picks.' . $pk . '.replacement_product_id') <div style="font-size:12px;color:var(--red);margin-top:4px">{{ $message }}</div> @enderror
-                            </div>
-                        @endforeach
-                    </div>
-                </div>
-            @endif
-
-            {{-- Navigation --}}
-            <div style="display:flex;justify-content:space-between;gap:12px">
-                @if($currentStep > 1)
-                    <button wire:click="goToStep({{ $currentStep - 1 }})" class="pr-btn pr-btn-gh">
-                        <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 12H5m7-7l-7 7 7 7"/></svg>
-                        Back
-                    </button>
-                @else
-                    <div></div>
-                @endif
-                @if($currentStep < 3)
-                    <button wire:click="goToStep({{ $currentStep + 1 }})" class="pr-btn pr-btn-pr">
-                        Continue
-                        <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14m-7-7l7 7-7 7"/></svg>
-                    </button>
-                @endif
-            </div>
-
-        </div>{{-- end left --}}
-
-        {{-- ── RIGHT SIDEBAR ── --}}
-        <div class="pr-sidebar">
-
-            {{-- Return Type + Refund Method --}}
-            <div class="pr-sc">
-                <div class="pr-sc-head">
-                    <div class="pr-sc-ttl">Return Type</div>
-                </div>
-                <div class="pr-sc-body">
-                    <div class="pr-seg">
-                        <button type="button" wire:click="$set('isExchange', false)"
-                                class="pr-seg-btn {{ !$isExchange ? 'on' : '' }}">
-                            <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" style="display:inline;vertical-align:middle;margin-right:4px"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-                            Refund
-                        </button>
-                        <button type="button" wire:click="$set('isExchange', true)"
-                                class="pr-seg-btn {{ $isExchange ? 'on' : '' }}">
-                            <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" style="display:inline;vertical-align:middle;margin-right:4px"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"/></svg>
-                            Exchange
-                        </button>
-                    </div>
-
-                    @if(!$isExchange)
-                        <div class="pr-mth-lbl">Refund Method</div>
-                        <div class="pr-mth-seg">
+                        <div class="pr-choices">
                             @foreach($this->refundMethodOptions as $val => $opt)
-                                <button type="button"
-                                        wire:click="$set('refundMethod', '{{ $val }}')"
-                                        class="pr-mth-btn {{ $refundMethod === $val ? 'on' : '' }}"
-                                        @if($opt['paid_with']) title="The customer paid this way" @endif>
-                                    {{ $opt['label'] }}@if($opt['paid_with']) ✓@endif
+                                <button type="button" class="pr-choice {{ $refundMethod === $val ? 'on' : '' }}" wire:click="$set('refundMethod', '{{ $val }}')">
+                                    <span class="pr-radio"></span>
+                                    <span class="pr-choice-ttl">{{ $opt['label'] }}@if($opt['paid_with'])<span class="pr-tag">Paid this way</span>@endif</span>
                                 </button>
                             @endforeach
                             @if($this->creditRefundAvailable > 0)
-                                <button type="button"
-                                        wire:click="$set('refundMethod', 'credit_balance')"
-                                        class="pr-mth-btn {{ $refundMethod === 'credit_balance' ? 'on' : '' }}"
-                                        title="Take the refund off what the customer owes this shop instead of paying it out">
-                                    Reduce debt
+                                <button type="button" class="pr-choice {{ $refundMethod === 'credit_balance' ? 'on' : '' }}" wire:click="$set('refundMethod', 'credit_balance')">
+                                    <span class="pr-radio"></span>
+                                    <span>
+                                        <span class="pr-choice-ttl">Reduce debt</span>
+                                        <span class="pr-choice-sub" style="display:block">Take it off the {{ number_format($this->creditRefundAvailable) }} RWF the customer owes this shop. No money is paid out.</span>
+                                    </span>
                                 </button>
                             @endif
                         </div>
-                        @if($this->creditRefundAvailable > 0)
-                            <div style="font-size:12px;color:var(--text-dim);margin-top:6px">
-                                This sale was on credit — the customer owes this shop {{ number_format($this->creditRefundAvailable) }} RWF.
-                            </div>
-                        @endif
-                        @error('refundMethod') <div style="font-size:12px;color:var(--red);margin-top:6px">{{ $message }}</div> @enderror
-                    @endif
+                        @error('refundMethod') <div class="pr-err">{{ $message }}</div> @enderror
+                    </div>
                 </div>
-            </div>
+            @endif
 
-            {{-- Summary --}}
-            <div class="pr-sc">
-                <div class="pr-sc-head">
-                    <div class="pr-sc-ttl">Summary</div>
-                </div>
-                <div class="pr-sc-body">
-
-                    @if($linkedSale)
-                        <div class="pr-sale-strip">
-                            <div>
-                                <div style="font-size:13px;font-weight:700;font-family:var(--mono)">{{ $linkedSale->sale_number }}</div>
-                                <div style="font-size:11px;color:var(--text-dim);margin-top:2px">{{ $linkedSale->sale_date->format('d M Y') }}</div>
-                            </div>
-                            <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" style="color:var(--text-dim);flex-shrink:0"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
-                        </div>
-                    @endif
-
-                    @php
-                        $sumItems   = $totals['rows'];
-                        $sumQty     = $totals['pieces'];
-                        $sumDamaged = $totals['damaged'];
-                        $sumGood    = $totals['good'];
-                        $sumRefund  = $isExchange ? 0 : $totals['refund'];
-                    @endphp
-
-                    @if($sumItems > 0)
-
-                        <div class="pr-d-row">
-                            <span class="pr-d-lbl">Products</span>
-                            <span class="pr-d-val">{{ $sumItems }}</span>
-                        </div>
-                        <div class="pr-d-row">
-                            <span class="pr-d-lbl">Pieces coming back</span>
-                            <span class="pr-d-val">{{ $sumQty }}</span>
-                        </div>
-                        @if($sumDamaged > 0)
-                            <div class="pr-d-row">
-                                <span class="pr-d-lbl">Damaged pieces</span>
-                                <span class="pr-d-val" style="color:var(--red)">{{ $sumDamaged }}</span>
-                            </div>
-                        @endif
-                        <div class="pr-d-row">
-                            <span class="pr-d-lbl">Type</span>
-                            <span class="pr-d-val">{{ $isExchange ? 'Exchange' : 'Refund' }}</span>
-                        </div>
-                        @if(!$isExchange)
-                            <div class="pr-d-row">
-                                <span class="pr-d-lbl">Method</span>
-                                <span class="pr-d-val">{{ $refundMethod === 'credit_balance' ? 'Reduce customer debt' : ucwords(str_replace('_', ' ', $refundMethod)) }}</span>
-                            </div>
-                        @endif
-
-                        @if($sumGood > 0 || $sumDamaged > 0)
-                            <div style="padding:10px 0;border-top:1px solid var(--border);margin-top:4px">
-                                @if($sumGood > 0)
-                                    <div style="display:flex;align-items:center;gap:6px;font-size:11px;font-weight:600;color:var(--green);padding:3px 0">
-                                        <svg width="10" height="10" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="3"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
-                                        {{ $sumGood }} {{ $sumGood === 1 ? 'piece' : 'pieces' }} back to stock
-                                    </div>
-                                @endif
-                                @if($sumDamaged > 0)
-                                    <div style="display:flex;align-items:center;gap:6px;font-size:11px;font-weight:600;color:var(--red);padding:3px 0">
-                                        <svg width="10" height="10" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="3"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
-                                        {{ $sumDamaged }} {{ $sumDamaged === 1 ? 'piece' : 'pieces' }} to Damaged Goods
-                                    </div>
-                                @endif
-                            </div>
-                        @endif
-
-                        @if(!$isExchange && $sumRefund > 0)
-                            <div class="pr-ref-total">
-                                <div class="pr-ref-lbl">Estimated Refund</div>
-                                <div class="pr-ref-amt">{{ number_format($sumRefund) }} <span style="font-size:14px;font-weight:500;color:var(--text-dim)">RWF</span></div>
-                            </div>
-                        @endif
-
-                        @if($this->holdNotice)
-                            <div class="pr-ref-warn" style="align-items:flex-start;line-height:1.45;margin:10px 0 0">
-                                <svg width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" style="flex-shrink:0;margin-top:2px"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-1.964-1.333-2.732 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
-                                <span>{{ $this->holdNotice }}</span>
-                            </div>
-                        @endif
-
-                    @else
-                        <div style="text-align:center;padding:24px 0;color:var(--text-dim);font-size:13px">
-                            Choose what comes back to see the summary
-                        </div>
-                    @endif
-
-                    @if($currentStep === 3)
-                        <div style="margin-top:14px;padding-top:14px;border-top:1px solid var(--border)">
-                            @if(!$showConfirmation)
-                                <button wire:click="confirmSubmit" class="pr-btn pr-btn-pr" style="width:100%;padding:12px;font-size:14px">
-                                    Review &amp; Submit
-                                </button>
-                            @else
-                                <div class="pr-confirm">
-                                    <div class="pr-conf-ttl">{{ $this->holdNotice ? 'Send this return to the owner?' : 'Confirm this return?' }}</div>
-                                    <div class="pr-conf-sub">
-                                        {{ $isExchange ? 'Exchange' : 'Refund' }} · {{ $sumQty }} {{ $sumQty === 1 ? 'piece' : 'pieces' }}
-                                        @if(!$isExchange && $sumRefund > 0)
-                                            · {{ number_format($sumRefund) }} RWF
-                                        @endif
-                                    </div>
-                                </div>
-                                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-                                    <button wire:click="cancelSubmit" class="pr-btn pr-btn-gh" style="padding:10px">Cancel</button>
-                                    <button wire:click="submitReturn"
-                                            wire:loading.attr="disabled"
-                                            wire:target="submitReturn"
-                                            class="pr-btn pr-btn-gr"
-                                            style="padding:10px">
-                                        <span wire:loading.remove wire:target="submitReturn">Confirm</span>
-                                        <span wire:loading wire:target="submitReturn" style="display:none">Processing…</span>
+            {{-- ── 4 · Replacement ── --}}
+            @if($step === 4 && $isExchange)
+                <div class="pr-card" x-data="{ open: false, key: null, forName: '', q: '',
+                        show(k, n) { this.key = k; this.forName = n; this.q = ''; this.open = true; $nextTick(() => this.$refs.q && this.$refs.q.focus()) },
+                        hit(t) { return !this.q.trim() || t.includes(this.q.trim().toLowerCase()) } }">
+                    <div class="pr-card-head">
+                        <div class="pr-card-ttl">What does the customer take instead?</div>
+                        <div class="pr-card-sub">Same value as what comes back. Opened boxes are used first.</div>
+                    </div>
+                    <div class="pr-card-body">
+                        @if($this->shopWarehouse)
+                            <div class="pr-field">
+                                <label class="pr-lbl">Give it from</label>
+                                <div class="pr-choices">
+                                    <button type="button" class="pr-choice {{ $replacementSource === 'shop' ? 'on' : '' }}" wire:click="$set('replacementSource','shop')">
+                                        <span class="pr-radio"></span><span class="pr-choice-ttl">This shop</span>
+                                    </button>
+                                    <button type="button" class="pr-choice {{ $replacementSource === 'warehouse' ? 'on' : '' }}" wire:click="$set('replacementSource','warehouse')">
+                                        <span class="pr-radio"></span>
+                                        <span>
+                                            <span class="pr-choice-ttl">{{ $this->shopWarehouse->name }}</span>
+                                            <span class="pr-choice-sub" style="display:block">Handed over by the warehouse, with a signature.</span>
+                                        </span>
                                     </button>
                                 </div>
+                            </div>
+                        @endif
+
+                        @foreach($picks as $pk => $pick)
+                            @php
+                                $pg  = $groups[$pk] ?? null;
+                                $sel = $options[$pick['replacement_product_id'] ?? 0] ?? null;
+                            @endphp
+                            @continue(!$pg)
+                            <div class="pr-repl {{ $sel ? '' : 'missing' }}" wire:key="repl-{{ $pk }}">
+                                <div class="pr-repl-for">In place of {{ $pg['name'] }} · {{ $pickText($pick) }}</div>
+                                <div class="pr-repl-row">
+                                    <div style="min-width:0">
+                                        @if($sel)
+                                            <div class="pr-repl-name">{{ $sel['name'] }}</div>
+                                            <div class="pr-stock">{{ $stockText($sel) }}</div>
+                                            @if(count($sel['opened']))
+                                                <div>@foreach(array_slice($sel['opened'], 0, 6) as $pcs)<span class="pr-chip">{{ $pcs }} pcs</span>@endforeach @if(count($sel['opened']) > 6)<span class="pr-hint">+{{ count($sel['opened']) - 6 }} more</span>@endif</div>
+                                            @endif
+                                        @else
+                                            <div class="pr-hint" style="color:var(--amber);font-weight:600">Not chosen yet</div>
+                                        @endif
+                                    </div>
+                                    <button type="button" class="pr-btn {{ $sel ? 'pr-btn-gh' : 'pr-btn-pr' }}" x-on:click="show(@js($pk), @js($pg['name']))">{{ $sel ? 'Change' : 'Choose' }}</button>
+                                </div>
+                            </div>
+                        @endforeach
+
+                        @if($replacementSource === 'warehouse' && $this->shopWarehouse)
+                            <div class="pr-field" style="margin-top:16px">
+                                <label class="pr-lbl">How the customer gets it</label>
+                                <div class="pr-choices">
+                                    <button type="button" class="pr-choice {{ $fulfillmentMethod === 'pickup' ? 'on' : '' }}" wire:click="$set('fulfillmentMethod','pickup')">
+                                        <span class="pr-radio"></span><span class="pr-choice-ttl">Pickup at the warehouse</span>
+                                    </button>
+                                    <button type="button" class="pr-choice {{ $fulfillmentMethod === 'transporter' ? 'on' : '' }}" wire:click="$set('fulfillmentMethod','transporter')">
+                                        <span class="pr-radio"></span><span class="pr-choice-ttl">Transporter</span>
+                                    </button>
+                                </div>
+                            </div>
+                            @if($fulfillmentMethod === 'transporter')
+                                <div class="pr-field">
+                                    <label class="pr-lbl">Transporter <span>*</span></label>
+                                    <select wire:model.live="fulfillmentTransporterId" class="pr-inp">
+                                        <option value="">Choose a transporter…</option>
+                                        @foreach($this->transporters as $t)
+                                            <option value="{{ $t->id }}">{{ $t->name }}{{ $t->company_name ? ' (' . $t->company_name . ')' : '' }}</option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                            @endif
+                            <div class="pr-field" style="margin-bottom:0">
+                                <label class="pr-lbl">Note for the warehouse</label>
+                                <input type="text" wire:model.blur="fulfillmentNotes" class="pr-inp" placeholder="Optional">
+                                <div class="pr-hint" style="margin-top:6px">Give the customer the pickup code shown after saving.</div>
+                            </div>
+                        @endif
+                    </div>
+
+                    {{-- Product picker: sealed boxes, opened boxes and the pieces in each --}}
+                    <div class="m-sheet-overlay" x-show="open" x-cloak x-on:click="open = false"></div>
+                    <div class="m-sheet" x-show="open" x-cloak role="dialog" aria-modal="true" x-on:keydown.escape.window="open = false">
+                        <div class="m-sheet-handle"></div>
+                        <div class="m-sheet-head">
+                            <div style="min-width:0">
+                                <h2 class="m-sheet-title">Choose the replacement</h2>
+                                <div class="pr-hint" x-text="'In place of ' + forName"></div>
+                            </div>
+                            <button type="button" class="pr-x m-tap" x-on:click="open = false" aria-label="Close">✕</button>
+                        </div>
+                        <div class="m-sheet-body" style="padding-top:0">
+                            <div style="position:sticky;top:0;background:var(--surface);padding:10px 0;z-index:1">
+                                <input type="text" x-ref="q" x-model="q" class="pr-inp" placeholder="Search product or SKU…">
+                            </div>
+                            @if($options->isEmpty())
+                                <div class="pr-empty">Nothing in stock {{ $replacementSource === 'warehouse' ? 'at the warehouse' : 'at this shop' }}.</div>
+                            @else
+                                <div class="pr-list">
+                                    @foreach($options as $o)
+                                        <button type="button" class="pr-opt" wire:key="opt-{{ $replacementSource }}-{{ $o['id'] }}"
+                                                x-show="hit(@js(mb_strtolower($o['name'] . ' ' . $o['sku'])))"
+                                                :class="key && $wire.picks[key] && $wire.picks[key].replacement_product_id == {{ $o['id'] }} ? 'on' : ''"
+                                                x-on:click="$wire.chooseReplacement(key, {{ $o['id'] }}); open = false">
+                                            <div class="pr-opt-name">{{ $o['name'] }}</div>
+                                            <div class="pr-stock">
+                                                @if($o['sealed'] > 0)
+                                                    <b>{{ $o['sealed'] }}</b> sealed {{ $o['sealed'] === 1 ? 'box' : 'boxes' }} of {{ $o['ipb'] }} pcs
+                                                @else
+                                                    No sealed box
+                                                @endif
+                                                @if(count($o['opened']))
+                                                    · <b>{{ count($o['opened']) }}</b> opened {{ count($o['opened']) === 1 ? 'box' : 'boxes' }}
+                                                @endif
+                                            </div>
+                                            @if(count($o['opened']))
+                                                <div>@foreach(array_slice($o['opened'], 0, 6) as $pcs)<span class="pr-chip">{{ $pcs }} pcs</span>@endforeach @if(count($o['opened']) > 6)<span class="pr-hint">+{{ count($o['opened']) - 6 }} more</span>@endif</div>
+                                            @endif
+                                        </button>
+                                    @endforeach
+                                </div>
                             @endif
                         </div>
-                    @endif
+                    </div>
+                </div>
+            @endif
 
+            {{-- ── 5 · Customer & reason ── --}}
+            @if($step === 5)
+                <div class="pr-card">
+                    <div class="pr-card-head">
+                        <div class="pr-card-ttl">Why does it come back?</div>
+                    </div>
+                    <div class="pr-card-body">
+                        <div class="pr-choices" style="margin-bottom:18px">
+                            @foreach($returnReasons as $reasonCase)
+                                <button type="button" class="pr-choice {{ $reason === $reasonCase->value ? 'on' : '' }}" wire:click="$set('reason', '{{ $reasonCase->value }}')" style="padding:12px 14px">
+                                    <span class="pr-radio"></span><span class="pr-choice-ttl" style="font-size:13px">{{ $reasonCase->label() }}</span>
+                                </button>
+                            @endforeach
+                        </div>
+                        <div class="pr-2col">
+                            <div>
+                                <label class="pr-lbl">Customer name</label>
+                                <input type="text" wire:model.blur="customerName" placeholder="Optional" class="pr-inp">
+                            </div>
+                            <div>
+                                <label class="pr-lbl">Phone</label>
+                                <input type="tel" wire:model.blur="customerPhone" placeholder="Optional" class="pr-inp">
+                            </div>
+                        </div>
+                        <div class="pr-field" style="margin-bottom:0">
+                            <label class="pr-lbl">Notes</label>
+                            <textarea wire:model.blur="notes" rows="3" placeholder="Optional" class="pr-inp" style="resize:vertical"></textarea>
+                        </div>
+                    </div>
+                </div>
+            @endif
+
+            {{-- ── 6 · Review ── --}}
+            @if($step === 6)
+                <div class="pr-card">
+                    <div class="pr-card-head">
+                        <div class="pr-card-ttl">Check and confirm</div>
+                        <div class="pr-card-sub">Nothing is saved until you confirm.</div>
+                    </div>
+                    <div class="pr-card-body">
+                        @if($this->holdNotice)
+                            <div class="pr-al amber">{{ $this->holdNotice }}</div>
+                        @endif
+
+                        <div class="pr-rv">
+                            <div class="pr-rv-head"><span class="pr-rv-ttl">Coming back</span><button type="button" class="pr-chg-btn" wire:click="goToStep(2)">Edit</button></div>
+                            @foreach($picks as $pk => $pick)
+                                @php $pg = $groups[$pk] ?? null; @endphp
+                                @continue(!$pg)
+                                <div class="pr-rv-line">
+                                    <span><b>{{ $pg['name'] }}</b> · {{ $pickText($pick) }}
+                                        @if($pick['damaged'] > 0)
+                                            · <span style="color:var(--red)">{{ $plural($pick['damaged'], 'piece', 'pieces') }} damaged</span>
+                                        @endif
+                                    </span>
+                                    @if(!$isExchange)<span class="pr-rv-val">{{ number_format($totals['by_row'][$pk] ?? 0) }}</span>@endif
+                                </div>
+                            @endforeach
+                            <div class="pr-hint" style="margin-top:6px">Returned pieces wait under Damaged Goods until someone decides: back in stock, sell as is, or dismiss.</div>
+                        </div>
+
+                        @if($isExchange)
+                            <div class="pr-rv">
+                                <div class="pr-rv-head"><span class="pr-rv-ttl">Exchange for</span><button type="button" class="pr-chg-btn" wire:click="goToStep(4)">Edit</button></div>
+                                @foreach($picks as $pk => $pick)
+                                    @php $sel = $options[$pick['replacement_product_id'] ?? 0] ?? null; $pg = $groups[$pk] ?? null; @endphp
+                                    @continue(!$pg)
+                                    <div class="pr-rv-line"><span>{{ $pg['name'] }} →</span><b>{{ $sel['name'] ?? '—' }}</b></div>
+                                @endforeach
+                                <div class="pr-rv-line">
+                                    <span>Given from</span>
+                                    <b>{{ $replacementSource === 'warehouse' && $this->shopWarehouse
+                                        ? $this->shopWarehouse->name . ' · ' . ($fulfillmentMethod === 'transporter' ? 'transporter' : 'pickup')
+                                        : 'This shop' }}</b>
+                                </div>
+                            </div>
+                        @else
+                            <div class="pr-rv">
+                                <div class="pr-rv-head"><span class="pr-rv-ttl">Refund</span><button type="button" class="pr-chg-btn" wire:click="goToStep(4)">Edit</button></div>
+                                <div class="pr-rv-line"><span>Method</span><b>{{ $methodLabel }}</b></div>
+                                <div class="pr-rv-line"><span>Amount (estimate)</span><span class="pr-rv-val" style="color:var(--green)">{{ number_format($sumRefund) }} RWF</span></div>
+                            </div>
+                        @endif
+
+                        <div class="pr-rv">
+                            <div class="pr-rv-head"><span class="pr-rv-ttl">Customer & reason</span><button type="button" class="pr-chg-btn" wire:click="goToStep(5)">Edit</button></div>
+                            <div class="pr-rv-line"><span>Reason</span><b>{{ \App\Enums\ReturnReason::tryFrom($reason)?->label() ?? $reason }}</b></div>
+                            <div class="pr-rv-line"><span>Customer</span><b>{{ trim($customerName) !== '' ? $customerName : 'Walk-in' }}{{ trim($customerPhone) !== '' ? ' · ' . $customerPhone : '' }}</b></div>
+                            @if(trim((string) $notes) !== '')
+                                <div class="pr-rv-line"><span>Notes</span><span style="text-align:right">{{ $notes }}</span></div>
+                            @endif
+                        </div>
+                    </div>
+                </div>
+            @endif
+
+        </div>
+
+        {{-- Summary (wide screens) --}}
+        <div class="pr-side">
+            <div class="pr-sc">
+                <div class="pr-sc-head">Summary</div>
+                <div class="pr-sc-body">
+                    @if($totals['rows'] > 0)
+                        <div class="pr-d-row"><span class="pr-d-lbl">Products</span><span class="pr-d-val">{{ $totals['rows'] }}</span></div>
+                        <div class="pr-d-row"><span class="pr-d-lbl">Pieces coming back</span><span class="pr-d-val">{{ number_format($sumPieces) }}</span></div>
+                        @if($totals['damaged'] > 0)
+                            <div class="pr-d-row"><span class="pr-d-lbl">Damaged pieces</span><span class="pr-d-val" style="color:var(--red)">{{ number_format($totals['damaged']) }}</span></div>
+                        @endif
+                        @if($step > 3)
+                            <div class="pr-d-row"><span class="pr-d-lbl">Type</span><span class="pr-d-val">{{ $isExchange ? 'Exchange' : 'Refund · ' . $methodLabel }}</span></div>
+                        @endif
+                        @if(!$isExchange && $sumRefund > 0)
+                            <div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border)">
+                                <div class="pr-d-lbl" style="font-size:11px">Refund (estimate)</div>
+                                <div class="pr-ref-amt">{{ number_format($sumRefund) }} <span style="font-size:13px;font-weight:500;color:var(--text-dim)">RWF</span></div>
+                            </div>
+                        @endif
+                        @if($this->holdNotice)
+                            <div class="pr-al amber" style="margin:12px 0 0">{{ $this->holdNotice }}</div>
+                        @endif
+                    @else
+                        <div class="pr-hint" style="text-align:center;padding:16px 0">Choose what comes back to see the summary.</div>
+                    @endif
                 </div>
             </div>
+        </div>
+    </div>
 
-        </div>{{-- end sidebar --}}
-
-    </div>{{-- end grid --}}
+    {{-- Bottom bar: where you are, the total, and the next move --}}
+    <div class="pr-bar">
+        <div class="pr-bar-info">
+            @if($totals['rows'] > 0)
+                <div class="pr-bar-main">{{ $isExchange ? $plural($sumPieces, 'piece', 'pieces') : number_format($sumRefund) . ' RWF' }}</div>
+                <div class="pr-bar-sub">{{ $isExchange ? 'Exchange' : $plural($sumPieces, 'piece', 'pieces') . ' back' }}{{ $this->holdNotice ? ' · needs the owner' : '' }}</div>
+            @else
+                <div class="pr-bar-sub">{{ $step === 1 ? 'Choose a sale to start' : 'Nothing chosen yet' }}</div>
+            @endif
+        </div>
+        <div class="pr-bar-btns">
+            @if($step > 1)
+                <button type="button" class="pr-btn pr-btn-gh" wire:click="previousStep">Back</button>
+            @endif
+            @if($step === 6)
+                <button type="button" class="pr-btn pr-btn-gr" wire:click="submitReturn" wire:loading.attr="disabled" wire:target="submitReturn">
+                    <span wire:loading.remove wire:target="submitReturn">{{ $this->holdNotice ? 'Send to the owner' : 'Confirm return' }}</span>
+                    <span wire:loading wire:target="submitReturn" style="display:none">Saving…</span>
+                </button>
+            @elseif($step > 1)
+                <button type="button" class="pr-btn pr-btn-pr" wire:click="nextStep" @disabled($step === 2 && count($picks) === 0)>
+                    Continue
+                    <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14m-7-7l7 7-7 7"/></svg>
+                </button>
+            @endif
+        </div>
+    </div>
 
     @endif
 
