@@ -58,6 +58,8 @@
         ['Bank', $bankSales, $bankNote, null, false, 'var(--text)'],
         ['Credit', (int) $summary['total_sales_credit'], 'not yet collected', 'total_sales_credit', false, 'var(--amber)'],
         ['Credit repaid', (int) $summary['total_repayments'], 'earlier credit, not sales', 'total_repayments', false, 'var(--green)'],
+        ['Refunds', (int) ($summary['total_refunds'] ?? 0), ($summary['refunds_count'] ?? 0) . ' ' . \Illuminate\Support\Str::plural('return', $summary['refunds_count'] ?? 0) . ' approved', null, false, 'var(--red)'],
+        ['Net sales', (int) ($summary['net_sales'] ?? $summary['total_sales']), 'sales − refunds', null, false, 'var(--text)'],
         ['Expenses', (int) $summary['total_expenses'], null, 'total_expenses', true, 'var(--red)'],
         ['Owner withdrawals', (int) $summary['total_withdrawals'], 'not a running cost', null, false, 'var(--text)'],
         ['Cash difference', $cashDiffTotal, $cashDiffTotal === null ? 'no closed session' : 'counted − expected', null, false, $vcol($cashDiffTotal)],

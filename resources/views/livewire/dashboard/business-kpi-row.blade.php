@@ -56,11 +56,14 @@ $periodLabel = match($period ?? 'today') {
           <path stroke-linecap="round" stroke-linejoin="round" d="M16 8v8M12 11v5M8 14v2M4 20h16a2 2 0 002-2V6a2 2 0 00-2-2H4a2 2 0 00-2 2v12a2 2 0 002 2z"/>
         </svg>
       </div>
-      <span class="kpi5-label">Total Revenue</span>
+      <span class="kpi5-label">{{ ($sales['refunds'] ?? 0) > 0 ? 'Net Revenue' : 'Total Revenue' }}</span>
     </div>
     <div style="margin-bottom:14px">
       <span class="kpi5-value">{{ number_format($sales['current'] ?? 0) }}</span>
       <span class="kpi5-unit"> RWF</span>
+      @if(($sales['refunds'] ?? 0) > 0)
+      <div class="kpi5-period" style="margin-top:2px" title="Sales {{ number_format($sales['gross']) }} RWF, refunds {{ number_format($sales['refunds']) }} RWF">{{ number_format($sales['gross']) }} sales − {{ number_format($sales['refunds']) }} refunds</div>
+      @endif
     </div>
     <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:8px">
       <div>

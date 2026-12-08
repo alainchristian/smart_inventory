@@ -54,9 +54,12 @@ class TopShops extends Component
                 DB::raw('COUNT(sales.id) as transaction_count')
             )
             ->groupBy('shops.id', 'shops.name')
-            ->orderByDesc('total_sales')
-            ->limit(5)
             ->get();
+
+        // Ranked on net sales: refunds approved in the period come off each shop
+        $refunds   = app(\App\Services\Returns\RefundFigures::class)->byShop(null, $start, $end);
+        $shopSales = $shopSales->each(fn ($s) => $s->total_sales = (int) $s->total_sales - (int) ($refunds[$s->id] ?? 0))
+            ->sortByDesc('total_sales')->take(5)->values();
 
         // Include shops with 0 sales if fewer than 5 shops have sales
         if ($shopSales->count() < 5) {

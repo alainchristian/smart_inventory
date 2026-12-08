@@ -601,6 +601,9 @@ class DailySessionService
             ->whereBetween('returns.processed_at', [$start, $end])
             ->whereNull('returns.deleted_at')
             ->where('returns.is_exchange', false)
+            // Only refunds that happened (approved): a held return moves nothing yet
+            ->whereNotNull('returns.effects_applied_at')
+            ->where('returns.refund_amount', '>', 0)
             ->orderBy('returns.processed_at')
             ->select(
                 'returns.processed_at as date',
@@ -682,9 +685,18 @@ class DailySessionService
             ->whereNull('sales.voided_at')
             ->whereNull('sales.deleted_at')
             ->whereBetween('sales.sale_date', [$start, $end])
-            ->sum(DB::raw('products.purchase_price * sale_items.quantity_sold'));
+            // Damaged-clearance lines cost nothing here: the loss was booked when the damage was recorded
+            ->sum(DB::raw('CASE WHEN sale_items.damaged_good_id IS NOT NULL THEN 0 ELSE products.purchase_price END * sale_items.quantity_sold'));
 
-        $grossProfit = (int) ($saleTotals->total ?? 0) - $totalCogs;
+        // Refunds are transactions of the day they are approved: they come off
+        // sales, and the goods that went back into stock give their cost back.
+        $totalRefunds   = (int) $refundsDetailed->sum('amount');
+        $refundsCredit  = (int) $refundsDetailed->where('method', 'credit_balance')->sum('amount');
+        $refundCostBack = app(\App\Services\Returns\RefundFigures::class)->costBack($shopId, $start, $end);
+        $netSales       = (int) ($saleTotals->total ?? 0) - $totalRefunds;
+        $totalCogs     -= $refundCostBack;
+
+        $grossProfit = $netSales - $totalCogs;
 
         return [
             'total_sales_cash'          => (int) ($saleTotals->cash          ?? 0),
@@ -761,7 +773,14 @@ class DailySessionService
             'bank_deposits_from_cash'  => (int) $depositsDetailed->where('source', 'cash')->sum('amount'),
             'bank_deposits_from_momo'  => (int) $depositsDetailed->where('source', 'mobile_money')->sum('amount'),
             'bank_deposits_detailed'   => $bankDepositsDetailed,
-            'total_refunds'            => (int) $refundsDetailed->sum('amount'),
+            'total_refunds'            => $totalRefunds,
+            // Refunds paid out in money (cash / MoMo / card / bank); "Reduce debt" refunds move none
+            'total_refunds_money'      => $totalRefunds - $refundsCredit,
+            'total_refunds_credit'     => $refundsCredit,
+            'refunds_count'            => $refundsDetailed->count(),
+            // Sales minus refunds approved in the period
+            'net_sales'                => $netSales,
+            'refunds_cost_back'        => $refundCostBack,
             'total_refunds_cash'       => (int) $refundsDetailed->filter(fn ($r) => $r->method === 'cash')->sum('amount'),
             'refunds_detailed'         => $refundsDetailed,
         ];

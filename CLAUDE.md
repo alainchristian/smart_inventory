@@ -3155,3 +3155,40 @@ Owner decision "Discount Sale" on a damaged-goods record now means clearance.
   (no quotes needed, those strings are single-quoted PHP). New cost-based SQL must do the same.
 Tests: `ShortBoxTest` (clearance cases).
 Tests: `tests/Feature/Sales/ShortBoxTest.php`, exchange case in `ReturnFlowTest`.
+
+---
+
+## Refunds count in every money module (2026-12-08, user)
+
+A refund is a transaction of the day it is **approved**: it comes off sales
+everywhere money is counted, and the goods that went back into stock give their
+cost back. A held return counts nowhere until approved; a rejected one never.
+- **One source: `App\Services\Returns\RefundFigures`.** "A refund" = return not
+  deleted, not an exchange, `effects_applied_at` set, `refund_amount > 0`, dated
+  by `processed_at` (= approval time). Methods: `total` / `summary` / `byMethod`
+  (credit_balance → `credit`, "Reduce debt", which moves no money) / `byShop` /
+  `byLocal` / `byLocalDetailed` / `byProduct` / `costBack` / `rows` (negative
+  transaction rows) / `forSales` (per-sale refunded amount, for the
+  "Partly returned / Returned" tag). `approved()` / `approvedItems()` +
+  `COST_BACK_SQL` are window-free builders for one-query window sums.
+  **New money code must use it; don't query `returns` for money directly.**
+- Net sales = sales − refunds. Gross profit = net sales − (cost of sold goods −
+  cost back). Money figures (drawer, MoMo, bank) subtract only money refunds.
+- Wired into: Daily Report (screen, print, PDF: Refunds + Net Sales rows, Balance
+  takes money refunds off; `computeRangeSummary` keys `net_sales`,
+  `total_refunds_money`, `total_refunds_credit`, `refunds_count`,
+  `refunds_cost_back`; its refund list now skips held returns), Sales Analytics
+  (KPIs, trend, scorecard, shops, payment mix, recent transactions with refund
+  rows; cache keys `_v2_`), Finance analytics (income statement, net operating
+  result), Finance Overview (table refunds = every approved refund that business
+  day; COGS by local date, less cost back), Daily Close report (operating profit),
+  owner dashboard widgets (KPI row, trend, insights, top shops, category, recent
+  transactions, cash position), shop dashboard (Net Sales card), Sales History
+  (Net Revenue + status tag), owner sale detail (tag + refund banner), Payment
+  Methods report, custom-report Revenue metric (Refunds / Net of refunds stats).
+- Fixed along the way: several modules dated returns by `created_at`, counted
+  held / "reduce debt" returns as cash out, or (Finance Overview, dashboard
+  margin) ignored the clearance-costs-nothing rule.
+- Dashboard KPI row is now 18 queries (cap 19 in `DashboardWidgetsRenderTest`);
+  Daily Report single-shop day 23 (`DailyReportDataTest`).
+Tests: `tests/Feature/Returns/RefundEverywhereTest.php`.

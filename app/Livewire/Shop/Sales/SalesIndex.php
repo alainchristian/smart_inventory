@@ -157,6 +157,16 @@ class SalesIndex extends Component
 
         $summaryCredit = (int) (clone $sumBase)->where('has_credit', true)->sum('credit_amount');
 
+        // Refunds approved in the period come off revenue. Only on "All": a refund
+        // doesn't belong to one payment filter (and "All time" has no window).
+        $refundFigures = app(\App\Services\Returns\RefundFigures::class);
+        $summaryRefunds = $this->paymentFilter === 'all'
+            ? ($from && $to ? $refundFigures->total($this->shopId, $from, $to) : (int) $refundFigures->approved($this->shopId)->sum('returns.refund_amount'))
+            : 0;
+
+        // Which of the listed sales were refunded, fully or in part
+        $saleRefunds = $refundFigures->forSales($sales->pluck('id')->all());
+
         // One full-box sale line = one box; loose lines (pieces / packs) are
         // counted in pieces — counting every line as a box overstated boxes.
         $itemTotals = (clone $sumBase)
@@ -185,7 +195,7 @@ class SalesIndex extends Component
 
         return view('livewire.shop.sales.sales-index', compact(
             'sales', 'totalFiltered',
-            'summaryTotal', 'summaryCount', 'summaryAvg', 'summaryCash', 'summaryCredit', 'summaryBoxes', 'summaryPieces',
+            'summaryTotal', 'summaryRefunds', 'saleRefunds', 'summaryCount', 'summaryAvg', 'summaryCash', 'summaryCredit', 'summaryBoxes', 'summaryPieces',
             'expandedSale', 'expandedGroupedItems', 'activePeriodLabel'
         ));
     }

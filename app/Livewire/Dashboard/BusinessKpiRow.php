@@ -20,6 +20,9 @@ class BusinessKpiRow extends Component
 {
     use ResolvesBusinessPeriod;
 
+    // Damaged-clearance lines cost nothing: the loss was booked when the damage was recorded
+    private const MARGIN_SQL = 'sale_items.line_total - (CASE WHEN sale_items.damaged_good_id IS NOT NULL THEN 0 ELSE products.purchase_price END * sale_items.quantity_sold)';
+
     public string  $period = 'today';
     public ?string $from   = null;
     public ?string $to     = null;
@@ -74,14 +77,19 @@ class BusinessKpiRow extends Component
         ];
 
         $rev = $this->windowSums(Sale::notVoided(), 'sale_date', 'total', $windows, countKey: 'current');
-        $current  = $rev['current'];
-        $previous = $rev['previous'];
+        // Refunds approved in each window come off its sales (net sales)
+        $ref = $this->windowSums($this->refunds()->approved(), 'returns.processed_at', 'returns.refund_amount', $windows);
+        $net = fn (string $k) => (float) $rev[$k] - (float) $ref[$k];
+        $current  = $net('current');
+        $previous = $net('previous');
 
         $this->sales = [
-            'today'   => $rev['today'],
-            'week'    => $rev['week'],
-            'month'   => $rev['month'],
+            'today'   => $net('today'),
+            'week'    => $net('week'),
+            'month'   => $net('month'),
             'current' => $current,
+            'gross'   => (float) $rev['current'],
+            'refunds' => (float) $ref['current'],
             'growth'  => $previous > 0 ? round((($current - $previous) / $previous) * 100, 1) : 0.0,
             'count'   => $rev['count'],
         ];
@@ -92,13 +100,16 @@ class BusinessKpiRow extends Component
         $margins = $this->windowSums(
             $this->marginQuery(),
             'sales.sale_date',
-            'sale_items.line_total - (products.purchase_price * sale_items.quantity_sold)',
+            self::MARGIN_SQL,
             $marginWindows
         );
-        $margin      = $margins['current'];
-        $todayMargin = $margins['today'];
-        $weekMargin  = $margins['week'];
-        $monthMargin = $margins['month'];
+        // After refunds: the refund comes off, the cost of goods back in stock comes back
+        $back = $this->windowSums($this->refunds()->approvedItems(), 'returns.processed_at', \App\Services\Returns\RefundFigures::COST_BACK_SQL, $marginWindows);
+        $after = fn (string $k) => (float) $margins[$k] - (float) $ref[$k] + (float) $back[$k];
+        $margin      = $after('current');
+        $todayMargin = $after('today');
+        $weekMargin  = $after('week');
+        $monthMargin = $after('month');
 
         $this->profit = [
             'today'        => $todayMargin,
@@ -197,6 +208,7 @@ class BusinessKpiRow extends Component
             'count'       => (int) $cr->owing,
         ];
 
+        $this->sparkRefunds     = null;
         $this->salesSparkline   = $this->generateSalesSparkline($start, $end);
         $this->profitSparkline  = $this->generateProfitSparkline($start, $end);
         $this->expenseSparkline = $this->generateExpenseSparkline($start, $end);
@@ -247,21 +259,36 @@ class BusinessKpiRow extends Component
         return array_slice($buckets, 0, 14);
     }
 
+    private ?array $sparkRefunds = null;
+
+    /** Refunds per sparkline bucket, shared by the sales and profit sparklines (one query). */
+    private function sparkRefunds(array $buckets): array
+    {
+        return $this->sparkRefunds ??= $this->windowSums($this->refunds()->approved(), 'returns.processed_at', 'returns.refund_amount', $buckets);
+    }
+
     private function generateSalesSparkline(Carbon $start, Carbon $end): array
     {
-        return $this->floats($this->windowSums(
-            Sale::notVoided(), 'sale_date', 'total', $this->sparkBuckets($start, $end)
-        ));
+        $buckets = $this->sparkBuckets($start, $end);
+        $sales   = $this->windowSums(Sale::notVoided(), 'sale_date', 'total', $buckets);
+        $refunds = $this->sparkRefunds($buckets);
+
+        return array_map(fn ($i) => (float) $sales[$i] - (float) $refunds[$i], array_keys($buckets));
     }
 
     private function generateProfitSparkline(Carbon $start, Carbon $end): array
     {
-        return $this->floats($this->windowSums(
-            $this->marginQuery(),
-            'sales.sale_date',
-            'sale_items.line_total - (products.purchase_price * sale_items.quantity_sold)',
-            $this->sparkBuckets($start, $end)
-        ));
+        $buckets = $this->sparkBuckets($start, $end);
+        $margins = $this->windowSums($this->marginQuery(), 'sales.sale_date', self::MARGIN_SQL, $buckets);
+        $refunds = $this->sparkRefunds($buckets);
+        $back    = $this->windowSums($this->refunds()->approvedItems(), 'returns.processed_at', \App\Services\Returns\RefundFigures::COST_BACK_SQL, $buckets);
+
+        return array_map(fn ($i) => (float) $margins[$i] - (float) $refunds[$i] + (float) $back[$i], array_keys($buckets));
+    }
+
+    private function refunds(): \App\Services\Returns\RefundFigures
+    {
+        return app(\App\Services\Returns\RefundFigures::class);
     }
 
     private function generateExpenseSparkline(Carbon $start, Carbon $end): array

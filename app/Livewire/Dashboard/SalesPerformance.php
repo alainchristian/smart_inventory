@@ -104,8 +104,24 @@ class SalesPerformance extends Component
             ->join('sales', 'sale_items.sale_id', '=', 'sales.id')
             ->whereNull('sales.voided_at')
             ->whereBetween('sales.sale_date', [$utcFrom, $utcTo])
-            ->selectRaw("{$itemKey} AS k, SUM(sale_items.line_total - (products.purchase_price * sale_items.quantity_sold)) AS v")
+            // Damaged-clearance lines cost nothing (loss booked when the damage was recorded)
+            ->selectRaw("{$itemKey} AS k, SUM(sale_items.line_total - (CASE WHEN sale_items.damaged_good_id IS NOT NULL THEN 0 ELSE products.purchase_price END * sale_items.quantity_sold)) AS v")
             ->groupBy('k')->pluck('v', 'k');
+
+        // Refunds are transactions of the bucket they were approved in: they come
+        // off revenue and profit, and the goods back in stock give their cost back
+        $refKey  = $bucketSql($this->localTs('returns.processed_at'));
+        $figures = app(\App\Services\Returns\RefundFigures::class);
+        $refunds = $figures->query(null, $utcFrom, $utcTo)
+            ->selectRaw("{$refKey} AS k, SUM(returns.refund_amount) AS v")
+            ->groupByRaw($refKey)->pluck('v', 'k');
+        $back    = $figures->approvedItems()->whereBetween('returns.processed_at', [$utcFrom, $utcTo])
+            ->selectRaw("{$refKey} AS k, SUM(" . \App\Services\Returns\RefundFigures::COST_BACK_SQL . ") AS v")
+            ->groupByRaw($refKey)->pluck('v', 'k');
+        foreach ($refunds as $k => $v) {
+            $rev[$k]    = (float) ($rev[$k] ?? 0) - (float) $v;
+            $profit[$k] = (float) ($profit[$k] ?? 0) - (float) $v + (float) ($back[$k] ?? 0);
+        }
 
         // session_date is already a local DATE
         $exp = DB::table('expenses')

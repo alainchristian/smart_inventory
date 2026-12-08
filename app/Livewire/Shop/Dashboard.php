@@ -141,8 +141,13 @@ class Dashboard extends Component
             ->whereBetween('sale_date', [$prevFrom, $prevTo])->sum('total');
         $prevTxn     = (int) Sale::notVoided()->where('shop_id', $shopId)
             ->whereBetween('sale_date', [$prevFrom, $prevTo])->count();
-        $prevReturns = (float) ReturnModel::where('shop_id', $shopId)
-            ->whereBetween('created_at', [$prevFrom, $prevTo])->sum('refund_amount');
+        // Refunds: approved returns, on the day they were approved (shared with every money module)
+        $refundFigures = app(\App\Services\Returns\RefundFigures::class);
+        $prevReturns   = (float) $refundFigures->total($shopId, $prevFrom, $prevTo);
+        $periodReturns = (float) $refundFigures->total($shopId, $from, $to);
+        $grossSales    = $totalSales;
+        $totalSales    = $grossSales - $periodReturns;   // net sales
+        $prevTotal    -= $prevReturns;
 
         $salesChange = $prevTotal > 0
             ? round((($totalSales - $prevTotal) / $prevTotal) * 100, 1)
@@ -152,8 +157,6 @@ class Dashboard extends Component
             : ($txnCount > 0 ? 100 : 0);
 
         // ── Returns ───────────────────────────────────────────────────
-        $periodReturns  = (float) ReturnModel::where('shop_id', $shopId)
-            ->whereBetween('created_at', [$from, $to])->sum('refund_amount');
         $returnsChange  = $prevReturns > 0
             ? round((($periodReturns - $prevReturns) / $prevReturns) * 100, 1) : 0;
 
@@ -190,8 +193,9 @@ class Dashboard extends Component
             ->whereBetween('sale_date', [$from, $to])
             ->with(['soldBy', 'items.product'])->orderBy('sale_date', 'desc')->limit(15)->get();
         $recentReturns = ReturnModel::where('shop_id', $shopId)
-            ->whereBetween('created_at', [$from, $to])
-            ->orderBy('created_at', 'desc')->limit(2)->get();
+            ->whereNotNull('effects_applied_at')
+            ->whereBetween('processed_at', [$from, $to])
+            ->orderBy('processed_at', 'desc')->limit(2)->get();
 
         // ── Top products ──────────────────────────────────────────────
         $topProducts = DB::table('sale_items')
@@ -246,9 +250,8 @@ class Dashboard extends Component
                 ->where('shop_id', $shopId)->whereBetween('sale_date', [$from, $to])
                 ->selectRaw($localHourOf('sale_date') . ' as h, COUNT(*) as txns')
                 ->groupByRaw('1')->get());
-            $retH = $hourly(DB::table('returns')->where('shop_id', $shopId)
-                ->whereBetween('created_at', [$from, $to])
-                ->selectRaw($localHourOf('created_at') . ' as h, SUM(refund_amount) as total')
+            $retH = $hourly($refundFigures->query($shopId, $from, $to)
+                ->selectRaw($localHourOf('returns.processed_at') . ' as h, SUM(returns.refund_amount) as total')
                 ->groupByRaw('1')->get());
             // Boxes received into this shop (Box::moveTo() logs a 'transfer' movement to this location)
             $stkH = $hourly(DB::table('box_movements')->where('movement_type', 'transfer')
@@ -284,10 +287,8 @@ class Dashboard extends Component
                 ->groupByRaw('1')
                 ->get()->keyBy('d');
 
-            $returnsByDay = DB::table('returns')
-                ->where('shop_id', $shopId)
-                ->whereBetween('created_at', [$from, $to])
-                ->selectRaw($localDayOf('created_at') . ' as d, SUM(refund_amount) as total')
+            $returnsByDay = $refundFigures->query($shopId, $from, $to)
+                ->selectRaw($localDayOf('returns.processed_at') . ' as d, SUM(returns.refund_amount) as total')
                 ->groupByRaw('1')
                 ->get()->keyBy('d');
 
@@ -317,7 +318,7 @@ class Dashboard extends Component
                     $rets += (float) ($returnsByDay[$dk]->total    ?? 0);
                     $stk  += (int)   ($stockByDay[$dk]->boxes      ?? 0);
                 }
-                $sparklineSales[]   = $rev;
+                $sparklineSales[]   = $rev - $rets;   // net, like the card
                 $sparklineTxns[]    = $txns;
                 $sparklineReturns[] = $rets;
                 $sparklineStock[]   = $stk;
@@ -366,7 +367,8 @@ class Dashboard extends Component
         $cfCard  = (float)($cfByMethod['card'] ?? 0);
         $cfTotal = $cfCash + $cfMomo + $cfBank + $cfCard;
 
-        $cfReturns     = $periodReturns;
+        // Money paid back (a "Reduce debt" refund moves no money)
+        $cfReturns     = $periodReturns - (float) ($refundFigures->byMethod($shopId, $from, $to)['credit'] ?? 0);
         // Expenses and withdrawals belong to the business day of their register
         // session (same rule as the Daily Report), not the moment they were typed
         // in — so one recorded this morning while closing yesterday's register
@@ -396,7 +398,7 @@ class Dashboard extends Component
 
         return view('livewire.shop.dashboard', compact(
             'shop', 'from', 'to',
-            'totalSales', 'txnCount', 'itemsSold',
+            'totalSales', 'grossSales', 'txnCount', 'itemsSold',
             'salesChange', 'txnChange',
             'periodReturns', 'returnsChange',
             'stockItems', 'stockBoxes',

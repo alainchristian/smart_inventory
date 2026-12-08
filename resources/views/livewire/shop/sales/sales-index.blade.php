@@ -14,8 +14,11 @@
             <span class="sli-kpi-period">{{ $activePeriodLabel }}</span>
         </div>
         <div class="sli-kpi-body">
-            <div class="sli-kpi-label">Total Revenue</div>
-            <div class="sli-kpi-value">{{ number_format($summaryTotal) }}<span class="sli-kpi-unit">RWF</span></div>
+            <div class="sli-kpi-label">{{ $summaryRefunds > 0 ? 'Net Revenue' : 'Total Revenue' }}</div>
+            <div class="sli-kpi-value">{{ number_format($summaryTotal - $summaryRefunds) }}<span class="sli-kpi-unit">RWF</span></div>
+            @if($summaryRefunds > 0)
+            <div style="font-size:11px;color:var(--text-dim);margin-top:2px">{{ number_format($summaryTotal) }} sold − {{ number_format($summaryRefunds) }} refunded</div>
+            @endif
         </div>
         <div class="sli-kpi-bar" style="background:rgba(59,107,212,.15);"><div class="sli-kpi-bar-fill" style="width:100%;background:#3b6bd4;"></div></div>
     </div>
@@ -270,8 +273,11 @@
                     </td>
 
                     <td class="sli-td sli-td--center">
+                        @php $refunded = $saleRefunds[$sale->id]['amount'] ?? 0; @endphp
                         @if($sale->voided_at)
                             <span class="sli-status sli-status--voided">Voided</span>
+                        @elseif($refunded > 0)
+                            <span class="sli-status sli-status--returned" title="{{ number_format($refunded) }} RWF refunded · {{ implode(', ', $saleRefunds[$sale->id]['returns']) }}">{{ $refunded >= (int) $sale->total ? 'Returned' : 'Partly returned' }}</span>
                         @else
                             <span class="sli-status sli-status--ok">Completed</span>
                         @endif
@@ -394,6 +400,13 @@
                                             <span class="sli-meta-v">{{ $expandedSale->notes }}</span>
                                         </div>
                                         @endif
+                                        @php $expRefund = $saleRefunds[$expandedSale->id] ?? app(\App\Services\Returns\RefundFigures::class)->forSales([$expandedSale->id])[$expandedSale->id] ?? null; @endphp
+                                        @if($expRefund)
+                                        <div class="sli-meta-row">
+                                            <span class="sli-meta-k">Refunded</span>
+                                            <span class="sli-meta-v" style="color:var(--red);">{{ number_format($expRefund['amount']) }} RWF · {{ implode(', ', $expRefund['returns']) }}</span>
+                                        </div>
+                                        @endif
                                         @if($expandedSale->voided_at)
                                         <div class="sli-meta-row">
                                             <span class="sli-meta-k">Voided at</span>
@@ -474,8 +487,8 @@
     @endif
     <div class="sli-summary-divider"></div>
     <div class="sli-summary-stat">
-        <span class="sli-summary-label">Total Amount</span>
-        <span class="sli-summary-value">{{ number_format($summaryTotal) }}<span class="sli-summary-unit">RWF</span></span>
+        <span class="sli-summary-label">{{ $summaryRefunds > 0 ? 'Net Amount' : 'Total Amount' }}</span>
+        <span class="sli-summary-value">{{ number_format($summaryTotal - $summaryRefunds) }}<span class="sli-summary-unit">RWF</span></span>
     </div>
 </div>
 

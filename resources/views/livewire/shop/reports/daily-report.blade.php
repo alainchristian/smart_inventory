@@ -347,6 +347,16 @@
                 <td>Total Sales</td>
                 <td style="text-align:right;white-space:nowrap"><span style="font-family:var(--mono);font-weight:700;color:var(--green)">{{ number_format($summary['total_sales']) }}</span> <span style="font-size:10px;color:var(--text-dim)">RWF</span></td>
             </tr>
+            @if(($summary['total_refunds'] ?? 0) > 0)
+            <tr>
+                <td>Refunds <span style="font-size:11px;color:var(--text-dim)">({{ $summary['refunds_count'] }} {{ \Illuminate\Support\Str::plural('return', $summary['refunds_count']) }}@if(($summary['total_refunds_credit'] ?? 0) > 0), {{ number_format($summary['total_refunds_credit']) }} taken off debt @endif)</span></td>
+                <td style="text-align:right;white-space:nowrap"><span style="font-family:var(--mono);font-weight:700;color:var(--red)">−{{ number_format($summary['total_refunds']) }}</span> <span style="font-size:10px;color:var(--text-dim)">RWF</span></td>
+            </tr>
+            <tr>
+                <td style="font-weight:700">Net Sales</td>
+                <td style="text-align:right;white-space:nowrap"><span style="font-family:var(--mono);font-weight:700">{{ number_format($summary['net_sales']) }}</span> <span style="font-size:10px;color:var(--text-dim)">RWF</span></td>
+            </tr>
+            @endif
             <tr>
                 <td>— of which Total Credits</td>
                 <td style="text-align:right;white-space:nowrap"><span style="font-family:var(--mono);font-weight:700;color:var(--amber)">{{ number_format($summary['total_sales_credit']) }}</span> <span style="font-size:10px;color:var(--text-dim)">RWF</span></td>
@@ -364,7 +374,7 @@
                 <td>Owner Withdrawals</td>
                 <td style="text-align:right;white-space:nowrap"><span style="font-family:var(--mono);font-weight:700;color:var(--red)">−{{ number_format($summary['total_withdrawals']) }}</span> <span style="font-size:10px;color:var(--text-dim)">RWF</span></td>
             </tr>
-            @php $balance = (int) $summary['total_sales'] - (int) $summary['total_sales_credit'] + (int) $summary['total_repayments'] - (int) $summary['total_expenses'] - (int) $summary['total_withdrawals']; @endphp
+            @php $balance = (int) $summary['total_sales'] - (int) $summary['total_sales_credit'] + (int) $summary['total_repayments'] - (int) ($summary['total_refunds_money'] ?? 0) - (int) $summary['total_expenses'] - (int) $summary['total_withdrawals']; @endphp
             <tr class="dr-total-row">
                 <td>Balance</td>
                 <td style="text-align:right;white-space:nowrap"><span style="font-family:var(--mono);font-weight:700;color:{{ $balance >= 0 ? 'var(--green)' : 'var(--red)' }}">{{ $balance < 0 ? '−' : '' }}{{ number_format(abs($balance)) }}</span> <span style="font-size:10px;color:var(--text-dim)">RWF</span></td>

@@ -42,9 +42,13 @@ class TopPerformingShops extends Component
             ->whereBetween('sales.sale_date', [$start, $end])
             ->select('shops.id', 'shops.name', DB::raw('SUM(sales.total)::bigint as revenue'))
             ->groupBy('shops.id', 'shops.name')
-            ->orderByDesc('revenue')
-            ->limit(3)
             ->get();
+
+        // Ranked on net revenue: refunds approved in the period come off each shop
+        $refunds     = app(\App\Services\Returns\RefundFigures::class);
+        $curRefunds  = $refunds->byShop(null, $start, $end);
+        $topRaw      = $topRaw->each(fn ($s) => $s->revenue = (int) $s->revenue - (int) ($curRefunds[$s->id] ?? 0))
+            ->sortByDesc('revenue')->take(3)->values();
 
         $prevRevs = DB::table('sales')
             ->whereNull('voided_at')
@@ -54,6 +58,8 @@ class TopPerformingShops extends Component
             ->select('shop_id', DB::raw('SUM(total)::bigint as revenue'))
             ->groupBy('shop_id')
             ->pluck('revenue', 'shop_id');
+        $prevRefunds = $refunds->byShop(null, $prevStart, $prevEnd);
+        $prevRevs    = $prevRevs->map(fn ($v, $id) => (int) $v - (int) ($prevRefunds[$id] ?? 0));
 
         $this->topShops = $topRaw->values()->map(function ($shop, $i) use ($prevRevs) {
             $curr   = (int) $shop->revenue;

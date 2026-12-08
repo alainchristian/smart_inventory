@@ -717,7 +717,7 @@
     <div class="sa-card-head">
         <div>
             <div class="sa-card-title">Recent Transactions</div>
-            <div class="sa-card-sub">Latest sales in this period · {{ $this->activeDateRangeLabel }}</div>
+            <div class="sa-card-sub">Latest sales and refunds in this period · {{ $this->activeDateRangeLabel }}</div>
         </div>
         <span class="sa-card-badge">{{ count($recentTxns) }} shown</span>
     </div>
@@ -729,7 +729,7 @@
             </colgroup>
             <thead>
                 <tr>
-                    <th>Sale #</th>
+                    <th>Sale / Return #</th>
                     <th style="text-align:right">Total</th>
                     <th>Date</th>
                     <th>Shop</th>
@@ -741,12 +741,17 @@
                 @forelse($recentTxns as $txn)
                 <tr>
                     <td>
+                        @if(($txn['kind'] ?? 'sale') === 'refund')
+                        <span style="font-family:var(--mono);font-weight:700;color:var(--red);white-space:nowrap">{{ $txn['sale_number'] }}</span>
+                        <span class="sa-margin-pill" style="background:var(--red-dim);color:var(--red);margin-left:4px">Refund</span>
+                        @else
                         <a href="{{ route('owner.sales.show', $txn['id']) }}"
                            style="font-family:var(--mono);font-weight:700;color:var(--accent);text-decoration:none;white-space:nowrap">
                             {{ $txn['sale_number'] }}
                         </a>
+                        @endif
                     </td>
-                    <td style="text-align:right;font-family:var(--mono);font-weight:600;color:var(--text)">{{ number_format($txn['total']) }}</td>
+                    <td style="text-align:right;font-family:var(--mono);font-weight:600;color:{{ $txn['total'] < 0 ? 'var(--red)' : 'var(--text)' }}">{{ $txn['total'] < 0 ? '−' : '' }}{{ number_format(abs($txn['total'])) }}</td>
                     <td style="color:var(--text-sub);font-size:12px">{{ local_time($txn['sale_date'])->format('d M · H:i') }}</td>
                     <td style="color:var(--text-sub);font-size:12px">{{ $txn['shop_name'] }}</td>
                     <td style="color:var(--text-sub);font-size:12px">{{ $txn['seller_name'] }}</td>
@@ -841,6 +846,9 @@
                 <div style="display:flex;gap:12px;margin-top:5px">
                     <span style="font-size:10px;color:var(--text-dim)">{{ $shop['transactions'] }} txns</span>
                     <span style="font-size:10px;color:var(--text-dim)">{{ $shop['revenue_share'] }}% share</span>
+                    @if(($shop['refunds'] ?? 0) > 0)
+                    <span style="font-size:10px;color:var(--red)">−{{ number_format($shop['refunds']) }} refunded · net {{ number_format($shop['net_revenue']) }}</span>
+                    @endif
                     @if($shop['override_count'] > 0)
                     <span style="font-size:10px;color:var(--amber)">{{ $shop['override_count'] }} overrides</span>
                     @endif
@@ -866,7 +874,7 @@
                 <div class="sa-pay-bar-wrap">
                     <div class="sa-pay-bar" style="width:{{ $maxMethodRev > 0 ? round($m['revenue'] / $maxMethodRev * 100) : 0 }}%;background:{{ $dotColor }}"></div>
                 </div>
-                <span class="sa-pay-amt">{{ number_format($m['revenue']) }}</span>
+                <span class="sa-pay-amt" @if(($m['refunds'] ?? 0) > 0) title="{{ number_format($m['refunds']) }} RWF refunded this way · net {{ number_format($m['net_revenue']) }}" @endif>{{ number_format($m['revenue']) }}@if(($m['refunds'] ?? 0) > 0)<span style="display:block;font-size:10px;color:var(--red)">−{{ number_format($m['refunds']) }}</span>@endif</span>
                 <span class="sa-pay-pct">{{ $m['revenue_share'] }}%</span>
             </div>
             @endforeach

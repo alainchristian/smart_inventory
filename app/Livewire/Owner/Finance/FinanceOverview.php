@@ -182,13 +182,10 @@ class FinanceOverview extends Component
 
         // Sessions only store cash refunds; MoMo and bank ones come from the returns
         $service = app(DailySessionService::class);
-        $refunds = DB::table('returns')
-            ->whereNull('deleted_at')
-            ->where('is_exchange', false)
-            ->whereBetween('processed_at', [$service->businessDayRangeUtc($from)[0], $service->businessDayRangeUtc($to)[1]])
-            ->when($shopId, fn ($q) => $q->where('shop_id', $shopId));
-        $sessData['total_refunds_momo'] = (int) (clone $refunds)->where('refund_method', 'mobile_money')->sum('refund_amount');
-        $sessData['total_refunds_bank'] = (int) (clone $refunds)->whereIn('refund_method', ['card', 'bank_transfer'])->sum('refund_amount');
+        $refunds = app(\App\Services\Returns\RefundFigures::class)->byMethod(
+            $shopId ? (int) $shopId : null, $service->businessDayRangeUtc($from)[0], $service->businessDayRangeUtc($to)[1]);
+        $sessData['total_refunds_momo'] = $refunds['mobile_money'];
+        $sessData['total_refunds_bank'] = $refunds['card'] + $refunds['bank_transfer'];
 
         // Expenses grouped by category
         $expQ = DB::table('expenses')
@@ -424,6 +421,7 @@ class FinanceOverview extends Component
         $this->expandedKey      = null;
         $this->expandedSessions = new Collection();
 
+        $tz    = preg_replace('/[^A-Za-z_\/+-]/', '', (string) config('tenant.timezone'));
         $query = DB::table('daily_sessions')
             ->join('shops', 'daily_sessions.shop_id', '=', 'shops.id')
             ->whereBetween('session_date', [$this->dateFrom, $this->dateTo])
@@ -434,7 +432,12 @@ class FinanceOverview extends Component
                 DB::raw('SUM(COALESCE(daily_sessions.opening_balance, 0))        as opening_balance'),
                 DB::raw('SUM(COALESCE(daily_sessions.total_sales, 0))            as revenue'),
                 DB::raw('SUM(COALESCE(daily_sessions.total_repayments, 0))       as repayments'),
-                DB::raw('SUM(COALESCE(daily_sessions.total_refunds_cash, 0))     as refunds'),
+                // Every approved refund (any method) of that shop on that business day
+                DB::raw("(SELECT COALESCE(SUM(r.refund_amount), 0) FROM returns r
+                    WHERE r.shop_id = shops.id AND r.deleted_at IS NULL AND r.is_exchange = false
+                      AND r.effects_applied_at IS NOT NULL AND r.refund_amount > 0
+                      AND DATE(r.processed_at AT TIME ZONE 'UTC' AT TIME ZONE '{$tz}') = daily_sessions.session_date
+                ) as refunds"),
                 DB::raw('SUM(COALESCE(daily_sessions.total_expenses, 0))         as expenses'),
                 DB::raw('SUM(COALESCE(daily_sessions.total_withdrawals, 0))      as withdrawals'),
                 DB::raw('SUM(COALESCE(daily_sessions.total_bank_deposits, 0))    as cash_banked'),
@@ -445,13 +448,22 @@ class FinanceOverview extends Component
                 DB::raw('SUM(COALESCE(daily_sessions.total_sales_credit, 0))     as sales_credit'),
                 DB::raw('COUNT(*) as session_count'),
                 DB::raw("SUM(CASE WHEN daily_sessions.status IN ('closed','locked') THEN 1 ELSE 0 END) as closed_count"),
-                DB::raw("(SELECT COALESCE(SUM(p.purchase_price * si.quantity_sold), 0)
+                // Cost of what was sold that business day (clearance lines cost nothing),
+                // less the cost of refunded goods that went back into stock that day
+                DB::raw("(SELECT COALESCE(SUM(CASE WHEN si.damaged_good_id IS NOT NULL THEN 0 ELSE p.purchase_price END * si.quantity_sold), 0)
                     FROM sale_items si
                     JOIN sales s ON si.sale_id = s.id
                     JOIN products p ON si.product_id = p.id
                     WHERE s.shop_id = shops.id
-                      AND s.sale_date::date = daily_sessions.session_date
+                      AND DATE(s.sale_date AT TIME ZONE 'UTC' AT TIME ZONE '{$tz}') = daily_sessions.session_date
                       AND s.voided_at IS NULL AND s.deleted_at IS NULL
+                ) - (SELECT COALESCE(SUM(COALESCE(ri.quantity_good, 0) * COALESCE(p.purchase_price, 0)), 0)
+                    FROM return_items ri
+                    JOIN returns r ON ri.return_id = r.id
+                    JOIN products p ON ri.product_id = p.id
+                    WHERE r.shop_id = shops.id AND r.deleted_at IS NULL AND r.is_exchange = false
+                      AND r.effects_applied_at IS NOT NULL AND r.refund_amount > 0
+                      AND DATE(r.processed_at AT TIME ZONE 'UTC' AT TIME ZONE '{$tz}') = daily_sessions.session_date
                 ) as total_cogs"),
             )
             ->groupBy('daily_sessions.session_date', 'shops.id', 'shops.name')

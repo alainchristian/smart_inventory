@@ -461,7 +461,7 @@
             <div class="ui-kpi-divider"></div>
             <div class="ui-kpi-footer">
                 <div class="ui-kpi-stat">
-                    <span class="ui-kpi-stat-v">{{ number_format($dayRefunds) }}</span>
+                    <span class="ui-kpi-stat-v">{{ number_format($dayRefundsAll ?? $dayRefunds) }}</span>
                     <span class="ui-kpi-stat-l">Refunds</span>
                 </div>
                 <div class="ui-kpi-stat">

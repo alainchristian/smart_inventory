@@ -195,7 +195,13 @@ class DailyCloseReport extends Component
         $totalSessions  = $this->sessions->count();
         $closedSessions = $this->sessions->whereIn('status', ['closed', 'locked'])->count();
         $allClosed      = $closedSessions === $totalSessions;
-        $operatingProfit = $dayRevenue - $dayRefunds - $dayExpenses;
+        // Every approved refund of the day (cash, MoMo, card, bank, reduce debt) comes off
+        // revenue; $dayRefunds above stays the cash paid out of the drawers
+        $dayRefundsAll   = app(\App\Services\Returns\RefundFigures::class)->total(
+            $this->sessions->pluck('shop_id')->map(fn ($id) => (int) $id)->unique()->values()->all(),
+            ...app(DailySessionService::class)->businessDayRangeUtc($this->reportDate)
+        );
+        $operatingProfit = $dayRevenue - $dayRefundsAll - $dayExpenses;
         $netOperating    = $operatingProfit - $dayWithdrawals;
         $profitMargin    = $dayRevenue > 0 ? round($operatingProfit / $dayRevenue * 100, 1) : null;
 
@@ -339,7 +345,7 @@ class DailyCloseReport extends Component
         $txFeed = $txFeed->sortByDesc('time')->values()->take(30);
 
         return compact(
-            'dayOpening', 'dayRevenue', 'dayRepayments', 'dayRefunds', 'dayExpenses',
+            'dayOpening', 'dayRevenue', 'dayRepayments', 'dayRefunds', 'dayRefundsAll', 'dayExpenses',
             'dayWithdrawals', 'dayBanked', 'dayVariance', 'totalSessions', 'closedSessions',
             'allClosed', 'operatingProfit', 'netOperating', 'profitMargin',
             'lockedSessions', 'shortCount', 'overCount', 'varianceShops',

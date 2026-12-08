@@ -87,8 +87,21 @@ class RecentTransactions extends Component
                 'icon'   => 'M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z',
             ]);
 
+        // Refunds are transactions too (money back to a customer, at approval)
+        $refunds = collect(app(\App\Services\Returns\RefundFigures::class)->rows(null, $start, $end, 5))
+            ->map(fn ($r) => [
+                'label'  => 'Refund ' . $r['return_number'] . ' · ' . ($r['shop_name'] ?? ''),
+                'ts'     => $r['date']->toDateTimeString(),
+                'amount' => $r['amount'],
+                'sign'   => '-',
+                'color'  => '#e11d48',
+                'bg'     => 'rgba(225,29,72,.12)',
+                'icon'   => 'M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6',
+            ]);
+
         $this->transactions = collect()
             ->merge($sales)
+            ->merge($refunds)
             ->merge($repayments)
             ->merge($expenses)
             ->sortByDesc('ts')

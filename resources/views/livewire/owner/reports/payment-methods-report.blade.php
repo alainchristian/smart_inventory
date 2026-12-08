@@ -134,9 +134,9 @@
         <div class="ui-kpi-val" style="color:var(--text)">{{ number_format($this->totalRevenue) }}</div>
         <div class="ui-kpi-divider"></div>
         <div class="ui-kpi-footer">
+            <div class="ui-kpi-stat"><span class="ui-kpi-stat-v" style="color:{{ $this->totalRefunds > 0 ? 'var(--red)' : 'var(--text-dim)' }}">{{ $this->totalRefunds > 0 ? '−' : '' }}{{ number_format($this->totalRefunds) }}</span><span class="ui-kpi-stat-l">Refunds</span></div>
+            <div class="ui-kpi-stat"><span class="ui-kpi-stat-v">{{ number_format($this->totalRevenue - $this->totalRefunds) }}</span><span class="ui-kpi-stat-l">Net of refunds</span></div>
             <div class="ui-kpi-stat"><span class="ui-kpi-stat-v">{{ $this->splitPaymentStats['split'] }}</span><span class="ui-kpi-stat-l">Split</span></div>
-            <div class="ui-kpi-stat" ><span class="ui-kpi-stat-v">{{ $this->creditSalesStats['count'] }}</span><span class="ui-kpi-stat-l">Credit</span></div>
-            <div class="ui-kpi-stat"><span class="ui-kpi-stat-v">{{ number_format($this->totalTransactions) }}</span><span class="ui-kpi-stat-l">Total Txns</span></div>
         </div>
     </div>
 
@@ -229,7 +229,7 @@
                     <span class="pm-mix-amt">{{ number_format($data['total']) }} <span class="pm-mix-unit">RWF</span></span>
                 </div>
                 <div class="pm-mix-bar"><div style="width:{{ $percentage }}%;background:{{ $color }}"></div></div>
-                <div class="pm-mix-meta">{{ number_format($data['count']) }} transaction{{ $data['count'] != 1 ? 's' : '' }} · {{ $percentage }}%</div>
+                <div class="pm-mix-meta">{{ number_format($data['count']) }} transaction{{ $data['count'] != 1 ? 's' : '' }} · {{ $percentage }}%@if($data['refunds'] > 0) · <span style="color:var(--red)">−{{ number_format($data['refunds']) }} {{ $method === 'credit' ? 'taken off debt' : 'refunded' }}</span>@endif</div>
             </div>
         @endforeach
     </div>

@@ -5,6 +5,13 @@
 
     // Same grouping as the printed receipt (box / piece / pack lines per price)
     $groupedItems = $sale->groupedItems();
+
+    // Approved refunds against this sale (held / rejected returns don't count)
+    $refundReturns = \App\Models\ReturnModel::where('sale_id', $sale->id)
+        ->where('is_exchange', false)->whereNotNull('effects_applied_at')->where('refund_amount', '>', 0)
+        ->orderBy('processed_at')->get(['id', 'return_number', 'processed_at', 'refund_amount', 'refund_method']);
+    $refunded   = (int) $refundReturns->sum('refund_amount');
+    $saleStatus = $isVoided ? 'Voided' : ($refunded > 0 ? ($refunded >= (int) $sale->total ? 'Returned' : 'Partly returned') : 'Completed');
 @endphp
 <x-app-layout>
 <style>
@@ -38,6 +45,7 @@
 }
 .oss-pill.completed { background:var(--green-dim); color:var(--green); border-color:rgba(16,185,129,.25); }
 .oss-pill.voided    { background:var(--red-dim);   color:var(--red);   border-color:rgba(225,29,72,.25); }
+.oss-pill.returned  { background:var(--amber-dim); color:var(--amber); border-color:var(--amber-dim); }
 
 /* Meta grid */
 .oss-meta-grid  { display:flex; flex-wrap:wrap; gap:22px 32px; }
@@ -127,14 +135,25 @@
     </div>
     @endif
 
+    @if($refunded > 0)
+    <div class="oss-void-banner" style="background:var(--amber-dim);border-color:var(--amber-dim);color:var(--amber)">
+        <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5" style="flex-shrink:0;margin-top:1px"><path stroke-linecap="round" stroke-linejoin="round" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6"/></svg>
+        <span>
+            {{ number_format($refunded) }} RWF refunded:
+            @foreach($refundReturns as $r){{ $loop->first ? '' : ' · ' }}{{ $r->return_number }} ({{ number_format($r->refund_amount) }}, {{ local_time($r->processed_at)?->format('d M Y') }})@endforeach.
+            Kept: {{ number_format(max(0, (int) $sale->total - $refunded)) }} RWF.
+        </span>
+    </div>
+    @endif
+
     {{-- Sale header --}}
     <div class="oss-card">
         <div class="oss-card-head">
             <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
                 <span class="oss-num">{{ $sale->sale_number }}</span>
-                <span class="oss-pill {{ $isVoided ? 'voided' : 'completed' }}">
+                <span class="oss-pill {{ $isVoided ? 'voided' : ($refunded > 0 ? 'returned' : 'completed') }}">
                     <span style="width:5px;height:5px;border-radius:50%;background:currentColor"></span>
-                    {{ $isVoided ? 'Voided' : 'Completed' }}
+                    {{ $saleStatus }}
                 </span>
             </div>
             <span style="font-size:13px;color:var(--text-dim)">{{ local_time($sale->sale_date)?->format('d M Y · H:i') }}</span>

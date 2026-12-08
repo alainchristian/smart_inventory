@@ -209,6 +209,16 @@ tfoot td:last-child { text-align:right; }
                     <td>Total Sales</td>
                     <td style="text-align:right">{{ number_format($summary['total_sales']) }} RWF</td>
                 </tr>
+                @if(($summary['total_refunds'] ?? 0) > 0)
+                <tr>
+                    <td>Refunds ({{ $summary['refunds_count'] }} {{ \Illuminate\Support\Str::plural('return', $summary['refunds_count']) }})</td>
+                    <td style="text-align:right">−{{ number_format($summary['total_refunds']) }} RWF</td>
+                </tr>
+                <tr>
+                    <td>Net Sales</td>
+                    <td style="text-align:right;font-weight:700">{{ number_format($summary['net_sales']) }} RWF</td>
+                </tr>
+                @endif
                 <tr>
                     <td>— of which Total Credits</td>
                     <td style="text-align:right">{{ number_format($summary['total_sales_credit']) }} RWF</td>
@@ -226,7 +236,7 @@ tfoot td:last-child { text-align:right; }
                     <td>Owner Withdrawals</td>
                     <td style="text-align:right">−{{ number_format($summary['total_withdrawals']) }} RWF</td>
                 </tr>
-                @php $balance = (int) $summary['total_sales'] - (int) $summary['total_sales_credit'] + (int) $summary['total_repayments'] - (int) $summary['total_expenses'] - (int) $summary['total_withdrawals']; @endphp
+                @php $balance = (int) $summary['total_sales'] - (int) $summary['total_sales_credit'] + (int) $summary['total_repayments'] - (int) ($summary['total_refunds_money'] ?? 0) - (int) $summary['total_expenses'] - (int) $summary['total_withdrawals']; @endphp
                 <tr style="font-weight:700">
                     <td>Balance</td>
                     <td style="text-align:right">{{ $balance < 0 ? '−' : '' }}{{ number_format(abs($balance)) }} RWF</td>

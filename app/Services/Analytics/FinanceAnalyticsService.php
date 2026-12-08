@@ -402,7 +402,7 @@ class FinanceAnalyticsService
         string $dateTo,
         ?string $locationFilter = 'all'
     ): array {
-        $cacheKey = "analytics_finance_income_statement_{$dateFrom}_{$dateTo}_{$locationFilter}";
+        $cacheKey = "analytics_finance_income_statement_v2_{$dateFrom}_{$dateTo}_{$locationFilter}";
 
         return Cache::remember($cacheKey, $this->cacheTtl($dateTo), function ()
             use ($dateFrom, $dateTo, $locationFilter) {
@@ -425,11 +425,10 @@ class FinanceAnalyticsService
             $salesData = $itemQ->first();
 
             // ── Returns ───────────────────────────────────────────────────────
-            $returnQ = \App\Models\ReturnModel::where('is_exchange', false)
-                ->whereBetween('created_at', $currentRange)
-                ->selectRaw("SUM(refund_amount) as total_refunds, COUNT(*) as return_count");
-            if ($shopId) $returnQ->where('shop_id', $shopId);
-            $returnData = $returnQ->first();
+            // Approved refunds, dated by approval (shared with every money module)
+            $refundFigures = app(\App\Services\Returns\RefundFigures::class);
+            $refundSummary = $refundFigures->summary($shopId, ...$currentRange);
+            $costBack      = $refundFigures->costBack($shopId, ...$currentRange);
 
             // ── Expenses by category ──────────────────────────────────────────
             $expBase = Expense::whereNull('expenses.deleted_at')
@@ -459,9 +458,10 @@ class FinanceAnalyticsService
 
             // ── Calculations ──────────────────────────────────────────────────
             $grossRevenue       = (int) ($salesData->gross_revenue ?? 0);
-            $totalReturns       = (int) ($returnData->total_refunds ?? 0);
+            $totalReturns       = $refundSummary['amount'];
             $netRevenue         = $grossRevenue - $totalReturns;
-            $totalCost          = (int) ($salesData->total_cost ?? 0);
+            // Goods that went back into stock give their cost back
+            $totalCost          = (int) ($salesData->total_cost ?? 0) - $costBack;
             $grossProfit        = $netRevenue - $totalCost;
             $operatingProfit    = $grossProfit - $totalExpenses;
             $netResult          = $operatingProfit - $totalWithdrawals;
@@ -485,11 +485,8 @@ class FinanceAnalyticsService
             if ($shopId) $prevItemQ->where('sales.shop_id', $shopId);
             $prevSales = $prevItemQ->first();
 
-            $prevReturnQ = \App\Models\ReturnModel::where('is_exchange', false)
-                ->whereBetween('created_at', $prevRange)
-                ->selectRaw("SUM(refund_amount) as total_refunds");
-            if ($shopId) $prevReturnQ->where('shop_id', $shopId);
-            $prevReturns = (int) ($prevReturnQ->first()?->total_refunds ?? 0);
+            $prevReturns  = $refundFigures->total($shopId, ...$prevRange);
+            $prevCostBack = $refundFigures->costBack($shopId, ...$prevRange);
 
             $prevExpQ = Expense::whereNull('expenses.deleted_at')
                 ->where('expenses.is_system_generated', false)
@@ -504,7 +501,7 @@ class FinanceAnalyticsService
             $prevWithdrawals = (int) $prevWdQ->sum('amount');
 
             $prevGross     = (int) ($prevSales->gross_revenue ?? 0);
-            $prevCost      = (int) ($prevSales->total_cost ?? 0);
+            $prevCost      = (int) ($prevSales->total_cost ?? 0) - $prevCostBack;
             $prevNet       = $prevGross - $prevReturns;
             $prevGrossProfit    = $prevNet - $prevCost;
             $prevOperating      = $prevGrossProfit - $prevExpenses;
@@ -512,7 +509,7 @@ class FinanceAnalyticsService
 
             return [
                 'transaction_count'    => (int) ($salesData->transaction_count ?? 0),
-                'return_count'         => (int) ($returnData->return_count ?? 0),
+                'return_count'         => $refundSummary['count'],
                 'gross_revenue'        => $grossRevenue,
                 'total_returns'        => $totalReturns,
                 'net_revenue'          => $netRevenue,
@@ -567,7 +564,7 @@ class FinanceAnalyticsService
         string $dateTo,
         ?string $locationFilter = 'all'
     ): array {
-        $cacheKey = "analytics_finance_net_result_{$dateFrom}_{$dateTo}_{$locationFilter}";
+        $cacheKey = "analytics_finance_net_result_v2_{$dateFrom}_{$dateTo}_{$locationFilter}";
 
         return Cache::remember($cacheKey, $this->cacheTtl($dateTo), function ()
             use ($dateFrom, $dateTo, $locationFilter) {
@@ -600,9 +597,15 @@ class FinanceAnalyticsService
             }
             $totalExpenses = (int) $expQ->sum('expenses.amount');
 
-            $revenue      = (int) ($salesData->revenue ?? 0);
-            $totalCost    = (int) ($salesData->total_cost ?? 0);
-            $grossProfit  = (int) ($salesData->gross_profit ?? 0);
+            // Refunds approved in the period come off revenue; restocked goods' cost comes back
+            $refundFigures = app(\App\Services\Returns\RefundFigures::class);
+            $range         = $this->parseDateRange($dateFrom, $dateTo);
+            $refunds       = $refundFigures->total($shopId, ...$range);
+            $costBack      = $refundFigures->costBack($shopId, ...$range);
+
+            $revenue      = (int) ($salesData->revenue ?? 0) - $refunds;
+            $totalCost    = (int) ($salesData->total_cost ?? 0) - $costBack;
+            $grossProfit  = $revenue - $totalCost;
             $netResult    = $grossProfit - $totalExpenses;
             $grossMargin  = $revenue > 0 ? round(($grossProfit / $revenue) * 100, 1) : 0;
             $netMargin    = $revenue > 0 ? round(($netResult / $revenue) * 100, 1) : 0;
@@ -622,7 +625,8 @@ class FinanceAnalyticsService
             if ($shopId) {
                 $prevItemQ->where('sales.shop_id', $shopId);
             }
-            $prevGross = (int) ($prevItemQ->first()?->gross_profit ?? 0);
+            $prevGross = (int) ($prevItemQ->first()?->gross_profit ?? 0)
+                - $refundFigures->total($shopId, ...$prevRange) + $refundFigures->costBack($shopId, ...$prevRange);
 
             $prevExpQ = Expense::whereNull('expenses.deleted_at')
                 ->where('expenses.is_system_generated', false)
@@ -639,6 +643,7 @@ class FinanceAnalyticsService
                 'total_cost'       => $totalCost,
                 'gross_profit'     => $grossProfit,
                 'gross_margin_pct' => $grossMargin,
+                'refunds'          => $refunds,
                 'total_expenses'   => $totalExpenses,
                 'net_result'       => $netResult,
                 'net_margin_pct'   => $netMargin,

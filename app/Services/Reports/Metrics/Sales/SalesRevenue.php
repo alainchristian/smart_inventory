@@ -25,17 +25,19 @@ class SalesRevenue extends Metric
             ->headline((int) ($raw['total_revenue'] ?? 0), 'money', 'Revenue')
             ->stat('Sales', (int) ($raw['transactions_count'] ?? 0), 'count')
             ->stat('Average sale', (int) ($raw['avg_transaction_value'] ?? 0), 'money')
-            ->stat('Discounts given', (int) ($raw['total_discount'] ?? 0), 'money');
+            ->stat('Discounts given', (int) ($raw['total_discount'] ?? 0), 'money')
+            ->stat('Refunds', (int) ($raw['refunds'] ?? 0), 'money')
+            ->stat('Net of refunds', (int) ($raw['net_revenue'] ?? ($raw['total_revenue'] ?? 0)), 'money');
 
         if (($raw['growth_percentage'] ?? null) !== null) {
             $r->stat('Growth', (float) $raw['growth_percentage'], 'percent');
         }
 
         return $r->table(
-            ['period' => ['Period', 'text'], 'transactions' => ['Sales', 'count'], 'revenue' => ['Revenue', 'money']],
+            ['period' => ['Period', 'text'], 'transactions' => ['Sales', 'count'], 'revenue' => ['Revenue', 'money'], 'net' => ['Net of refunds', 'money']],
             [
-                ['period' => 'Previous period', 'revenue' => (int) ($raw['previous_revenue'] ?? 0), 'transactions' => (int) ($raw['previous_transactions'] ?? 0)],
-                ['period' => 'This period', 'revenue' => (int) ($raw['total_revenue'] ?? 0), 'transactions' => (int) ($raw['transactions_count'] ?? 0)],
+                ['period' => 'Previous period', 'revenue' => (int) ($raw['previous_revenue'] ?? 0), 'transactions' => (int) ($raw['previous_transactions'] ?? 0), 'net' => (int) ($raw['previous_net_revenue'] ?? ($raw['previous_revenue'] ?? 0))],
+                ['period' => 'This period', 'revenue' => (int) ($raw['total_revenue'] ?? 0), 'transactions' => (int) ($raw['transactions_count'] ?? 0), 'net' => (int) ($raw['net_revenue'] ?? ($raw['total_revenue'] ?? 0))],
             ],
         )->chart('period', ['revenue']);
     }

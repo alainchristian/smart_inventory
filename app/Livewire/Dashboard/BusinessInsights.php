@@ -36,24 +36,26 @@ class BusinessInsights extends Component
         [$start, $end]         = $this->periodRange();
         [$prevStart, $prevEnd] = $this->previousRange($start, $end);
 
-        $currentRev = (int) Sale::notVoided()->whereBetween('sale_date', [$start, $end])->sum('total');
-        $prevRev    = (int) Sale::notVoided()->whereBetween('sale_date', [$prevStart, $prevEnd])->sum('total');
+        // Net of refunds approved in each period (shared refund figures)
+        $refunds    = app(\App\Services\Returns\RefundFigures::class);
+        $currentRev = (int) Sale::notVoided()->whereBetween('sale_date', [$start, $end])->sum('total') - $refunds->total(null, $start, $end);
+        $prevRev    = (int) Sale::notVoided()->whereBetween('sale_date', [$prevStart, $prevEnd])->sum('total') - $refunds->total(null, $prevStart, $prevEnd);
         $revGrowth  = $prevRev > 0 ? round(($currentRev - $prevRev) / $prevRev * 100, 1) : 0.0;
 
         $margin = (float) (SaleItem::join('products', 'sale_items.product_id', '=', 'products.id')
             ->join('sales', 'sale_items.sale_id', '=', 'sales.id')
             ->whereNull('sales.voided_at')
             ->whereBetween('sales.sale_date', [$start, $end])
-            ->selectRaw('SUM(sale_items.line_total - (products.purchase_price * sale_items.quantity_sold)) as m')
-            ->value('m') ?? 0);
+            ->selectRaw('SUM(sale_items.line_total - (CASE WHEN sale_items.damaged_good_id IS NOT NULL THEN 0 ELSE products.purchase_price END * sale_items.quantity_sold)) as m')
+            ->value('m') ?? 0) - $refunds->total(null, $start, $end) + $refunds->costBack(null, $start, $end);
         $marginPct = $currentRev > 0 ? round($margin / $currentRev * 100, 1) : 0.0;
 
         $prevMargin = (float) (SaleItem::join('products', 'sale_items.product_id', '=', 'products.id')
             ->join('sales', 'sale_items.sale_id', '=', 'sales.id')
             ->whereNull('sales.voided_at')
             ->whereBetween('sales.sale_date', [$prevStart, $prevEnd])
-            ->selectRaw('SUM(sale_items.line_total - (products.purchase_price * sale_items.quantity_sold)) as m')
-            ->value('m') ?? 0);
+            ->selectRaw('SUM(sale_items.line_total - (CASE WHEN sale_items.damaged_good_id IS NOT NULL THEN 0 ELSE products.purchase_price END * sale_items.quantity_sold)) as m')
+            ->value('m') ?? 0) - $refunds->total(null, $prevStart, $prevEnd) + $refunds->costBack(null, $prevStart, $prevEnd);
         $prevMarginPct  = $prevRev > 0 ? round($prevMargin / $prevRev * 100, 1) : 0.0;
         $marginChange   = round($marginPct - $prevMarginPct, 1);
 

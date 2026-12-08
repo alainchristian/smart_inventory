@@ -307,12 +307,15 @@ class DailyReportDataTest extends TestCase
                 'return_number' => $n . uniqid(), 'shop_id' => $this->shopId, 'customer_name' => 'Alice', 'refund_amount' => $amt,
                 'refund_method' => $m, 'is_exchange' => $ex, 'processed_by' => $this->userId,
                 'processed_at' => $this->utc(self::DAY, '12:30:00'), 'reason' => 'other',
+                'effects_applied_at' => $this->utc(self::DAY, '12:30:00'),
             ]);
         }
 
         $s = $this->service()->computeRangeSummary($this->shopId, self::DAY, self::DAY);
         $this->assertSame(5000, $s['total_refunds']);
         $this->assertSame(3000, $s['total_refunds_cash']);
+        $this->assertSame(5000, $s['total_refunds_money']);
+        $this->assertSame($s['total_sales'] - 5000, $s['net_sales']);
         $this->assertCount(2, $s['refunds_detailed']);
         $this->assertSame(self::DAY, $s['refunds_detailed'][0]->date);
     }
@@ -469,6 +472,6 @@ class DailyReportDataTest extends TestCase
         $count = count(DB::getQueryLog());
         DB::disableQueryLog();
 
-        $this->assertSame(22, $count, 'query count: 16 originally, +2 for EXT_01, +1 for unassigned_receivables, +1 for items_by_product, +1 for old_credit_receivables, +1 for special_sales');
+        $this->assertSame(23, $count, 'query count: 16 originally, +2 for EXT_01, +1 for unassigned_receivables, +1 for items_by_product, +1 for old_credit_receivables, +1 for special_sales, +1 for refunds_cost_back');
     }
 }

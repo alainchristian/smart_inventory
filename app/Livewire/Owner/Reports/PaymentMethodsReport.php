@@ -124,13 +124,20 @@ class PaymentMethodsReport extends Component
             ->groupBy('sale_payments.payment_method')
             ->get();
 
+        // Paid back the same way (approved refunds; "Reduce debt" shows under Credit)
+        $refunds = app(\App\Services\Returns\RefundFigures::class)->byMethod(
+            $this->locationFilter !== 'all' ? (int) str_replace('shop:', '', $this->locationFilter) : null,
+            ...$this->bounds()
+        );
+
         $result = [];
         foreach (PaymentMethod::cases() as $method) {
             $data = $summary->firstWhere('payment_method', $method->value);
             $result[$method->value] = [
-                'label' => $method->label(),
-                'total' => $data ? $data->total_amount : 0,
-                'count' => $data ? $data->transaction_count : 0,
+                'label'   => $method->label(),
+                'total'   => $data ? $data->total_amount : 0,
+                'count'   => $data ? $data->transaction_count : 0,
+                'refunds' => (int) ($refunds[$method->value] ?? 0),
             ];
         }
 
@@ -140,6 +147,11 @@ class PaymentMethodsReport extends Component
     public function getTotalRevenueProperty(): int
     {
         return array_sum(array_column($this->paymentMethodSummary, 'total'));
+    }
+
+    public function getTotalRefundsProperty(): int
+    {
+        return array_sum(array_column($this->paymentMethodSummary, 'refunds'));
     }
 
     public function getTotalTransactionsProperty(): int

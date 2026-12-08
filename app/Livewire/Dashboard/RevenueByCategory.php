@@ -35,6 +35,7 @@ class RevenueByCategory extends Component
 
         $rows = DB::select("
             SELECT
+                c.id AS category_id,
                 COALESCE(c.name, 'Uncategorized') AS name,
                 SUM(si.line_total)::bigint         AS revenue
             FROM sale_items si
@@ -44,9 +45,18 @@ class RevenueByCategory extends Component
             WHERE s.voided_at IS NULL AND s.deleted_at IS NULL
               AND s.sale_date BETWEEN ? AND ?
             GROUP BY c.id, c.name
-            ORDER BY revenue DESC
-            LIMIT 6
         ", [$start, $end]);
+
+        // Net of refunds approved in the period, per category of the refunded product
+        $refunded = [];
+        foreach (app(\App\Services\Returns\RefundFigures::class)->byProduct(null, $start, $end) as $r) {
+            $refunded[$r['category_id'] ?? 0] = ($refunded[$r['category_id'] ?? 0] ?? 0) + $r['amount'];
+        }
+        foreach ($rows as $row) {
+            $row->revenue = max(0, (int) $row->revenue - ($refunded[$row->category_id ?? 0] ?? 0));
+        }
+        usort($rows, fn ($a, $b) => $b->revenue <=> $a->revenue);
+        $rows = array_slice($rows, 0, 6);
 
         $palette = ['#3b6fd4','#0e9e86','#8b5cf6','#d97706','#e11d48','#6b7494'];
         $total   = array_sum(array_column($rows, 'revenue'));

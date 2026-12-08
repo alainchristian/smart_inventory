@@ -64,12 +64,17 @@ class BusinessSnapshot extends Component
             ->groupByRaw("payment_method::text")
             ->pluck('total', 'method')->toArray();
 
+        // Money paid back to customers leaves the same way ("Reduce debt" moves no money)
+        $refundByMethod = app(\App\Services\Returns\RefundFigures::class)->byMethod(null, $start, $end);
+        unset($refundByMethod['credit']);
+
         $this->cashPos = [
-            'cash'         => ($byMethod['cash']          ?? 0) + (int)($repayByMethod['cash']          ?? 0),
-            'mobile_money' => ($byMethod['mobile_money']  ?? 0) + (int)($repayByMethod['mobile_money']  ?? 0),
-            'bank'         => ($byMethod['bank_transfer'] ?? 0),
-            'card'         => ($byMethod['card']          ?? 0),
-            'total'        => array_sum($byMethod) + (int)array_sum($repayByMethod),
+            'cash'         => ($byMethod['cash']          ?? 0) + (int)($repayByMethod['cash']          ?? 0) - ($refundByMethod['cash'] ?? 0),
+            'mobile_money' => ($byMethod['mobile_money']  ?? 0) + (int)($repayByMethod['mobile_money']  ?? 0) - ($refundByMethod['mobile_money'] ?? 0),
+            'bank'         => ($byMethod['bank_transfer'] ?? 0) - ($refundByMethod['bank_transfer'] ?? 0),
+            'card'         => ($byMethod['card']          ?? 0) - ($refundByMethod['card'] ?? 0),
+            'refunds'      => array_sum($refundByMethod),
+            'total'        => array_sum($byMethod) + (int)array_sum($repayByMethod) - array_sum($refundByMethod),
         ];
 
         // ── Business Overview ─────────────────────────────────────────────

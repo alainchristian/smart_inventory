@@ -95,7 +95,8 @@ class DashboardWidgetsRenderTest extends TestCase
             DB::enableQueryLog();
             $kpi->dispatch('time-filter-changed', period: 'custom',
                 from: $today->copy()->subDays($days)->toDateString(), to: $today->toDateString());
-            $this->assertLessThanOrEqual(15, count(DB::getQueryLog()), "{$days}-day period");
+            // 14 before refunds; +4 for refunds and the cost of restocked goods (windows + sparklines)
+            $this->assertLessThanOrEqual(19, count(DB::getQueryLog()), "{$days}-day period");
             DB::disableQueryLog();
         }
     }

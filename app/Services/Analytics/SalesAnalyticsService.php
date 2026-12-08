@@ -155,7 +155,7 @@ class SalesAnalyticsService
 
     public function getRevenueKpis(string $dateFrom, string $dateTo, ?string $locationFilter = 'all'): array
     {
-        $cacheKey = "analytics_revenue_kpis_{$dateFrom}_{$dateTo}_{$locationFilter}";
+        $cacheKey = "analytics_revenue_kpis_v2_{$dateFrom}_{$dateTo}_{$locationFilter}";
 
         return Cache::remember($cacheKey, $this->cacheTtl($dateTo), function () use ($dateFrom, $dateTo, $locationFilter) {
             [$from, $to]         = $this->parseDateRange($dateFrom, $dateTo);
@@ -173,6 +173,12 @@ class SalesAnalyticsService
             $avgValue = $currentTransactions > 0 ? $currentRevenue / $currentTransactions : 0;
             $prevAvg  = $previousTransactions > 0 ? $previousRevenue / $previousTransactions : 0;
 
+            // Refunds approved in each window come off its sales (net sales)
+            $refunds     = app(\App\Services\Returns\RefundFigures::class)->summary(\App\Services\Returns\RefundFigures::shopFromFilter($locationFilter), $from, $to);
+            $prevRefunds = app(\App\Services\Returns\RefundFigures::class)->total(\App\Services\Returns\RefundFigures::shopFromFilter($locationFilter), $prevFrom, $prevTo);
+            $netRevenue  = (int) $currentRevenue - $refunds['amount'];
+            $prevNet     = (int) $previousRevenue - $prevRefunds;
+
             return [
                 'total_revenue'         => (int) $currentRevenue,
                 'transactions_count'    => (int) $currentTransactions,
@@ -183,6 +189,11 @@ class SalesAnalyticsService
                 'avg_value_growth'      => $prevAvg > 0 ? round((($avgValue - $prevAvg) / $prevAvg) * 100, 1) : 0,
                 'previous_revenue'      => (int) $previousRevenue,
                 'previous_transactions' => (int) $previousTransactions,
+                'refunds'               => $refunds['amount'],
+                'refunds_count'         => $refunds['count'],
+                'net_revenue'           => $netRevenue,
+                'previous_net_revenue'  => $prevNet,
+                'net_growth'            => $prevNet > 0 ? round((($netRevenue - $prevNet) / $prevNet) * 100, 1) : null,
             ];
         });
     }
@@ -306,7 +317,7 @@ class SalesAnalyticsService
 
     public function getRevenueTrend(string $dateFrom, string $dateTo, ?string $locationFilter = 'all'): array
     {
-        $cacheKey = "analytics_revenue_trend_{$dateFrom}_{$dateTo}_{$locationFilter}";
+        $cacheKey = "analytics_revenue_trend_v2_{$dateFrom}_{$dateTo}_{$locationFilter}";
 
         return Cache::remember($cacheKey, $this->cacheTtl($dateTo), function () use ($dateFrom, $dateTo, $locationFilter) {
             [$from, $to]         = $this->parseDateRange($dateFrom, $dateTo);
@@ -323,6 +334,8 @@ class SalesAnalyticsService
 
             $current  = $fetch($from, $to);
             $previous = $fetch($prevFrom, $prevTo);
+            $refunds     = app(\App\Services\Returns\RefundFigures::class)->byLocal(\App\Services\Returns\RefundFigures::shopFromFilter($locationFilter), $from, $to);
+            $prevRefunds = app(\App\Services\Returns\RefundFigures::class)->byLocal(\App\Services\Returns\RefundFigures::shopFromFilter($locationFilter), $prevFrom, $prevTo);
 
             // Zero-fill every calendar day in both windows, then zip them by day
             // offset so "day 3 of this period" lines up with "day 3 of last
@@ -340,12 +353,16 @@ class SalesAnalyticsService
                 $pDay = $previousDays[$i] ?? null;
                 $p    = $pDay ? ($previous[$pDay->format('Y-m-d')] ?? null) : null;
 
+                $pd = $pDay ? $pDay->format('Y-m-d') : null;
                 $result[] = [
-                    'date'           => $d,
-                    'revenue'        => $s ? (int) $s->revenue : 0,
-                    'transactions'   => $s ? (int) $s->transactions : 0,
-                    'discount_total' => $s ? (int) $s->discount_total : 0,
-                    'prev_revenue'   => $p ? (int) $p->revenue : 0,
+                    'date'             => $d,
+                    'revenue'          => $s ? (int) $s->revenue : 0,
+                    'transactions'     => $s ? (int) $s->transactions : 0,
+                    'discount_total'   => $s ? (int) $s->discount_total : 0,
+                    'prev_revenue'     => $p ? (int) $p->revenue : 0,
+                    'refunds'          => $refunds[$d] ?? 0,
+                    'net_revenue'      => ($s ? (int) $s->revenue : 0) - ($refunds[$d] ?? 0),
+                    'prev_net_revenue' => ($p ? (int) $p->revenue : 0) - ($pd ? ($prevRefunds[$pd] ?? 0) : 0),
                 ];
             }
 
@@ -359,7 +376,7 @@ class SalesAnalyticsService
      */
     public function getRecentTransactions(string $dateFrom, string $dateTo, ?string $locationFilter = 'all', int $limit = 15): array
     {
-        $cacheKey = "analytics_recent_transactions_{$dateFrom}_{$dateTo}_{$locationFilter}_{$limit}";
+        $cacheKey = "analytics_recent_transactions_v2_{$dateFrom}_{$dateTo}_{$locationFilter}_{$limit}";
 
         return Cache::remember($cacheKey, $this->cacheTtl($dateTo), function () use ($dateFrom, $dateTo, $locationFilter, $limit) {
             [$from, $to] = $this->parseDateRange($dateFrom, $dateTo);
@@ -372,7 +389,8 @@ class SalesAnalyticsService
                 $locationFilter
             );
 
-            return $q->get()->map(fn ($sale) => [
+            $sales = $q->get()->map(fn ($sale) => [
+                'kind'        => 'sale',
                 'id'          => $sale->id,
                 'sale_number' => $sale->sale_number,
                 'sale_date'   => $sale->sale_date,
@@ -381,7 +399,23 @@ class SalesAnalyticsService
                 'customer'    => $sale->customer->name ?? null,
                 'total'       => (int) $sale->total,
                 'has_credit'  => (bool) $sale->has_credit,
-            ])->toArray();
+            ]);
+            // Refunds are transactions too: negative rows, by the time they were approved
+            $refunds = collect(app(\App\Services\Returns\RefundFigures::class)->rows(\App\Services\Returns\RefundFigures::shopFromFilter($locationFilter), $from, $to, $limit))->map(fn ($r) => [
+                'kind'        => 'refund',
+                'id'          => $r['id'],
+                'sale_number' => $r['return_number'],
+                'sale_date'   => $r['date'],
+                'shop_name'   => $r['shop_name'] ?? '—',
+                'seller_name' => $r['by'] ?? '—',
+                'customer'    => $r['customer'],
+                'total'       => -$r['amount'],
+                'has_credit'  => false,
+                'refund_of'   => $r['sale_number'],
+            ]);
+
+            return $sales->concat($refunds)->sortByDesc(fn ($r) => $r['sale_date']->getTimestamp())
+                ->take($limit)->values()->toArray();
         });
     }
 
@@ -394,7 +428,7 @@ class SalesAnalyticsService
      */
     public function getPaymentMethodBreakdown(string $dateFrom, string $dateTo, ?string $locationFilter = 'all'): array
     {
-        $cacheKey = "analytics_payment_methods_{$dateFrom}_{$dateTo}_{$locationFilter}";
+        $cacheKey = "analytics_payment_methods_v2_{$dateFrom}_{$dateTo}_{$locationFilter}";
 
         return Cache::remember($cacheKey, $this->cacheTtl($dateTo), function () use ($dateFrom, $dateTo, $locationFilter) {
             [$from, $to] = $this->parseDateRange($dateFrom, $dateTo);
@@ -411,10 +445,13 @@ class SalesAnalyticsService
 
             $results  = $q->get();
             $totalRev = $results->sum('revenue');
+            // What was paid back the same way (approved in the period)
+            $refunds  = app(\App\Services\Returns\RefundFigures::class)->byMethod(\App\Services\Returns\RefundFigures::shopFromFilter($locationFilter), $from, $to);
 
-            return $results->map(function ($item) use ($totalRev) {
+            return $results->map(function ($item) use ($totalRev, $refunds) {
                 $m = $item->payment_method->value ?? $item->payment_method ?? 'Unknown';
                 $count = (int) $item->count;
+                $refunded = (int) ($refunds[strtolower($m)] ?? 0);
                 return [
                     'method'        => $m,
                     'label'         => match (strtolower($m)) {
@@ -426,6 +463,8 @@ class SalesAnalyticsService
                     'count'         => $count,
                     'avg_value'     => $count > 0 ? (int) round($item->revenue / $count) : 0,
                     'revenue_share' => $totalRev > 0 ? round(($item->revenue / $totalRev) * 100, 1) : 0,
+                    'refunds'       => $refunded,
+                    'net_revenue'   => (int) $item->revenue - $refunded,
                 ];
             })->sortByDesc('revenue')->values()->toArray();
         });
@@ -501,7 +540,7 @@ class SalesAnalyticsService
 
     public function getShopPerformance(string $dateFrom, string $dateTo): array
     {
-        $cacheKey = "analytics_shop_performance_{$dateFrom}_{$dateTo}";
+        $cacheKey = "analytics_shop_performance_v2_{$dateFrom}_{$dateTo}";
 
         return Cache::remember($cacheKey, $this->cacheTtl($dateTo), function () use ($dateFrom, $dateTo) {
             [$from, $to]         = $this->parseDateRange($dateFrom, $dateTo);
@@ -519,8 +558,9 @@ class SalesAnalyticsService
             $totalRevenue = $current->sum('revenue');
             $previous     = Sale::notVoided()->whereBetween('sale_date', [$prevFrom, $prevTo])
                 ->selectRaw('shop_id, SUM(total) as revenue')->groupBy('shop_id')->get()->keyBy('shop_id');
+            $refunds      = app(\App\Services\Returns\RefundFigures::class)->byShop(null, $from, $to);
 
-            return $current->map(function ($item) use ($previous, $totalRevenue) {
+            return $current->map(function ($item) use ($previous, $totalRevenue, $refunds) {
                 $prevRev = $previous[$item->id]->revenue ?? 0;
                 return [
                     'shop_id'          => $item->id,
@@ -533,6 +573,8 @@ class SalesAnalyticsService
                     'revenue_share'    => $totalRevenue > 0 ? round(($item->revenue / $totalRevenue) * 100, 1) : 0,
                     'growth'           => $prevRev > 0 ? round((($item->revenue - $prevRev) / $prevRev) * 100, 1) : null,
                     'previous_revenue' => (int) $prevRev,
+                    'refunds'          => (int) ($refunds[$item->id] ?? 0),
+                    'net_revenue'      => (int) $item->revenue - (int) ($refunds[$item->id] ?? 0),
                 ];
             })->toArray();
         });
@@ -584,7 +626,7 @@ class SalesAnalyticsService
      */
     public function getGrossProfitKpis(string $dateFrom, string $dateTo, ?string $locationFilter = 'all'): array
     {
-        $cacheKey = "analytics_gross_profit_{$dateFrom}_{$dateTo}_{$locationFilter}";
+        $cacheKey = "analytics_gross_profit_v2_{$dateFrom}_{$dateTo}_{$locationFilter}";
 
         return Cache::remember($cacheKey, $this->cacheTtl($dateTo), function () use ($dateFrom, $dateTo, $locationFilter) {
             [$from, $to]         = $this->parseDateRange($dateFrom, $dateTo);
@@ -603,18 +645,18 @@ class SalesAnalyticsService
             if ($locationFilter !== 'all') $itemQ = $this->applyLocationFilterToJoin($itemQ, $locationFilter);
             $cur = $itemQ->first();
 
-            // Returns in period (refund_amount reduces net revenue)
-            $returnQ = ReturnModel::whereBetween('processed_at', [$from, $to]);
-            if ($locationFilter !== 'all' && str_starts_with($locationFilter, 'shop:')) {
-                $returnQ->where('shop_id', (int) explode(':', $locationFilter)[1]);
-            }
-            $totalReturned = $returnQ->sum('refund_amount');
+            // Refunds approved in the period come off revenue; the goods that went
+            // back into stock give their cost back (RefundFigures, shared by every module)
+            $figures       = app(\App\Services\Returns\RefundFigures::class);
+            $shop          = \App\Services\Returns\RefundFigures::shopFromFilter($locationFilter);
+            $totalReturned = $figures->total($shop, $from, $to);
+            $costBack      = $figures->costBack($shop, $from, $to);
 
             $revenue     = (int) ($cur->revenue ?? 0);
-            $totalCost   = (int) ($cur->total_cost ?? 0);
-            $grossProfit = (int) ($cur->gross_profit ?? 0);
-            $netRevenue  = $revenue - (int) $totalReturned;
-            $marginPct   = $revenue > 0 ? round(($grossProfit / $revenue) * 100, 1) : 0;
+            $netRevenue  = $revenue - $totalReturned;
+            $totalCost   = (int) ($cur->total_cost ?? 0) - $costBack;
+            $grossProfit = $netRevenue - $totalCost;
+            $marginPct   = $netRevenue > 0 ? round(($grossProfit / $netRevenue) * 100, 1) : 0;
 
             // Previous period
             $prevQ = SaleItem::join('sales', 'sale_items.sale_id', '=', 'sales.id')
@@ -625,8 +667,9 @@ class SalesAnalyticsService
             if ($locationFilter !== 'all') $prevQ = $this->applyLocationFilterToJoin($prevQ, $locationFilter);
             $prev = $prevQ->first();
 
-            $prevRevenue     = (int) ($prev->revenue ?? 0);
-            $prevGrossProfit = (int) ($prev->gross_profit ?? 0);
+            $prevRefunds     = $figures->total($shop, $prevFrom, $prevTo);
+            $prevRevenue     = (int) ($prev->revenue ?? 0) - $prevRefunds;
+            $prevGrossProfit = (int) ($prev->gross_profit ?? 0) - $prevRefunds + $figures->costBack($shop, $prevFrom, $prevTo);
             $prevMarginPct   = $prevRevenue > 0 ? round(($prevGrossProfit / $prevRevenue) * 100, 1) : 0;
 
             return [
@@ -637,7 +680,8 @@ class SalesAnalyticsService
                 'net_revenue'          => $netRevenue,
                 'total_returned'       => (int) $totalReturned,
                 'gross_profit_growth'  => $prevGrossProfit > 0 ? round((($grossProfit - $prevGrossProfit) / $prevGrossProfit) * 100, 1) : null,
-                'revenue_growth'       => $prevRevenue > 0 ? round((($revenue - $prevRevenue) / $prevRevenue) * 100, 1) : 0,
+                'revenue_growth'       => $prevRevenue > 0 ? round((($netRevenue - $prevRevenue) / $prevRevenue) * 100, 1) : 0,
+                'cost_back'            => $costBack,
                 'margin_delta'         => round($marginPct - $prevMarginPct, 1),
                 'prev_gross_profit'    => $prevGrossProfit,
                 'prev_margin_pct'      => $prevMarginPct,
@@ -652,7 +696,7 @@ class SalesAnalyticsService
      */
     public function getDailyScorecard(string $dateFrom, string $dateTo, ?string $locationFilter = 'all'): array
     {
-        $cacheKey = "analytics_daily_scorecard_{$dateFrom}_{$dateTo}_{$locationFilter}";
+        $cacheKey = "analytics_daily_scorecard_v2_{$dateFrom}_{$dateTo}_{$locationFilter}";
 
         return Cache::remember($cacheKey, $this->cacheTtl($dateTo), function () use ($dateFrom, $dateTo, $locationFilter) {
             [$from, $to] = $this->parseDateRange($dateFrom, $dateTo);
@@ -679,13 +723,8 @@ class SalesAnalyticsService
             if ($locationFilter !== 'all') $itemQ = $this->applyLocationFilterToJoin($itemQ, $locationFilter);
             $itemsData = $itemQ->get()->keyBy('day');
 
-            // Returns per day (by processed_at)
-            $returnQ = ReturnModel::whereBetween('processed_at', [$from, $to])
-                ->selectRaw($this->localDateSql('processed_at') . ' as day, COUNT(*) as returns_count, SUM(refund_amount) as returned_amount');
-            if ($locationFilter !== 'all' && str_starts_with($locationFilter, 'shop:')) {
-                $returnQ->where('shop_id', (int) explode(':', $locationFilter)[1]);
-            }
-            $returnsData = $returnQ->groupBy('day')->get()->keyBy('day');
+            // Refunds per day of approval (shared figures): amount, count, cost back
+            $returnsData = app(\App\Services\Returns\RefundFigures::class)->byLocalDetailed(\App\Services\Returns\RefundFigures::shopFromFilter($locationFilter), $from, $to);
 
             // Fill every calendar day in the range (business-timezone date strings)
             $result = [];
@@ -695,7 +734,9 @@ class SalesAnalyticsService
                 $i       = $itemsData[$d]  ?? null;
                 $r       = $returnsData[$d] ?? null;
                 $rev     = $s ? (int) $s->revenue : 0;
-                $gp      = $i ? (int) $i->gross_profit : 0;
+                $refund  = $r ? $r['amount'] : 0;
+                // Profit after refunds: the refund comes off, the restocked goods' cost comes back
+                $gp      = ($i ? (int) $i->gross_profit : 0) - $refund + ($r ? $r['cost_back'] : 0);
 
                 $result[] = [
                     'date'            => $d,
@@ -706,10 +747,10 @@ class SalesAnalyticsService
                     'items_sold'      => $i ? (int) $i->items_sold : 0,
                     'discounts'       => $s ? (int) $s->discounts : 0,
                     'gross_profit'    => $gp,
-                    'margin_pct'      => $rev > 0 ? round(($gp / $rev) * 100, 1) : 0,
-                    'returns_count'   => $r ? (int) $r->returns_count : 0,
-                    'returned_amount' => $r ? (int) $r->returned_amount : 0,
-                    'net_revenue'     => $rev - ($r ? (int) $r->returned_amount : 0),
+                    'margin_pct'      => ($rev - $refund) > 0 ? round(($gp / ($rev - $refund)) * 100, 1) : 0,
+                    'returns_count'   => $r ? $r['count'] : 0,
+                    'returned_amount' => $refund,
+                    'net_revenue'     => $rev - $refund,
                 ];
             }
 
@@ -723,7 +764,7 @@ class SalesAnalyticsService
      */
     public function getReturnsImpact(string $dateFrom, string $dateTo, ?string $locationFilter = 'all'): array
     {
-        $cacheKey = "analytics_returns_impact_{$dateFrom}_{$dateTo}_{$locationFilter}";
+        $cacheKey = "analytics_returns_impact_v2_{$dateFrom}_{$dateTo}_{$locationFilter}";
 
         return Cache::remember($cacheKey, $this->cacheTtl($dateTo), function () use ($dateFrom, $dateTo, $locationFilter) {
             [$from, $to] = $this->parseDateRange($dateFrom, $dateTo);
@@ -734,7 +775,7 @@ class SalesAnalyticsService
             }
 
             $returnsCount    = $returnQ->count();
-            $returnedRevenue = (int) $returnQ->sum('refund_amount');
+            $returnedRevenue = app(\App\Services\Returns\RefundFigures::class)->total(\App\Services\Returns\RefundFigures::shopFromFilter($locationFilter), $from, $to);
             $exchangeCount   = (clone $returnQ)->where('is_exchange', true)->count();
 
             // Items returned

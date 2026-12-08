@@ -339,6 +339,7 @@
 }
 .sli-status--ok     { background:rgba(16,185,129,.1); color:#047857; }
 .sli-status--voided { background:rgba(226,75,74,.1);  color:#a32d2d; }
+.sli-status--returned { background:var(--amber-dim); color:var(--amber); }
 
 .sli-expand-btn {
     width:30px; height:30px; border-radius:8px;
