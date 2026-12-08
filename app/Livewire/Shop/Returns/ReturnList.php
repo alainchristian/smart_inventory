@@ -168,6 +168,18 @@ class ReturnList extends Component
         }
     }
 
+    /** The shop processes its held return itself once the owner's settings no longer require approval. */
+    public function proceedHeld(int $returnId): void
+    {
+        $return = ReturnModel::findOrFail($returnId);   // the service checks it is this shop's
+        try {
+            app(\App\Services\Returns\ReturnService::class)->proceedHeld($return, auth()->user());
+            $this->toast('success', "Return {$return->return_number} processed.");
+        } catch (\Exception $e) {
+            $this->toast('error', $e->getMessage());
+        }
+    }
+
     public function openReject(int $returnId): void
     {
         if (! auth()->user()->isOwner()) {

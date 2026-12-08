@@ -396,6 +396,29 @@ class ReturnFlowTest extends TestCase
             ->where('title', 'Return Needs Your Approval')->count(), 'the approval alert is resolved');
     }
 
+    public function test_the_shop_processes_a_held_return_itself_once_the_limit_is_raised(): void
+    {
+        $this->holdEverything();
+        $r = $this->ret($this->sellDozen());
+
+        try {
+            app(ReturnService::class)->proceedHeld($r, $this->seller);
+            $this->fail('still above the limit');
+        } catch (\DomainException $e) {
+            $this->assertStringContainsString('still needs the owner', $e->getMessage());
+        }
+
+        app(SettingsService::class)->set('return_approval_threshold', 100000);
+        Livewire::actingAs($this->seller)->test(\App\Livewire\Shop\Returns\ReturnList::class)
+            ->assertSee('Process now')
+            ->call('proceedHeld', $r->id);
+
+        $r->refresh();
+        $this->assertNotNull($r->approved_at);
+        $this->assertSame($this->seller->id, (int) $r->approved_by);
+        $this->assertSame(5000, $r->refund_amount);
+    }
+
     public function test_approving_twice_does_not_restock_twice(): void
     {
         $this->holdEverything();

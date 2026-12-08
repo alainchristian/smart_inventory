@@ -559,23 +559,29 @@
     </div>
     @endif
 
-    {{-- Clearance: damaged pieces the owner priced to sell --}}
+    {{-- Clearance: damaged pieces the owner priced to sell. Collapsed like loose boxes; Sell opens a modal --}}
     @if($stockFilter !== 'warehouse' && count($clearance) > 0)
-    <div class="upos-sb-strip">
-        <div class="upos-sb-head">
+    @php
+        $clrInCart = collect($cart)->filter(fn ($i) => ! empty($i['damaged_good_id']))->count();
+        $clrPieces = collect($clearance)->sum('left');
+    @endphp
+    <div class="upos-sb-strip" x-data="{ open: false }">
+        <button type="button" class="upos-sb-toggle" x-on:click="open = !open" :aria-expanded="open">
             <span class="upos-sb-title">{{ __('Damaged — clearance') }} ({{ count($clearance) }})</span>
-            <span class="upos-sb-sub">{{ __('Damaged pieces sold at a reduced price. Final sale.') }}</span>
-        </div>
-        <div class="upos-sb-list">
+            <span class="upos-sb-sub">{{ __(':n pieces at a reduced price', ['n' => number_format($clrPieces)]) }}@if($clrInCart > 0)<span style="color:var(--accent);font-weight:700"> · {{ __(':n in cart', ['n' => $clrInCart]) }}</span>@endif</span>
+            <span class="upos-sb-link" x-text="open ? @js(__('Hide')) : @js(__('Show clearance'))">{{ __('Show clearance') }}</span>
+        </button>
+        <div class="upos-sb-list" x-show="open" x-cloak style="margin-top:10px">
+            <div class="upos-sb-sub" style="margin-bottom:2px">{{ __('Damaged pieces sold at a reduced price set by the owner. Final sale, no returns.') }}</div>
             @foreach($clearance as $c)
             @php $inCart = (int) (collect($cart)->firstWhere('damaged_good_id', $c['id'])['qty'] ?? 0); @endphp
             <div class="upos-sb-item" wire:key="clr-{{ $c['id'] }}">
                 <div style="flex:1;min-width:0">
                     <div class="upos-sb-name">{{ $c['name'] }}</div>
-                    <div class="upos-sb-meta">{{ __(':n left', ['n' => $c['left'] - $inCart]) }} · {{ __('normally :p', ['p' => number_format($c['normal_price'])]) }}@if($c['note']) · {{ \Illuminate\Support\Str::limit($c['note'], 50) }}@endif</div>
+                    <div class="upos-sb-meta">{{ __(':n left', ['n' => $c['left']]) }} · {{ __('normally :p', ['p' => number_format($c['normal_price'])]) }}@if($c['note']) · {{ \Illuminate\Support\Str::limit($c['note'], 50) }}@endif @if($inCart > 0)<span style="color:var(--accent);font-weight:700"> · {{ __(':n in cart', ['n' => $inCart]) }}</span>@endif</div>
                 </div>
                 <span class="upos-sb-price">{{ number_format($c['price']) }} <span style="font-size:10px;font-weight:500;color:var(--text-dim)">RWF / pc</span></span>
-                <button type="button" class="upos-sb-add" wire:click="addClearance({{ $c['id'] }})" wire:loading.attr="disabled" wire:target="addClearance({{ $c['id'] }})" @disabled($inCart >= $c['left'])>{{ $inCart > 0 ? '+1 ('.$inCart.')' : __('Add') }}</button>
+                <button type="button" class="upos-sb-add m-tap" wire:click="openClearance({{ $c['id'] }})" wire:loading.attr="disabled" wire:target="openClearance({{ $c['id'] }})">{{ $inCart > 0 ? __('Edit') : __('Sell') }}</button>
             </div>
             @endforeach
         </div>
@@ -891,6 +897,61 @@
             <button type="button" class="upos-btn-ghost" wire:click="closeLooseBox">{{ __('Cancel') }}</button>
             <button type="button" class="upos-btn-primary" wire:click="confirmLooseBox" wire:loading.attr="disabled" wire:target="confirmLooseBox">
                 {{ $this->looseCartIndexFor($lbm['id']) ? __('Update Item') : __('Add to Cart') }}
+            </button>
+        </div>
+    </div>
+</div>
+@endif
+
+{{-- ── Clearance sale modal: how many damaged pieces, at the owner's price ───── --}}
+@php $clm = $clearanceId ? collect($clearance)->firstWhere('id', $clearanceId) : null; @endphp
+@if($clm)
+@php $clmInCart = collect($cart)->contains('damaged_good_id', $clm['id']); @endphp
+<div class="upos-overlay" wire:key="clr-modal-{{ $clm['id'] }}">
+    <div class="upos-modal-card upos-sm-card" @click.stop>
+        <div class="upos-sm-head">
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
+                <span class="upos-badge shop" style="background:var(--amber-dim);color:var(--amber)">{{ __('Damaged — clearance') }}</span>
+            </div>
+            <h3 class="upos-sm-title">{{ $clm['name'] }}</h3>
+            <p class="upos-sm-sub">{{ $clm['sku'] }}@if($clm['category']) · {{ $clm['category'] }}@endif</p>
+        </div>
+
+        <div class="upos-sm-body" x-data="{ qty: @entangle('clearanceQty'), left: {{ $clm['left'] }}, price: {{ $clm['price'] }},
+                get total() { return this.price * (parseInt(String(this.qty).replace(/,/g, '')) || 0); } }">
+            <div class="upos-sm-info">
+                <div class="upos-sm-info-row"><span style="color:var(--text-dim)">{{ __('Pieces on clearance') }}</span><span style="font-weight:700;font-family:var(--mono)">{{ $clm['left'] }}</span></div>
+                <div class="upos-sm-info-row"><span style="color:var(--text-dim)">{{ __('Normal piece price') }}</span><span style="font-family:var(--mono);color:var(--text-dim);text-decoration:line-through">{{ number_format($clm['normal_price']) }} RWF</span></div>
+                <div class="upos-sm-info-row"><span style="color:var(--text-dim)">{{ __('Clearance price') }}</span><span style="font-weight:700;font-family:var(--mono)">{{ number_format($clm['price']) }} RWF</span></div>
+                @if($clm['note'])<div class="upos-sm-info-row"><span style="color:var(--text-dim)">{{ __('Damage') }}</span><span style="text-align:right">{{ $clm['note'] }}</span></div>@endif
+            </div>
+
+            <div class="upos-field">
+                <label class="upos-label">{{ __('Number of pieces') }}</label>
+                <div class="upos-stepper">
+                    <button type="button" class="upos-stepper-btn" @click="if(qty > 1) qty--">−</button>
+                    <x-number-input class="upos-stepper-val" x-model.number="qty" max="{{ $clm['left'] }}" style="border-left:1px solid var(--border);border-right:1px solid var(--border)" align="center" />
+                    <button type="button" class="upos-stepper-btn" @click="if(qty < left) qty++">+</button>
+                </div>
+                <button type="button" class="upos-sb-link" style="margin-top:6px;background:none;border:0;padding:0;cursor:pointer" @click="qty = left">{{ __('All :n pieces', ['n' => $clm['left']]) }}</button>
+                @error('clearanceQty') <div style="font-size:12px;color:var(--red);margin-top:4px">{{ $message }}</div> @enderror
+            </div>
+            <div style="font-size:12px;color:var(--text-dim)">{{ __('Price set by the owner. Final sale, no returns.') }}</div>
+
+            <div class="upos-sm-total">
+                <span class="upos-sm-total-label">{{ __('Line Total') }}</span>
+                <span class="upos-sm-total-val" x-text="new Intl.NumberFormat().format(total) + ' RWF'"></span>
+            </div>
+        </div>
+
+        <div class="upos-sm-foot">
+            @if($clmInCart)
+                <button type="button" class="upos-btn-ghost" style="color:var(--red)" wire:click="removeClearance">{{ __('Remove') }}</button>
+            @else
+                <button type="button" class="upos-btn-ghost" wire:click="closeClearance">{{ __('Cancel') }}</button>
+            @endif
+            <button type="button" class="upos-btn-primary" wire:click="confirmClearance" wire:loading.attr="disabled" wire:target="confirmClearance">
+                {{ $clmInCart ? __('Update Item') : __('Add to Cart') }}
             </button>
         </div>
     </div>

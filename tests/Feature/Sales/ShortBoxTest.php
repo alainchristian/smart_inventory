@@ -236,4 +236,27 @@ class ShortBoxTest extends TestCase
         $k = app(\App\Services\Analytics\LossAnalyticsService::class)->getLossKpis($d->toDateString(), $d->toDateString(), 'shop:' . $this->shopId);
         $this->assertSame(600, $k['recovered']);
     }
+
+    public function test_clearance_sells_through_a_modal_like_loose_boxes(): void
+    {
+        $dg = $this->damaged(6);
+        app(\App\Services\Sales\ClearanceService::class)->offer($dg, 200, 6, $this->owner);
+
+        $pos = Livewire::actingAs($this->seller)->test(\App\Livewire\Shop\Sales\UnifiedPos::class)
+            ->assertSee('Show clearance')
+            ->call('openClearance', $dg->id)->assertSet('clearanceId', $dg->id)->assertSet('clearanceQty', 1)
+            ->set('clearanceQty', 9)->call('confirmClearance')->assertHasErrors('clearanceQty')
+            ->set('clearanceQty', 4)->call('confirmClearance')->assertSet('clearanceId', null);
+        $line = $pos->get('cart')[0];
+        $this->assertSame(4, $line['qty']);
+        $this->assertSame(800, $line['line_total']);
+
+        // The pencil reopens the modal; the quantity is replaced, not added
+        $pos->call('openEditItem', 0)->assertSet('clearanceId', $dg->id)->assertSet('clearanceQty', 4)
+            ->set('clearanceQty', 2)->call('confirmClearance');
+        $this->assertSame(2, $pos->get('cart')[0]['qty']);
+
+        $pos->call('openClearance', $dg->id)->call('removeClearance');
+        $this->assertCount(0, $pos->get('cart'));
+    }
 }

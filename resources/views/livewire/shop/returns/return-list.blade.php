@@ -642,6 +642,16 @@
                                                         @if($return->isHeld())
                                                             <button class="rl-reject-btn" style="margin-top:6px;width:100%;padding:7px;display:block;text-align:center" wire:click="openReject({{ $return->id }})">Reject…</button>
                                                         @endif
+                                                    @elseif($return->isHeld() && app(\App\Services\Returns\ReturnService::class)->holdStillApplies($return) === null)
+                                                        <div style="font-size:11px;color:var(--text-sub);margin-top:4px">The owner's settings changed: this return no longer needs approval.</div>
+                                                        <button class="rl-approve-btn"
+                                                                style="margin-top:8px;width:100%;padding:7px;display:block;text-align:center"
+                                                                wire:click="proceedHeld({{ $return->id }})"
+                                                                wire:loading.attr="disabled"
+                                                                wire:target="proceedHeld({{ $return->id }})">
+                                                            <span wire:loading.remove wire:target="proceedHeld({{ $return->id }})">Process now</span>
+                                                            <span wire:loading wire:target="proceedHeld({{ $return->id }})" style="display:none">Processing…</span>
+                                                        </button>
                                                     @else
                                                         <div style="font-size:11px;color:var(--text-dim);margin-top:4px">Awaiting owner review</div>
                                                     @endif

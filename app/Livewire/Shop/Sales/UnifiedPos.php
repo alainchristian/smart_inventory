@@ -43,6 +43,9 @@ class UnifiedPos extends Component
 
     /** Damaged pieces the owner put on clearance (see ClearanceService). */
     public array $clearance     = [];
+    /** Clearance sale modal: which record, how many pieces. */
+    public ?int $clearanceId  = null;
+    public $clearanceQty      = 1;
 
     /** Opened boxes of box-only products, sold by the piece (see LooseBoxService). */
     public array $looseBoxes    = [];
@@ -464,8 +467,8 @@ class UnifiedPos extends Component
             ])->values()->all();
     }
 
-    /** One more damaged piece on clearance into the cart (repeat taps add up to what is left). */
-    public function addClearance(int $id, int $qty = 1): void
+    /** Open the clearance sale modal (like a loose box): how many pieces, at the owner's price. */
+    public function openClearance(int $id): void
     {
         $row = collect($this->clearance)->firstWhere('id', $id);
         if (! $row) {
@@ -473,13 +476,67 @@ class UnifiedPos extends Component
             $this->loadClearance();
             return;
         }
-        $index = collect($this->cart)->search(fn ($i) => ($i['damaged_good_id'] ?? null) === $id);
-        $have  = $index === false ? 0 : (int) $this->cart[$index]['qty'];
-        if ($have + $qty > $row['left']) {
-            $this->dispatch('notification', ['type' => 'error', 'message' => __('Only :n left on clearance.', ['n' => $row['left']])]);
+        $line = collect($this->cart)->firstWhere('damaged_good_id', $id);
+        $this->clearanceId  = $id;
+        $this->clearanceQty = $line ? (int) $line['qty'] : 1;
+        $this->resetErrorBag('clearanceQty');
+    }
+
+    public function closeClearance(): void
+    {
+        $this->clearanceId = null;
+        $this->clearanceQty = 1;
+    }
+
+    public function confirmClearance(): void
+    {
+        if (! $this->clearanceId) {
             return;
         }
-        $newQty = $have + $qty;
+        $qty = (int) $this->clearanceQty;
+        if ($qty < 1) {
+            $this->addError('clearanceQty', __('Choose at least one piece.'));
+            return;
+        }
+        $index = collect($this->cart)->search(fn ($i) => ($i['damaged_good_id'] ?? null) === $this->clearanceId);
+        if ($this->setClearanceQty($this->clearanceId, $qty)) {
+            $this->dispatch('notification', ['type' => 'success', 'message' => $index === false ? __('Added to cart') : __('Cart item updated')]);
+            $this->closeClearance();
+        }
+    }
+
+    public function removeClearance(): void
+    {
+        $index = collect($this->cart)->search(fn ($i) => ($i['damaged_good_id'] ?? null) === $this->clearanceId);
+        if ($index !== false) {
+            array_splice($this->cart, $index, 1);
+            $this->calculateCartTotal();
+        }
+        $this->closeClearance();
+    }
+
+    /** More damaged pieces on clearance into the cart (kept for quick adds). */
+    public function addClearance(int $id, int $qty = 1): void
+    {
+        $line = collect($this->cart)->firstWhere('damaged_good_id', $id);
+        $this->setClearanceQty($id, ($line ? (int) $line['qty'] : 0) + $qty);
+    }
+
+    /** Put exactly $newQty pieces of this clearance record in the cart (one line per record). */
+    private function setClearanceQty(int $id, int $newQty): bool
+    {
+        $row = collect($this->clearance)->firstWhere('id', $id);
+        if (! $row) {
+            $this->dispatch('notification', ['type' => 'error', 'message' => __('That clearance item is no longer on sale.')]);
+            $this->loadClearance();
+            return false;
+        }
+        $index = collect($this->cart)->search(fn ($i) => ($i['damaged_good_id'] ?? null) === $id);
+        if ($newQty > $row['left']) {
+            $this->addError('clearanceQty', __('Only :n left on clearance.', ['n' => $row['left']]));
+            $this->dispatch('notification', ['type' => 'error', 'message' => __('Only :n left on clearance.', ['n' => $row['left']])]);
+            return false;
+        }
         $line = [
             'product_id' => $row['product_id'], 'product_name' => $row['name'], 'sku' => $row['sku'] ?? '', 'category' => $row['category'] ?? '',
             'source' => 'shop', 'source_id' => $this->shopId, 'source_name' => $this->shopName,
@@ -491,6 +548,8 @@ class UnifiedPos extends Component
         ];
         if ($index === false) { $this->cart[] = $line; } else { $this->cart[$index] = $line; }
         $this->calculateCartTotal();
+
+        return true;
     }
 
     private function loadShortBoxes(): void
@@ -1062,7 +1121,11 @@ class UnifiedPos extends Component
             $this->openLooseBox((int) $item['box_id']);
             return;
         }
-        if (in_array($item['mode'] ?? '', [\App\Services\Sales\ShortBoxService::KIND, \App\Services\Sales\ClearanceService::MODE], true)) {
+        if (($item['mode'] ?? '') === \App\Services\Sales\ClearanceService::MODE) {
+            $this->openClearance((int) $item['damaged_good_id']);
+            return;
+        }
+        if (($item['mode'] ?? '') === \App\Services\Sales\ShortBoxService::KIND) {
             $this->dispatch('notification', ['type' => 'info', 'message' => __('A short box has a fixed price and quantity. Remove it to take it out.')]);
             return;
         }

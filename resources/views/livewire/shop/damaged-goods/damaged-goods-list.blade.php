@@ -194,11 +194,11 @@
     </div>
 </div>
 
-@if($returnedWaiting > 0 && ! auth()->user()->isWarehouseManager())
+@if(! auth()->user()->isWarehouseManager())
     <a href="{{ route($isOwner ? 'owner.returned-items' : 'shop.returned-items') }}" wire:navigate
        style="display:flex;align-items:center;gap:10px;padding:12px 16px;border-radius:12px;background:var(--accent-dim);color:var(--accent);text-decoration:none;margin-bottom:18px;font-size:13px;font-weight:600">
         <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16 15v-1a4 4 0 00-4-4H8m0 0l3 3m-3-3l3-3m9 14V5a2 2 0 00-2-2H6a2 2 0 00-2 2v16l4-2 4 2 4-2 4 2z"/></svg>
-        <span style="flex:1">{{ $returnedWaiting }} returned {{ $returnedWaiting === 1 ? 'product is' : 'products are' }} waiting for a decision. Returned items have their own page.</span>
+        <span style="flex:1">@if($returnedWaiting > 0){{ $returnedWaiting }} returned {{ $returnedWaiting === 1 ? 'product is' : 'products are' }} waiting for a decision. @endif Pieces customers bring back (good or damaged), and what was decided for them, are on the Returned Items page. This page lists damage found in stock and on transfers.</span>
         <span style="font-weight:700">Open Returned Items →</span>
     </a>
 @endif
@@ -576,7 +576,7 @@
                                     <svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24" style="color:var(--text-dim)"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
                                 </div>
                                 <div style="font-size:14px;font-weight:700;margin-bottom:4px">No damaged goods found</div>
-                                <div style="font-size:13px;color:var(--text-dim)">No records match your current filters.</div>
+                                <div style="font-size:13px;color:var(--text-dim)">No records match your current filters. Returned items are on the Returned Items page.</div>
                                 @if($dispositionFilter === 'all' && !$search)
                                     <div style="margin-top:14px">
                                         <button type="button" wire:click="openRecordForm" class="dg-btn-rec" style="font-size:12px;padding:7px 14px">

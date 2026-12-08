@@ -260,6 +260,54 @@ class ReturnService
     }
 
     /**
+     * Why a held return would still need the owner under TODAY's settings, or
+     * null when it no longer does (e.g. the owner raised the approval limit
+     * after it was held). Same rules as processReturn().
+     */
+    public function holdStillApplies(ReturnModel $return): ?string
+    {
+        $settings = app(SettingsService::class);
+        $value    = (int) $return->items()->get()->sum(fn ($i) => $i->lineRefund());
+
+        if (! $settings->allowSellerReturns()) {
+            return 'Shop managers may not approve their own returns (owner setting)';
+        }
+        if ($value > $settings->returnApprovalThreshold()) {
+            return 'Above the approval limit of ' . number_format($settings->returnApprovalThreshold()) . ' RWF';
+        }
+        $sale = $return->sale_id ? Sale::find($return->sale_id) : null;
+        if (! $return->is_exchange && $return->refund_method !== 'credit_balance' && $sale
+            && ! in_array($return->refund_method, $this->methodsUsedOnSale($sale), true)) {
+            return 'Refund method differs from how the sale was paid';
+        }
+
+        return null;
+    }
+
+    /**
+     * The shop goes ahead with its own held return because the reason it was
+     * held no longer applies. Same effects as the owner approving it.
+     *
+     * @throws \DomainException
+     */
+    public function proceedHeld(ReturnModel $return, User $by): ReturnModel
+    {
+        $mayDo = $by->isOwner() || $by->isAdmin()
+            || ($by->isShopManager() && (int) $by->location_id === (int) $return->shop_id);
+        if (! $mayDo) {
+            throw new \DomainException('Only this shop or the owner can go ahead with this return.');
+        }
+        if (! $return->isHeld()) {
+            throw new \DomainException("{$return->return_number} is no longer waiting.");
+        }
+        if ($why = $this->holdStillApplies($return)) {
+            throw new \DomainException("{$return->return_number} still needs the owner: {$why}.");
+        }
+
+        return $this->approveReturn($return, $by);
+    }
+
+    /**
      * Owner (or anyone with a small, in-policy return) says yes: stock goes back,
      * the refund is counted in today's figures, a credit refund reduces the debt.
      */
