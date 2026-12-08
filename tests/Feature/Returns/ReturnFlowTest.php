@@ -4,6 +4,7 @@ namespace Tests\Feature\Returns;
 
 use App\Livewire\Shop\Returns\ProcessReturn;
 use App\Livewire\Shop\Returns\ReturnList;
+use App\Enums\BoxStatus;
 use App\Models\ActivityLog;
 use App\Models\Box;
 use App\Models\DailySession;
@@ -784,19 +785,21 @@ class ReturnFlowTest extends TestCase
         $this->assertSame(12, (int) Box::find($sealed)->items_remaining, 'the sealed box stays sealed');
     }
 
-    public function test_a_sealed_box_is_never_opened_to_replace_loose_pieces_of_a_box_only_product(): void
+    public function test_with_no_opened_box_left_an_exchange_opens_a_sealed_one_which_becomes_a_loose_box(): void
     {
         $shoe = $this->boxOnlyShoes();
         $loose = $this->shoeBox($shoe, 3);   // sold out by the sale itself
         $sealed = $this->shoeBox($shoe, 12);
+        $other = $this->shoeBox($shoe, 12);
 
-        try {
-            $this->exchangeLooseShoes($shoe, $loose);
-            $this->fail('only a sealed box is left');
-        } catch (\DomainException $e) {
-            $this->assertStringContainsString('a sealed box is not opened', $e->getMessage());
-        }
-        $this->assertSame(12, (int) Box::find($sealed)->items_remaining);
+        $this->exchangeLooseShoes($shoe, $loose);
+
+        $opened = Box::find($sealed);
+        $this->assertSame(9, (int) $opened->items_remaining);
+        $this->assertSame(BoxStatus::PARTIAL, $opened->status);
+        $this->assertNotNull($opened->short_reason);
+        $this->assertTrue(app(\App\Services\Sales\LooseBoxService::class)->isLooseBox($opened), 'sold by the piece from Loose boxes');
+        $this->assertSame(12, (int) Box::find($other)->items_remaining, 'only one box opened');
     }
 
     public function test_a_box_only_replacement_can_come_from_an_opened_box_at_the_warehouse(): void

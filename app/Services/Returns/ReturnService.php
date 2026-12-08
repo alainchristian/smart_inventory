@@ -593,7 +593,6 @@ class ReturnService
                     $item->replacementPieces(),
                     $item->replacement_boxes !== null,
                     $return,
-                    $item->replacement_boxes === null && $this->looseOnly($replacement),
                     $this->soldFromBox($item, $replacement)
                 );
                 $item->update(['replacement_box_id' => $firstBox]);
@@ -719,13 +718,15 @@ class ReturnService
      * Returns the first box used.
      */
     private function takeFrom(Product $product, LocationType $type, int $locationId, int $pieces, bool $wholeBoxes, ReturnModel $return,
-        bool $openedOnly = false, ?int $preferBoxId = null): ?int
+        ?int $preferBoxId = null): ?int
     {
         // Loose pieces: the box the customer's pieces came from (if still opened), then
         // any other opened box of the product, and a sealed box only for what is left.
+        // A sealed box opened here becomes an opened (loose) box: for a box-only product
+        // it is then sold by the piece from Loose boxes, while its sealed boxes stay box-only.
         $boxes = Box::where('product_id', $product->id)
             ->where('location_type', $type)->where('location_id', $locationId)
-            ->whereIn('status', $openedOnly ? [BoxStatus::PARTIAL] : [BoxStatus::PARTIAL, BoxStatus::FULL])
+            ->whereIn('status', [BoxStatus::PARTIAL, BoxStatus::FULL])
             ->where('items_remaining', '>', 0)
             ->when(! $wholeBoxes && $preferBoxId, fn ($q) => $q->orderByRaw("CASE WHEN id = ? AND status = 'partial' THEN 0 ELSE 1 END", [$preferBoxId]))
             ->orderByRaw($wholeBoxes
@@ -734,11 +735,6 @@ class ReturnService
             ->orderBy('received_at')->orderBy('id')
             ->lockForUpdate()->get();
 
-        if ($openedOnly && $boxes->sum('items_remaining') < $pieces) {
-            $where = $type === LocationType::WAREHOUSE ? 'the warehouse' : 'the shop';
-            throw new \DomainException("{$product->name} is sold by full box only, so loose pieces can only come from an opened box. "
-                . "Opened boxes at {$where} hold {$boxes->sum('items_remaining')} (needs {$pieces}); a sealed box is not opened for an exchange.");
-        }
         if ($boxes->sum('items_remaining') < $pieces) {
             $where = $type === LocationType::WAREHOUSE ? 'The warehouse' : 'The shop';
             throw new \DomainException("{$where} only has {$boxes->sum('items_remaining')} of {$product->name} to give as the replacement (needs {$pieces}).");
@@ -991,7 +987,7 @@ class ReturnService
                 $fromWarehouseBox = $item->replacement_box_id;
 
                 $shopBox = $this->takeFrom($product, LocationType::SHOP, (int) $return->shop_id, $pieces, $item->replacement_boxes !== null, $return,
-                    $item->replacement_boxes === null && $this->looseOnly($product), $this->soldFromBox($item, $product));
+                    $this->soldFromBox($item, $product));
                 $this->restock($product, $warehouseId, $pieces, null, $return, $by, LocationType::WAREHOUSE, $fromWarehouseBox);
                 $item->update(['replacement_box_id' => $shopBox]);
             }
