@@ -74,6 +74,7 @@
 .ri-seg { display:flex;gap:4px;padding:3px;border-radius:10px;background:var(--bg);border:1px solid var(--border) }
 .ri-seg button { flex:1;padding:8px 6px;border:0;border-radius:8px;background:transparent;font-size:13px;font-weight:600;color:var(--text-sub);cursor:pointer;white-space:nowrap }
 .ri-seg button.on { background:var(--surface);color:var(--accent);border:1px solid var(--border) }
+.ri-out-rest { color:var(--accent);font-weight:600 }
 </style>
 
 @php
@@ -367,9 +368,9 @@
                     </span>
                     <div class="ri-out-main">
                         <div class="ri-out-ttl">{{ $t }}</div>
-                        <div class="ri-out-sub">{{ $managerOnly || ! str_contains($sub, 'Owner only') ? $sub : '' }}</div>
+                        <div class="ri-out-sub">{{ $managerOnly || ! str_contains($sub, 'Owner only') ? $sub : '' }}@if($k === $balancer)<span class="ri-out-rest">{{ $sub && ($managerOnly || ! str_contains($sub, 'Owner only')) ? ' · ' : '' }}Takes the pieces left over</span>@endif</div>
                     </div>
-                    <x-number-input wire:model="parts.{{ $k }}" max="{{ $total }}" class="ri-qty" placeholder="0" aria-label="{{ $t }}: pieces" />
+                    <x-number-input wire:model.live.debounce.400ms="parts.{{ $k }}" max="{{ $total }}" class="ri-qty" placeholder="0" aria-label="{{ $t }}: pieces" />
                 </div>
                 @if($k === 'discount_sale')
                     <div x-show="n('discount_sale') > 0" x-cloak style="padding:0 0 12px 44px">

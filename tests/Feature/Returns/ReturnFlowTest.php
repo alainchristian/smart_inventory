@@ -1446,4 +1446,17 @@ class ReturnFlowTest extends TestCase
         $rec = $this->records($r)->where('condition', 'damaged')->firstOrFail();
         $this->assertCount(1, $rec->photoIds());
     }
+
+    public function test_the_decision_split_rebalances_like_payment_channels(): void
+    {
+        $rec = $this->goodRecord($this->ret($this->sellDozen()));
+
+        Livewire::actingAs($this->seller)->test(\App\Livewire\Inventory\ReturnedItems::class)
+            ->call('openDecide', $rec->id)
+            ->assertSet('balancer', 'recover')->assertSet('parts.recover', '12')
+            ->set('parts.discount_sale', '5')->assertSet('parts.recover', '7')
+            ->set('parts.write_off', '9')->assertSet('parts.write_off', '7')->assertSet('parts.recover', '')
+            ->set('parts.write_off', '2')->assertSet('parts.recover', '5')
+            ->set('parts.recover', '3')->assertSet('parts.discount_sale', '5')->assertSet('parts.write_off', '2');
+    }
 }
