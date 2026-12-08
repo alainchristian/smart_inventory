@@ -521,21 +521,24 @@
     @endif
 
     {{-- Loose boxes: opened boxes of products sold by full box only, sold by the piece --}}
-    @if($stockFilter !== 'warehouse' && count($looseBoxes) > 0)
+    @php
+        $looseToShow = collect($looseBoxes)->filter(fn ($b) => ($b['source'] ?? 'shop') === 'warehouse' ? $stockFilter !== 'shop' : $stockFilter !== 'warehouse')->values();
+    @endphp
+    @if($looseToShow->isNotEmpty())
     <div class="upos-sb-strip">
         <div class="upos-sb-head">
-            <span class="upos-sb-title">{{ __('Loose boxes') }} ({{ count($looseBoxes) }})</span>
+            <span class="upos-sb-title">{{ __('Loose boxes') }} ({{ $looseToShow->count() }})</span>
             <span class="upos-sb-sub">{{ __('Opened boxes of products sold by full box. Sell the whole box or some of its pieces.') }}</span>
         </div>
         <div class="upos-sb-list">
-            @foreach($looseBoxes as $lb)
+            @foreach($looseToShow as $lb)
             @php
                 $lbLine = collect($cart)->first(fn ($i) => in_array($i['mode'] ?? '', ['loose_box', 'short_box'], true) && (int) ($i['box_id'] ?? 0) === $lb['id']);
                 $inCart = $lbLine ? (($lbLine['whole'] ?? false) || ($lbLine['mode'] ?? '') === 'short_box' ? $lb['left'] : (int) $lbLine['qty']) : 0;
             @endphp
             <div class="upos-sb-item" wire:key="lbx-{{ $lb['id'] }}">
                 <div style="flex:1;min-width:0">
-                    <div class="upos-sb-name">{{ $lb['name'] }}</div>
+                    <div class="upos-sb-name"><span class="upos-badge {{ $lb['source'] ?? 'shop' }}" style="margin-right:6px">{{ ($lb['source'] ?? 'shop') === 'warehouse' ? __('WH') : __('Shop') }}</span>{{ $lb['name'] }}</div>
                     <div class="upos-sb-meta">{{ __(':n of :size pieces left', ['n' => $lb['left'], 'size' => $lb['box_size']]) }} · {{ $lb['box_code'] }}@if($lb['offer'] !== null) · {{ __('whole box :p', ['p' => number_format($lb['offer'])]) }}@endif @if($inCart > 0)<span style="color:var(--accent);font-weight:700"> · {{ __(':n in cart', ['n' => $inCart]) }}</span>@endif</div>
                 </div>
                 <span class="upos-sb-price">{{ number_format($lb['price']) }} <span style="font-size:10px;font-weight:500;color:var(--text-dim)">RWF / pc</span></span>
@@ -807,7 +810,7 @@
     <div class="upos-modal-card upos-sm-card" @click.stop>
         <div class="upos-sm-head">
             <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
-                <span class="upos-badge shop">{{ __('Loose box') }}</span>
+                <span class="upos-badge {{ $lbm['source'] ?? 'shop' }}">{{ ($lbm['source'] ?? 'shop') === 'warehouse' ? __('Loose box · warehouse') : __('Loose box') }}</span>
                 <span style="font-size:11px;color:var(--text-dim);font-family:var(--mono)">{{ $lbm['box_code'] }}</span>
             </div>
             <h3 class="upos-sm-title">{{ $lbm['name'] }}</h3>

@@ -64,7 +64,13 @@ class LooseBoxes extends Component
             return (int) auth()->user()->location_id;
         }
 
-        return $this->shopFilter !== 'all' ? (int) $this->shopFilter : null;
+        return $this->shopFilter !== 'all' && ctype_digit($this->shopFilter) ? (int) $this->shopFilter : null;
+    }
+
+    /** Owner filter "w5" = warehouse 5. */
+    private function warehouseScope(): ?int
+    {
+        return $this->isOwner && preg_match('/^w(\d+)$/', $this->shopFilter, $m) ? (int) $m[1] : null;
     }
 
     /** Category ids that may NOT be sold loose (box-only), for SQL; null = every category is box-only. */
@@ -77,13 +83,23 @@ class LooseBoxes extends Component
         return $q->whereHas('product', fn ($p) => $p->where(fn ($c) => $c->whereNull('category_id')->orWhereNotIn('category_id', $loose ?: [0])));
     }
 
+    /**
+     * Opened boxes at shops; for the owner also loose boxes at warehouses (opened for an
+     * exchange, damage…), which shops sell from their POS.
+     */
     private function base()
     {
-        return Box::query()
-            ->where('location_type', 'shop')
-            ->where('status', BoxStatus::PARTIAL)
-            ->where('items_remaining', '>', 0)
-            ->when($this->shopScope(), fn ($q, $id) => $q->where('location_id', $id));
+        $q = Box::query()->where('status', BoxStatus::PARTIAL)->where('items_remaining', '>', 0);
+
+        if ($wh = $this->warehouseScope()) {
+            return $this->boxOnlyFilter($q->where('location_type', 'warehouse')->where('location_id', $wh));
+        }
+        if ($shop = $this->shopScope()) {
+            return $q->where('location_type', 'shop')->where('location_id', $shop);
+        }
+
+        return $q->where(fn ($w) => $w->where('location_type', 'shop')
+            ->orWhere(fn ($x) => $this->boxOnlyFilter($x->where('location_type', 'warehouse'))));
     }
 
     public function getStatsProperty(): array
@@ -244,6 +260,7 @@ class LooseBoxes extends Component
         return view('livewire.inventory.loose-boxes', [
             'boxes'      => $query->orderByDesc('updated_at')->paginate(20),
             'shops'      => Shop::orderBy('name')->pluck('name', 'id'),
+            'warehouses' => $this->isOwner ? \App\Models\Warehouse::orderBy('name')->pluck('name', 'id') : collect(),
             'stats'      => $this->stats,
             'loose'      => app(LooseBoxService::class),
             'short'      => app(ShortBoxService::class),

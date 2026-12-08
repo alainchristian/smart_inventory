@@ -127,9 +127,12 @@
     @if($this->isOwner)
     <div class="lb-field">
         <select wire:model.live="shopFilter">
-            <option value="all">All shops</option>
+            <option value="all">All locations</option>
             @foreach($shops as $id => $name)
                 <option value="{{ $id }}">{{ $name }}</option>
+            @endforeach
+            @foreach($warehouses as $id => $name)
+                <option value="w{{ $id }}">{{ $name }} (warehouse)</option>
             @endforeach
         </select>
     </div>
@@ -146,7 +149,7 @@
             <thead>
                 <tr>
                     <th>Product</th>
-                    @if($this->isOwner)<th>Shop</th>@endif
+                    @if($this->isOwner)<th>Location</th>@endif
                     <th>Pieces</th>
                     <th>Why it is open</th>
                     <th>Piece price</th>
@@ -169,7 +172,7 @@
                         <div style="font-weight:600;color:var(--text)">{{ $box->product->name ?? '—' }}</div>
                         <div class="lb-dim">{{ $box->product->sku ?? '' }} · {{ $box->box_code }}</div>
                     </td>
-                    @if($this->isOwner)<td style="color:var(--text-sub)">{{ $shops[$box->location_id] ?? '—' }}</td>@endif
+                    @if($this->isOwner)<td style="color:var(--text-sub)">{{ $box->location_type?->value === 'warehouse' ? ($warehouses[$box->location_id] ?? '—') . ' (warehouse)' : ($shops[$box->location_id] ?? '—') }}</td>@endif
                     <td>
                         <span class="lb-mono">{{ $box->items_remaining }}</span> <span style="color:var(--text-dim)">of {{ $box->items_total }}</span>
                     </td>
@@ -252,7 +255,7 @@
     <div class="lb-modal-bg" wire:key="lb-piece-modal" wire:click.self="closePiece">
         <div class="lb-modal">
             <div class="lb-modal-ttl">Price of one piece</div>
-            <div class="lb-modal-sub">{{ $pieceBox->product->name }} · {{ $pieceBox->box_code }} · {{ $shops[$pieceBox->location_id] ?? '' }}</div>
+            <div class="lb-modal-sub">{{ $pieceBox->product->name }} · {{ $pieceBox->box_code }} · {{ $pieceBox->location_type?->value === 'warehouse' ? ($warehouses[$pieceBox->location_id] ?? '') : ($shops[$pieceBox->location_id] ?? '') }}</div>
             <div class="lb-facts">
                 <div class="lb-fact"><div class="lb-fact-l">Pieces in the box</div><div class="lb-fact-v">{{ $pieceBox->items_remaining }} of {{ $pieceBox->items_total }}</div></div>
                 <div class="lb-fact"><div class="lb-fact-l">Automatic price</div><div class="lb-fact-v">{{ number_format($pAuto) }}</div></div>

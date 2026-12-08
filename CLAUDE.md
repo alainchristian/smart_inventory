@@ -3335,5 +3335,12 @@ Tests: `tests/Feature/Returns/RefundEverywhereTest.php`.
   `[total, modified]`. The browser's price counts only when the line has `price_modified`
   (+ reason); otherwise the box's own price. Whole box = pack-shaped row (`sell_unit_name =
   'Loose box'`, `sell_unit_size` = pieces). Loose box lines are returnable (not special).
+- **Warehouse loose boxes (2026-12-10, user):** an opened box of a box-only product at a
+  WAREHOUSE (e.g. opened for an exchange) is a loose box too (`LooseBoxService::isLooseBox`,
+  `forWarehouse()`). The POS lists the shop's default warehouse's loose boxes in the same strip
+  (badge WH, row `source = warehouse`); sold as a warehouse line (`source_id` = warehouse), so the
+  sale waits in the Fulfillment queue. `sellInSale(..., $where)` checks the box is at that
+  location. The owner's Loose Boxes page lists them too (filter `w<id>`); only the owner prices
+  them, and whole-box offers (short boxes) stay shop-only.
 Tests: `ReturnFlowTest` (returned goods decisions), `LooseBoxTest` (modal, whole box, price
 change, cards), `WarehouseItemSalesTest`.

@@ -282,8 +282,15 @@ class UnifiedPos extends Component
         $service = app(\App\Services\Sales\LooseBoxService::class);
         $short   = app(\App\Services\Sales\ShortBoxService::class);
 
-        $this->looseBoxes = $service->forShop((int) $this->shopId)
+        // This shop's loose boxes, then its warehouse's (sold like any warehouse item)
+        $boxes = $service->forShop((int) $this->shopId);
+        if ($this->warehouseId) {
+            $boxes = $boxes->concat($service->forWarehouse((int) $this->warehouseId, \App\Models\Shop::find($this->shopId)));
+        }
+
+        $this->looseBoxes = $boxes
             ->map(fn ($b) => [
+                'source'        => $b->location_type->value,      // shop | warehouse
                 'id'            => $b->id,
                 'product_id'    => $b->product_id,
                 'name'          => $b->product->name,
@@ -395,9 +402,12 @@ class UnifiedPos extends Component
         }
         $requiresApproval = $modified && $list > 0 && (($list - $price) / $list * 100) > $this->settingPriceOverrideThreshold;
 
+        $fromWarehouse = ($row['source'] ?? 'shop') === 'warehouse';
         $base = [
             'product_id' => $row['product_id'], 'product_name' => $row['name'], 'sku' => $row['sku'] ?? '', 'category' => $row['category'] ?? '',
-            'source' => 'shop', 'source_id' => $this->shopId, 'source_name' => $this->shopName,
+            'source'      => $fromWarehouse ? 'warehouse' : 'shop',
+            'source_id'   => $fromWarehouse ? $this->warehouseId : $this->shopId,
+            'source_name' => $fromWarehouse ? $this->warehouseName : $this->shopName,
             'box_id' => $row['id'], 'items_per_box' => $row['items_per_box'], 'is_full_box' => false,
             'price_modified' => $modified, 'price_modification_reason' => $modified ? trim($this->looseReason) : null,
             'requires_owner_approval' => $requiresApproval,

@@ -24,6 +24,7 @@ class LooseBoxTest extends TestCase
 
     private int $shopId;
     private int $otherShopId;
+    private int $warehouseId;
     private User $seller;
     private User $owner;
     private Product $shoes;   // box-only category, 12 per box, box 60,000 → 5,000 a piece, cost 3,000
@@ -34,6 +35,7 @@ class LooseBoxTest extends TestCase
         $u = uniqid();
         $now = now()->toDateTimeString();
         $wh = DB::table('warehouses')->insertGetId(['name' => "WH $u", 'code' => 'W' . substr($u, -8), 'created_at' => $now, 'updated_at' => $now]);
+        $this->warehouseId = $wh;
         $this->shopId = DB::table('shops')->insertGetId([
             'name' => "Shop $u", 'code' => 'S' . substr($u, -8), 'is_active' => true, 'default_warehouse_id' => $wh, 'created_at' => $now, 'updated_at' => $now,
         ]);
@@ -56,11 +58,11 @@ class LooseBoxTest extends TestCase
             'purchase_price' => 3000, 'selling_price' => 5000, 'box_selling_price' => 60000, 'is_active' => true, 'low_stock_threshold' => 1, 'reorder_point' => 2]);
     }
 
-    private function box(int $remaining, ?int $shopId = null): Box
+    private function box(int $remaining, ?int $shopId = null, string $where = 'shop'): Box
     {
         $id = DB::table('boxes')->insertGetId([
             'product_id' => $this->shoes->id, 'box_code' => 'B' . uniqid(), 'items_total' => 12, 'items_remaining' => $remaining,
-            'status' => $remaining >= 12 ? 'full' : 'partial', 'location_type' => 'shop', 'location_id' => $shopId ?? $this->shopId,
+            'status' => $remaining >= 12 ? 'full' : 'partial', 'location_type' => $where, 'location_id' => $shopId ?? ($where === 'shop' ? $this->shopId : $this->warehouseId),
             'received_by' => $this->seller->id, 'received_at' => '2026-01-01', 'created_at' => now(), 'updated_at' => now(),
         ]);
 
@@ -255,5 +257,40 @@ class LooseBoxTest extends TestCase
         $card = collect($pos->get('shopStock'))->firstWhere('id', $open->product_id);
         $this->assertSame(2, $card['stock']['full_boxes'], 'the card counts sealed boxes; the opened one is a loose box');
         $this->assertSame([$open->id], collect($pos->get('looseBoxes'))->pluck('id')->all());
+    }
+
+    public function test_a_loose_box_opened_at_the_warehouse_sells_from_the_pos_and_waits_for_hand_over(): void
+    {
+        $whLoose = $this->box(9, null, 'warehouse');     // e.g. opened for an exchange
+        $this->box(12, null, 'warehouse');               // sealed: stays a normal box
+
+        $pos = Livewire::actingAs($this->seller)->test(UnifiedPos::class);
+        $row = collect($pos->get('looseBoxes'))->firstWhere('id', $whLoose->id);
+        $this->assertNotNull($row, 'the warehouse loose box is listed');
+        $this->assertSame('warehouse', $row['source']);
+
+        $pos->call('openLooseBox', $whLoose->id)->set('looseQty', 4)->call('confirmLooseBox');
+        $line = $pos->get('cart')[0];
+        $this->assertSame('warehouse', $line['source']);
+        $this->assertSame($this->warehouseId, (int) $line['source_id']);
+
+        $this->actingAs($this->seller);
+        $sale = (new SaleService())->createMixedSale([
+            'shop_id' => $this->shopId, 'source_warehouse_id' => $this->warehouseId, 'fulfillment_method' => 'pickup',
+            'payments' => [['method' => 'cash', 'amount' => 20000, 'reference' => null]],
+            'items' => [$line],
+        ]);
+        $this->assertSame('pending', $sale->fulfillment_status, 'the warehouse hands it over');
+        $this->assertSame(5, (int) $whLoose->fresh()->items_remaining);
+        $this->assertSame(20000, (int) $sale->total);
+    }
+
+    public function test_the_owner_sees_warehouse_loose_boxes_on_the_loose_boxes_page(): void
+    {
+        $whLoose = $this->box(9, null, 'warehouse');
+
+        Livewire::actingAs($this->owner)->test(LooseBoxes::class)->assertSee($whLoose->box_code)
+            ->set('shopFilter', 'w' . $this->warehouseId)->assertSee($whLoose->box_code);
+        Livewire::actingAs($this->seller)->test(LooseBoxes::class)->assertDontSee($whLoose->box_code);
     }
 }

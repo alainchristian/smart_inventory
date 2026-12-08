@@ -726,6 +726,20 @@ class SaleService
 
             // ── Warehouse items (direct_sale BoxMovement path) ────────────────────
             foreach ($warehouseItems as $itemData) {
+                // A loose box at the warehouse: that exact box, handed over in the Fulfillment queue
+                if (($itemData['mode'] ?? '') === LooseBoxService::MODE) {
+                    $whole = (bool) ($itemData['whole'] ?? false);
+                    [$lineTotal, $modified] = app(LooseBoxService::class)->sellInSale(
+                        $sale, (int) ($itemData['box_id'] ?? 0),
+                        $whole ? (int) $itemData['qty'] * max(1, (int) ($itemData['unit_size'] ?? 1)) : (int) $itemData['qty'],
+                        (int) $warehouseId,
+                        ! empty($itemData['price_modified']) ? (int) $itemData['price'] : null,
+                        $whole, $itemData['price_modification_reason'] ?? null, 'warehouse'
+                    );
+                    $subtotal += $lineTotal;
+                    $hasPriceOverride = $hasPriceOverride || $modified;
+                    continue;
+                }
                 if (($itemData['mode'] ?? 'box') === 'item') {
                     $subtotal += $this->sellWarehouseLooseItems($sale, $itemData, $warehouseId, $hasPriceOverride);
                     continue;

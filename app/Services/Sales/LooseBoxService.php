@@ -47,12 +47,12 @@ class LooseBoxService
         return ! app(SettingsService::class)->categoryAllowsIndividualSales($product->category_id);
     }
 
-    /** An opened box at a shop, with pieces left, of a box-only product. */
+    /** An opened box at a shop or a warehouse, with pieces left, of a box-only product. */
     public function isLooseBox(Box $box): bool
     {
         $box->loadMissing('product');
 
-        return $box->location_type?->value === 'shop'
+        return in_array($box->location_type?->value, ['shop', 'warehouse'], true)
             && $box->status === BoxStatus::PARTIAL
             && (int) $box->items_remaining > 0
             && $box->product !== null
@@ -76,7 +76,25 @@ class LooseBoxService
             ->values();
     }
 
-    /** May this person price this box? Owner / admin: any shop. Shop manager: their own shop. */
+    /**
+     * Loose boxes at a warehouse (opened for an exchange, damage…), sold from the POS of a
+     * shop it serves and handed over in the Fulfillment queue like any warehouse item.
+     */
+    public function forWarehouse(int $warehouseId, ?Shop $sellingShop = null): Collection
+    {
+        return Box::with('product.category')
+            ->where('location_type', 'warehouse')->where('location_id', $warehouseId)
+            ->where('status', BoxStatus::PARTIAL)
+            ->where('items_remaining', '>', 0)
+            ->orderBy('received_at')->orderBy('id')
+            ->get()
+            ->filter(fn (Box $b) => $b->product?->is_active
+                && $this->isBoxOnly($b->product)
+                && (! $sellingShop || $sellingShop->sellsProduct($b->product)))
+            ->values();
+    }
+
+    /** May this person price this box? Owner / admin: any box. Shop manager: their own shop's. */
     public function canPrice(User $user, Box $box): bool
     {
         if ($user->isOwner() || $user->isAdmin()) {
@@ -182,11 +200,12 @@ class LooseBoxService
      *
      * @return array{0:int,1:bool}
      */
-    public function sellInSale(Sale $sale, int $boxId, int $qty, int $shopId, ?int $price = null, bool $whole = false, ?string $reason = null): array
+    public function sellInSale(Sale $sale, int $boxId, int $qty, int $locationId, ?int $price = null, bool $whole = false, ?string $reason = null,
+        string $where = 'shop'): array
     {
         $box = Box::with('product')->whereKey($boxId)->lockForUpdate()->first();
 
-        if (! $box || (int) $box->location_id !== $shopId || ! $this->isLooseBox($box)) {
+        if (! $box || $box->location_type?->value !== $where || (int) $box->location_id !== $locationId || ! $this->isLooseBox($box)) {
             throw new \DomainException('That loose box can no longer be sold by the piece (it was sold, moved or is full again). Remove it from the cart.');
         }
         $left = (int) $box->items_remaining;
