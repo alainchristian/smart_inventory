@@ -1091,10 +1091,10 @@ class ReturnFlowTest extends TestCase
         $cups = collect($c->instance()->replacementOptions)->firstWhere('id', $this->cups->id);
         $this->assertSame(2, $cups['sealed']);
         $this->assertSame([15, 7], $cups['opened']);
-        $c->assertSeeText('2 sealed boxes of 24 pcs')->assertSeeText('15 pcs');
+        $c->assertSeeText('2 sealed boxes')->assertSeeText('24 pcs each')->assertSeeText('15 pcs');
 
         $c->call('chooseReplacement', $key, 999999)->assertSet("picks.$key.replacement_product_id", null)
             ->call('chooseReplacement', $key, $this->cups->id)->assertSet("picks.$key.replacement_product_id", $this->cups->id)
-            ->call('goToStep', 6)->assertSet('currentStep', 6)->assertSeeText('Exchange for');
+            ->call('goToStep', 6)->assertSet('currentStep', 6)->assertSeeText('Hand-over')->assertSeeText($this->cups->name);
     }
 }

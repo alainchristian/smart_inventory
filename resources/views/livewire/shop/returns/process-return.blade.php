@@ -1,203 +1,268 @@
 <div class="pr-page" style="font-family:var(--font);color:var(--text)">
 <style>
-.pr-page { padding-bottom:24px }
+.pr-page { padding-bottom:8px }
+.pr-page [x-cloak] { display:none !important }
 
 /* ── Header ── */
-.pr-hdr     { display:flex;align-items:center;justify-content:space-between;margin-bottom:18px;gap:16px;flex-wrap:wrap }
-.pr-hdr-ttl { font-size:22px;font-weight:800;letter-spacing:-.4px;margin:0 0 3px }
-.pr-hdr-sub { font-size:13px;color:var(--text-dim);margin:0 }
-.pr-back-btn { display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border-radius:8px;font-size:13px;font-weight:600;border:1px solid var(--border);background:transparent;color:var(--text-dim);text-decoration:none;transition:all var(--tr) }
+.pr-hdr      { display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:18px }
+.pr-hdr-l    { display:flex;align-items:center;gap:14px;min-width:0 }
+.pr-hdr-ico  { width:44px;height:44px;border-radius:12px;background:var(--accent-dim);color:var(--accent);display:flex;align-items:center;justify-content:center;flex-shrink:0 }
+.pr-hdr-ttl  { font-size:22px;font-weight:800;letter-spacing:-.4px;margin:0;line-height:1.15 }
+.pr-hdr-sub  { font-size:13px;color:var(--text-dim);margin:3px 0 0 }
+.pr-back-btn { display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border-radius:9px;font-size:13px;font-weight:600;border:1.5px solid var(--border);background:var(--surface);color:var(--text-sub);text-decoration:none;transition:all var(--tr) }
 .pr-back-btn:hover { color:var(--accent);border-color:var(--accent) }
 
-/* ── Layout: wizard + summary (desktop) ── */
-.pr-grid    { display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:20px;align-items:start }
+/* ── Layout ── */
+.pr-grid     { display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:20px;align-items:start }
 .pr-grid > * { min-width:0 }
-.pr-side    { position:sticky;top:calc(var(--topbar-height) + 16px);display:flex;flex-direction:column;gap:14px }
+.pr-side     { position:sticky;top:calc(var(--topbar-height) + 16px);display:flex;flex-direction:column;gap:14px }
 
-/* ── Stepper ── */
-.pr-steps    { background:var(--surface);border-radius:var(--r);box-shadow:var(--shadow-card);padding:12px 14px;margin-bottom:16px }
-.pr-steps-list { display:flex;gap:4px;overflow-x:auto;scrollbar-width:none }
-.pr-steps-list::-webkit-scrollbar { display:none }
-.pr-step     { display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:8px;border:none;background:transparent;font-family:var(--font);flex-shrink:0;cursor:default;text-align:left }
-.pr-step.can { cursor:pointer }
-.pr-step.can:hover { background:var(--surface2) }
-.pr-step-n   { width:24px;height:24px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;flex-shrink:0 }
-.pr-step-n.done    { background:var(--green-dim);color:var(--green) }
-.pr-step-n.active  { background:var(--accent);color:#fff }
-.pr-step-n.todo    { color:var(--text-dim);border:1.5px solid var(--border) }
-.pr-step-lbl { font-size:12px;font-weight:700;color:var(--text-dim);white-space:nowrap }
-.pr-step.on .pr-step-lbl { color:var(--text) }
-.pr-steps-m  { display:none }
-.pr-steps-m-top { display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:8px }
-.pr-steps-m-ttl { font-size:15px;font-weight:800;color:var(--text) }
-.pr-steps-m-of  { font-size:11px;font-weight:700;color:var(--text-dim);white-space:nowrap }
-.pr-prog     { height:4px;border-radius:4px;background:var(--surface2) }
-.pr-prog > div { height:100%;border-radius:4px;background:var(--accent);transition:width var(--tr) }
+/* ── Stepper (track) ── */
+.pr-track    { background:var(--surface);border-radius:14px;box-shadow:var(--shadow-card);padding:18px 12px 14px;margin-bottom:18px }
+.pr-track-l  { display:grid;grid-template-columns:repeat(6,minmax(0,1fr)) }
+.pr-ts       { position:relative;display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;padding:0 6px;border:none;background:transparent;font-family:var(--font);cursor:default;min-width:0 }
+.pr-ts.can   { cursor:pointer }
+.pr-ts::before { content:'';position:absolute;top:17px;right:50%;width:100%;height:2px;background:var(--border);z-index:0 }
+.pr-ts:first-child::before { display:none }
+.pr-ts.done::before, .pr-ts.cur::before { background:var(--green) }
+.pr-ts-dot   { position:relative;z-index:1;width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--surface);border:2px solid var(--border);color:var(--text-dim);transition:all var(--tr) }
+.pr-ts.done .pr-ts-dot { background:var(--green);border-color:var(--green);color:#fff }
+.pr-ts.cur .pr-ts-dot  { background:var(--accent);border-color:var(--accent);color:#fff;box-shadow:0 0 0 5px var(--accent-dim) }
+.pr-ts.can:hover .pr-ts-dot { box-shadow:0 0 0 5px var(--green-dim) }
+.pr-ts-lbl   { font-size:12px;font-weight:700;color:var(--text-dim);line-height:1.2 }
+.pr-ts.cur .pr-ts-lbl, .pr-ts.done .pr-ts-lbl { color:var(--text) }
+.pr-ts-val   { font-size:11px;color:var(--text-dim);max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:-4px }
+.pr-ts.cur .pr-ts-val { color:var(--accent);font-weight:600 }
+.pr-track-m  { display:none }
+.pr-tm-top   { display:flex;align-items:center;gap:12px }
+.pr-tm-ico   { width:40px;height:40px;border-radius:11px;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;flex-shrink:0 }
+.pr-tm-of    { font-size:11px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:var(--accent) }
+.pr-tm-ttl   { font-size:16px;font-weight:800;color:var(--text);margin-top:1px }
+.pr-tm-next  { font-size:11px;color:var(--text-dim);margin-top:1px }
+.pr-segs     { display:grid;grid-template-columns:repeat(6,1fr);gap:4px;margin-top:12px }
+.pr-segs span { height:4px;border-radius:4px;background:var(--border) }
+.pr-segs span.done { background:var(--green) }
+.pr-segs span.cur  { background:var(--accent) }
 
-/* ── Cards ── */
-.pr-card      { background:var(--surface);border-radius:var(--r);box-shadow:var(--shadow-card);margin-bottom:16px }
-.pr-card-head { padding:16px 20px;border-bottom:1px solid var(--border) }
-.pr-card-ttl  { font-size:15px;font-weight:800;margin:0;color:var(--text) }
-.pr-card-sub  { font-size:12px;color:var(--text-dim);margin-top:3px;line-height:1.45 }
-.pr-card-body { padding:18px 20px }
+/* ── Panel (one per step) ── */
+.pr-panel    { background:var(--surface);border-radius:14px;box-shadow:var(--shadow-card);margin-bottom:16px }
+.pr-ph       { display:flex;align-items:flex-start;gap:14px;padding:20px 22px 0 }
+.pr-ph-ico   { width:42px;height:42px;border-radius:12px;display:flex;align-items:center;justify-content:center;flex-shrink:0;background:var(--accent-dim);color:var(--accent) }
+.pr-ph-ttl   { font-size:17px;font-weight:800;color:var(--text);margin:0;letter-spacing:-.2px }
+.pr-ph-sub   { font-size:13px;color:var(--text-dim);margin-top:3px;line-height:1.45 }
+.pr-pb       { padding:18px 22px 22px }
+
+/* ── Linked sale ── */
+.pr-salebar  { display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:12px;background:var(--surface);box-shadow:var(--shadow-card);margin-bottom:16px }
+.pr-av       { width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:800;flex-shrink:0;background:var(--violet-dim);color:var(--violet) }
+.pr-salebar-main { flex:1;min-width:0 }
+.pr-mono     { font-family:var(--mono);font-weight:700;color:var(--text);font-size:13px }
+.pr-meta     { font-size:12px;color:var(--text-dim);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis }
 
 /* ── Form ── */
-.pr-lbl      { display:block;font-size:12px;font-weight:700;color:var(--text-sub);margin-bottom:6px }
+.pr-lbl      { display:block;font-size:12px;font-weight:700;color:var(--text-sub);margin-bottom:7px }
 .pr-lbl span { color:var(--red) }
-.pr-field    { margin-bottom:16px }
-.pr-2col     { display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:16px }
-.pr-inp      { width:100%;padding:10px 12px;border:1.5px solid var(--border);border-radius:9px;font-size:14px;background:var(--surface);color:var(--text);outline:none;box-sizing:border-box;font-family:var(--font);transition:border-color var(--tr) }
+.pr-field    { margin-bottom:18px }
+.pr-2col     { display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:18px }
+.pr-inp      { width:100%;padding:11px 13px;border:1.5px solid var(--border);border-radius:10px;font-size:14px;background:var(--surface);color:var(--text);outline:none;box-sizing:border-box;font-family:var(--font);transition:border-color var(--tr),box-shadow var(--tr) }
 .pr-inp:focus { border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-dim) }
-.pr-inp.ico  { padding-left:38px }
-.pr-inp-icon { position:absolute;left:12px;top:50%;transform:translateY(-50%);width:15px;height:15px;color:var(--text-dim);pointer-events:none }
+.pr-inp.ico  { padding-left:40px }
+.pr-search   { position:relative }
+.pr-search svg { position:absolute;left:13px;top:50%;transform:translateY(-50%);color:var(--text-dim);pointer-events:none }
 .pr-hint     { font-size:12px;color:var(--text-dim);line-height:1.5 }
-.pr-err      { font-size:12px;color:var(--red);margin-top:6px;font-weight:600 }
+.pr-err      { font-size:12px;color:var(--red);margin-top:8px;font-weight:600 }
+.pr-sec      { font-size:11px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:var(--text-dim);margin:0 0 10px }
 
 /* ── Buttons ── */
-.pr-btn     { display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:10px 18px;border-radius:9px;font-size:13px;font-weight:700;border:none;cursor:pointer;transition:all var(--tr);font-family:var(--font);white-space:nowrap }
-.pr-btn:disabled { opacity:.5;cursor:not-allowed }
-.pr-btn-pr  { background:var(--accent);color:#fff;box-shadow:0 3px 10px rgba(59,111,212,.25) }
-.pr-btn-pr:hover:not(:disabled) { opacity:.88 }
+.pr-btn     { display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:11px 20px;border-radius:10px;font-size:14px;font-weight:700;border:none;cursor:pointer;transition:all var(--tr);font-family:var(--font);white-space:nowrap }
+.pr-btn:disabled { opacity:.45;cursor:not-allowed;box-shadow:none }
+.pr-btn-pr  { background:var(--accent);color:#fff;box-shadow:0 4px 14px rgba(59,111,212,.3) }
+.pr-btn-pr:hover:not(:disabled) { opacity:.9;transform:translateY(-1px) }
 .pr-btn-gh  { background:var(--surface);color:var(--text-sub);border:1.5px solid var(--border) }
 .pr-btn-gh:hover { color:var(--text);border-color:var(--border-hi) }
-.pr-btn-gr  { background:var(--green);color:#fff }
-.pr-btn-gr:hover:not(:disabled) { opacity:.9 }
-.pr-chg-btn { padding:5px 11px;border-radius:7px;font-size:12px;font-weight:600;border:1.5px solid var(--border);background:transparent;color:var(--text-sub);cursor:pointer;font-family:var(--font);white-space:nowrap }
-.pr-chg-btn:hover { color:var(--accent);border-color:var(--accent) }
+.pr-btn-gr  { background:var(--green);color:#fff;box-shadow:0 4px 14px rgba(14,158,134,.3) }
+.pr-btn-gr:hover:not(:disabled) { opacity:.9;transform:translateY(-1px) }
+.pr-btn-sm  { padding:7px 13px;font-size:12px;border-radius:8px }
+.pr-link    { border:none;background:transparent;color:var(--accent);font-size:12px;font-weight:700;cursor:pointer;font-family:var(--font);padding:4px 2px;white-space:nowrap }
+.pr-link:hover { text-decoration:underline }
 
 /* ── Step 1: sales ── */
-.pr-pills  { display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin-bottom:14px }
-.pr-pills::-webkit-scrollbar { display:none }
-.pr-pill   { padding:7px 14px;border-radius:20px;font-size:12px;font-weight:600;border:1.5px solid var(--border);background:transparent;color:var(--text-dim);cursor:pointer;font-family:var(--font);white-space:nowrap;flex-shrink:0 }
-.pr-pill.on { background:var(--accent);border-color:var(--accent);color:#fff }
-.pr-list   { border:1px solid var(--border);border-radius:10px }
-.pr-sale   { width:100%;padding:12px 14px;text-align:left;border:none;border-bottom:1px solid var(--border);background:transparent;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:12px;font-family:var(--font);transition:background var(--tr) }
-.pr-sale:last-child { border-bottom:none }
-.pr-sale:hover { background:var(--surface2) }
-.pr-sale-no  { font-size:13px;font-weight:700;font-family:var(--mono);color:var(--text) }
-.pr-sale-meta { font-size:11px;color:var(--text-dim);margin-top:3px }
-.pr-amt     { font-size:13px;font-weight:700;font-family:var(--mono);color:var(--text);white-space:nowrap }
-.pr-amt small { font-size:10px;font-weight:500;color:var(--text-dim) }
-.pr-empty   { text-align:center;padding:28px 12px;color:var(--text-dim);font-size:13px;border:1px dashed var(--border);border-radius:10px }
-
-/* ── Linked sale strip ── */
-.pr-salebar { display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;border-radius:10px;border:1px solid var(--border);margin-bottom:14px }
+.pr-seg     { display:inline-flex;gap:2px;padding:3px;border-radius:10px;background:var(--bg);margin-bottom:14px;max-width:100%;overflow-x:auto;scrollbar-width:none }
+.pr-seg::-webkit-scrollbar { display:none }
+.pr-seg button { padding:7px 14px;border-radius:8px;font-size:12px;font-weight:700;border:none;background:transparent;color:var(--text-dim);cursor:pointer;font-family:var(--font);white-space:nowrap }
+.pr-seg button.on { background:var(--surface);color:var(--text);box-shadow:0 1px 4px rgba(26,31,54,.12) }
+.pr-sales   { display:flex;flex-direction:column;gap:8px;margin-top:14px }
+.pr-sale    { width:100%;display:flex;align-items:center;gap:12px;padding:12px 14px;text-align:left;border:1.5px solid var(--border);border-radius:12px;background:var(--surface);cursor:pointer;font-family:var(--font);transition:all var(--tr) }
+.pr-sale:hover { border-color:var(--accent);box-shadow:0 4px 14px rgba(26,31,54,.08) }
+.pr-sale-main { flex:1;min-width:0 }
+.pr-sale-top { display:flex;align-items:baseline;gap:8px;min-width:0 }
+.pr-sale-name { font-size:14px;font-weight:700;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis }
+.pr-amt     { font-size:14px;font-weight:700;font-family:var(--mono);color:var(--text);white-space:nowrap;text-align:right }
+.pr-amt small { display:block;font-size:10px;font-weight:500;color:var(--text-dim);font-family:var(--font) }
+.pr-chev    { color:var(--border-hi);flex-shrink:0 }
+.pr-sale:hover .pr-chev { color:var(--accent) }
+.pr-empty   { text-align:center;padding:36px 16px;color:var(--text-dim);font-size:13px }
+.pr-empty-ico { width:48px;height:48px;border-radius:14px;background:var(--bg);color:var(--text-dim);display:inline-flex;align-items:center;justify-content:center;margin-bottom:10px }
 
 /* ── Step 2: one row per product ── */
-.pr-rows      { display:flex;flex-direction:column;gap:8px }
-.pr-row       { width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border-radius:10px;border:1px solid var(--border);background:var(--surface);cursor:pointer;text-align:left;font-family:var(--font);color:var(--text);transition:border-color var(--tr);touch-action:manipulation }
-.pr-row:hover:not(:disabled) { border-color:var(--text-dim) }
-.pr-row.on    { border-color:var(--accent);border-left:3px solid var(--accent) }
-.pr-row:disabled { cursor:not-allowed;opacity:.6 }
-.pr-row-main  { display:flex;flex-direction:column;gap:3px;min-width:0 }
-.pr-row-name  { font-size:13px;font-weight:700 }
-.pr-row-meta  { font-size:11px;color:var(--text-dim) }
-.pr-row-pick  { font-size:12px;font-weight:600;color:var(--text);margin-top:2px }
-.pr-row-side  { display:flex;flex-direction:column;align-items:flex-end;gap:3px;flex-shrink:0 }
-.pr-row-amt   { font-family:var(--mono);font-size:13px;font-weight:700;white-space:nowrap }
+.pr-rows      { display:flex;flex-direction:column;gap:10px }
+.pr-row       { width:100%;display:flex;align-items:center;gap:14px;padding:14px 16px;border-radius:12px;border:1.5px solid var(--border);background:var(--surface);cursor:pointer;text-align:left;font-family:var(--font);color:var(--text);transition:all var(--tr);touch-action:manipulation }
+.pr-row:hover:not(:disabled) { border-color:var(--accent);box-shadow:0 4px 14px rgba(26,31,54,.08) }
+.pr-row.on    { border-color:var(--accent);background:linear-gradient(0deg,var(--accent-dim),var(--accent-dim)),var(--surface) }
+.pr-row:disabled { cursor:not-allowed;opacity:.55 }
+.pr-row-ico   { width:42px;height:42px;border-radius:11px;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:800;flex-shrink:0;background:var(--bg);color:var(--text-sub) }
+.pr-row.on .pr-row-ico { background:var(--accent);color:#fff }
+.pr-row-main  { display:flex;flex-direction:column;gap:3px;min-width:0;flex:1 }
+.pr-row-name  { font-size:14px;font-weight:700 }
+.pr-row-meta  { font-size:12px;color:var(--text-dim) }
+.pr-row-pick  { font-size:12px;font-weight:600;color:var(--text);margin-top:3px }
+.pr-row-side  { display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex-shrink:0 }
+.pr-row-amt   { font-family:var(--mono);font-size:14px;font-weight:700;white-space:nowrap }
 .pr-row-amt small { font-size:10px;font-weight:400;color:var(--text-dim) }
-.pr-row-edit  { font-size:11px;font-weight:600;color:var(--accent) }
-.pr-row-cta   { padding:6px 12px;border-radius:7px;border:1px solid var(--accent);color:var(--accent);font-size:12px;font-weight:700;white-space:nowrap }
+.pr-row-edit  { font-size:12px;font-weight:700;color:var(--accent) }
+.pr-row-cta   { padding:7px 14px;border-radius:8px;background:var(--accent-dim);color:var(--accent);font-size:12px;font-weight:700;white-space:nowrap }
+.pr-row:hover .pr-row-cta { background:var(--accent);color:#fff }
 
 /* ── Sheet: quantities + condition ── */
-.pr-x       { border:none;background:transparent;color:var(--text-dim);font-size:16px;cursor:pointer;padding:6px;flex-shrink:0 }
-.pr-q       { display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0 }
+.pr-x       { border:none;background:var(--bg);color:var(--text-sub);font-size:14px;cursor:pointer;width:32px;height:32px;border-radius:9px;flex-shrink:0 }
+.pr-q       { display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0 }
 .pr-q + .pr-q { border-top:1px solid var(--border) }
-.pr-q-lbl   { font-size:13px;font-weight:700;color:var(--text) }
-.pr-q-hint  { font-size:11px;color:var(--text-dim);margin-top:2px }
-.pr-stp     { display:flex;align-items:center;border:1px solid var(--border);border-radius:10px;flex-shrink:0 }
-.pr-stp-btn { width:44px;height:44px;border:none;background:transparent;color:var(--text);font-size:20px;font-weight:600;cursor:pointer;font-family:var(--font);touch-action:manipulation;user-select:none;-webkit-user-select:none;display:flex;align-items:center;justify-content:center }
-.pr-stp-btn:hover:not(:disabled) { background:var(--surface2) }
+.pr-q-lbl   { font-size:14px;font-weight:700;color:var(--text) }
+.pr-q-hint  { font-size:12px;color:var(--text-dim);margin-top:2px }
+.pr-stp     { display:flex;align-items:center;border:1.5px solid var(--border);border-radius:12px;flex-shrink:0;background:var(--surface) }
+.pr-stp-btn { width:44px;height:44px;border:none;background:transparent;color:var(--accent);font-size:20px;font-weight:700;cursor:pointer;font-family:var(--font);touch-action:manipulation;user-select:none;-webkit-user-select:none;display:flex;align-items:center;justify-content:center;border-radius:10px }
+.pr-stp-btn:hover:not(:disabled) { background:var(--accent-dim) }
 .pr-stp-btn:disabled { color:var(--border-hi);cursor:not-allowed }
-.pr-stp-in  { width:56px;height:44px;border:none;border-left:1px solid var(--border);border-right:1px solid var(--border);text-align:center;font-size:18px;font-weight:800;font-family:var(--mono);color:var(--text);background:var(--surface);outline:none;padding:0 }
+.pr-stp-in  { width:56px;height:44px;border:none;text-align:center;font-size:18px;font-weight:800;font-family:var(--mono);color:var(--text);background:transparent;outline:none;padding:0 }
 .pr-total   { font-size:12px;color:var(--text-dim);text-align:right;padding-bottom:4px }
-.pr-cond    { display:flex;gap:6px }
-.pr-cond-btn { flex:1;padding:10px 6px;border-radius:8px;border:1.5px solid var(--border);background:var(--surface);color:var(--text-dim);font-size:12px;font-weight:700;font-family:var(--font);cursor:pointer;touch-action:manipulation }
-.pr-cond-btn:disabled { opacity:.45;cursor:not-allowed }
-.pr-cond-btn.good    { border-color:var(--green);color:var(--green) }
-.pr-cond-btn.partial { border-color:var(--amber);color:var(--amber) }
-.pr-cond-btn.full    { border-color:var(--red);color:var(--red) }
-.pr-outc    { display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;font-weight:600;margin-top:12px }
-.pr-outc-note { font-size:11px;color:var(--text-dim);margin-top:6px;line-height:1.45 }
-.pr-est     { display:flex;align-items:center;justify-content:space-between;margin-top:14px;padding-top:12px;border-top:1px solid var(--border);font-size:12px;color:var(--text-dim) }
-.pr-est-amt { font-family:var(--mono);font-size:16px;font-weight:800;color:var(--text) }
+.pr-cond    { display:grid;grid-template-columns:repeat(3,1fr);gap:8px }
+.pr-cond-btn { padding:11px 6px;border-radius:10px;border:1.5px solid var(--border);background:var(--surface);color:var(--text-sub);font-size:12px;font-weight:700;font-family:var(--font);cursor:pointer;touch-action:manipulation;transition:all var(--tr) }
+.pr-cond-btn:disabled { opacity:.4;cursor:not-allowed }
+.pr-cond-btn.good    { border-color:var(--green);color:var(--green);background:var(--green-dim) }
+.pr-cond-btn.partial { border-color:var(--amber);color:var(--amber);background:var(--amber-dim) }
+.pr-cond-btn.full    { border-color:var(--red);color:var(--red);background:var(--red-dim) }
+.pr-outc    { display:flex;flex-wrap:wrap;gap:6px;font-size:12px;font-weight:600;margin-top:12px }
+.pr-outc > span { padding:4px 10px;border-radius:20px;background:var(--bg) }
+.pr-outc-note { font-size:12px;color:var(--text-dim);margin-top:8px;line-height:1.45 }
+.pr-est     { display:flex;align-items:center;justify-content:space-between;margin-top:16px;padding:12px 14px;border-radius:12px;background:var(--green-dim);font-size:12px;font-weight:600;color:var(--green) }
+.pr-est-amt { font-family:var(--mono);font-size:17px;font-weight:800;color:var(--green) }
 
-/* ── Choice cards (type, refund method, reason, source) ── */
-.pr-choices { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px }
-.pr-choices.one { grid-template-columns:minmax(0,1fr) }
-.pr-choice  { display:flex;align-items:flex-start;gap:12px;padding:14px;border-radius:10px;border:1.5px solid var(--border);background:var(--surface);cursor:pointer;text-align:left;font-family:var(--font);color:var(--text);transition:border-color var(--tr);touch-action:manipulation;width:100% }
-.pr-choice:hover { border-color:var(--border-hi) }
+/* ── Choice cards ── */
+.pr-choices { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px }
+.pr-choices.three { grid-template-columns:repeat(3,minmax(0,1fr)) }
+.pr-choice  { position:relative;display:flex;align-items:flex-start;gap:12px;padding:16px;border-radius:12px;border:1.5px solid var(--border);background:var(--surface);cursor:pointer;text-align:left;font-family:var(--font);color:var(--text);transition:all var(--tr);touch-action:manipulation;width:100% }
+.pr-choice:hover { border-color:var(--border-hi);box-shadow:0 4px 14px rgba(26,31,54,.07) }
 .pr-choice.on { border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-dim) }
-.pr-radio   { width:18px;height:18px;border-radius:50%;border:2px solid var(--border-hi);flex-shrink:0;margin-top:1px;display:flex;align-items:center;justify-content:center }
-.pr-choice.on .pr-radio { border-color:var(--accent) }
-.pr-choice.on .pr-radio::after { content:'';width:8px;height:8px;border-radius:50%;background:var(--accent) }
-.pr-choice-ttl { font-size:14px;font-weight:700;color:var(--text) }
-.pr-choice-sub { font-size:12px;color:var(--text-dim);margin-top:3px;line-height:1.45 }
-.pr-tag     { display:inline-block;font-size:10px;font-weight:700;padding:2px 7px;border-radius:20px;background:var(--green-dim);color:var(--green);margin-left:6px;vertical-align:1px }
+.pr-choice.big { flex-direction:column;gap:14px;padding:20px }
+.pr-choice.sm  { padding:12px 14px;align-items:center }
+.pr-c-ico   { width:40px;height:40px;border-radius:11px;display:flex;align-items:center;justify-content:center;flex-shrink:0 }
+.pr-choice.sm .pr-c-ico { width:32px;height:32px;border-radius:9px }
+.pr-c-body  { min-width:0;flex:1;padding-right:22px }
+.pr-c-ttl   { font-size:14px;font-weight:700;color:var(--text);display:block }
+.pr-choice.big .pr-c-ttl { font-size:16px }
+.pr-c-sub   { font-size:12px;color:var(--text-dim);margin-top:4px;line-height:1.45;display:block }
+.pr-check   { position:absolute;top:12px;right:12px;width:20px;height:20px;border-radius:50%;border:1.5px solid var(--border-hi);display:flex;align-items:center;justify-content:center;color:transparent;transition:all var(--tr) }
+.pr-choice.sm .pr-check { top:50%;transform:translateY(-50%) }
+.pr-choice.on .pr-check { background:var(--accent);border-color:var(--accent);color:#fff }
+.pr-tag     { display:inline-flex;align-items:center;gap:4px;font-size:10px;font-weight:700;padding:2px 8px;border-radius:20px;background:var(--green-dim);color:var(--green);margin-top:6px }
 
 /* ── Replacement ── */
-.pr-repl     { border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin-bottom:10px }
-.pr-repl.missing { border-color:var(--amber) }
-.pr-repl-for { font-size:11px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;color:var(--text-dim) }
-.pr-repl-row { display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:6px }
-.pr-repl-name { font-size:14px;font-weight:700;color:var(--text) }
-.pr-stock    { font-size:12px;color:var(--text-sub);margin-top:3px;line-height:1.5 }
-.pr-stock b  { font-family:var(--mono);color:var(--text) }
-.pr-opt      { width:100%;display:block;text-align:left;padding:12px 14px;border:none;border-bottom:1px solid var(--border);background:transparent;cursor:pointer;font-family:var(--font) }
-.pr-opt:hover { background:var(--surface2) }
-.pr-opt.on   { box-shadow:inset 3px 0 0 var(--accent) }
-.pr-opt-name { font-size:13px;font-weight:700;color:var(--text) }
-.pr-chip     { display:inline-block;font-size:11px;font-family:var(--mono);font-weight:600;padding:1px 6px;border-radius:5px;background:var(--amber-dim);color:var(--amber);margin:2px 3px 0 0 }
+.pr-repl     { display:flex;align-items:center;gap:14px;border:1.5px solid var(--border);border-radius:12px;padding:14px 16px;margin-bottom:10px }
+.pr-repl.missing { border-style:dashed;border-color:var(--amber) }
+.pr-repl-arrow { width:34px;height:34px;border-radius:50%;background:var(--violet-dim);color:var(--violet);display:flex;align-items:center;justify-content:center;flex-shrink:0 }
+.pr-repl-main { flex:1;min-width:0 }
+.pr-repl-for { font-size:12px;color:var(--text-dim) }
+.pr-repl-for b { color:var(--text-sub) }
+.pr-repl-name { font-size:15px;font-weight:700;color:var(--text);margin-top:2px }
+.pr-stock    { font-size:12px;color:var(--text-sub);margin-top:4px;line-height:1.5;display:flex;flex-wrap:wrap;gap:6px }
+.pr-pill     { display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;padding:3px 9px;border-radius:20px;white-space:nowrap }
+.pr-pill.sealed { background:var(--accent-dim);color:var(--accent) }
+.pr-pill.opened { background:var(--amber-dim);color:var(--amber) }
+.pr-pill.none   { background:var(--bg);color:var(--text-dim) }
+.pr-chips    { display:flex;flex-wrap:wrap;gap:4px;margin-top:6px }
+.pr-chip     { font-size:11px;font-family:var(--mono);font-weight:600;padding:2px 7px;border-radius:6px;border:1px dashed var(--amber);color:var(--amber) }
+.pr-opt      { width:100%;display:block;text-align:left;padding:13px 14px;border:1.5px solid var(--border);border-radius:12px;background:var(--surface);cursor:pointer;font-family:var(--font);margin-bottom:8px;transition:all var(--tr) }
+.pr-opt:hover { border-color:var(--accent) }
+.pr-opt.on   { border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-dim) }
+.pr-opt-name { font-size:14px;font-weight:700;color:var(--text) }
 
-/* ── Review ── */
-.pr-rv       { padding:14px 0;border-bottom:1px solid var(--border) }
-.pr-rv:first-child { padding-top:0 }
-.pr-rv:last-child { border-bottom:none;padding-bottom:0 }
+/* ── Review (receipt) ── */
+.pr-hero     { display:flex;align-items:center;justify-content:space-between;gap:14px;padding:18px 20px;border-radius:14px;margin-bottom:18px }
+.pr-hero.refund   { background:var(--green-dim) }
+.pr-hero.exchange { background:var(--violet-dim) }
+.pr-hero-lbl { font-size:11px;font-weight:700;letter-spacing:.5px;text-transform:uppercase }
+.pr-hero-val { font-size:28px;font-weight:800;font-family:var(--mono);letter-spacing:-1px;line-height:1.1;margin-top:4px }
+.pr-hero-sub { font-size:12px;color:var(--text-sub);margin-top:4px }
+.pr-rv       { padding:14px 0;border-top:1px dashed var(--border-hi) }
 .pr-rv-head  { display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px }
-.pr-rv-ttl   { font-size:11px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:var(--accent) }
-.pr-rv-line  { display:flex;justify-content:space-between;gap:12px;font-size:13px;padding:3px 0;color:var(--text-sub) }
-.pr-rv-line b { color:var(--text);font-weight:700 }
+.pr-rv-ttl   { font-size:11px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:var(--text-dim) }
+.pr-rv-line  { display:flex;justify-content:space-between;align-items:baseline;gap:12px;font-size:13px;padding:4px 0;color:var(--text-sub) }
+.pr-rv-line b { color:var(--text);font-weight:700;text-align:right }
 .pr-rv-val   { font-family:var(--mono);font-weight:700;color:var(--text);white-space:nowrap }
 
-/* ── Summary (desktop side) ── */
-.pr-sc      { background:var(--surface);border-radius:var(--r);box-shadow:var(--shadow-card) }
-.pr-sc-head { padding:14px 18px;border-bottom:1px solid var(--border);font-size:13px;font-weight:700 }
-.pr-sc-body { padding:14px 18px }
-.pr-d-row   { display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 0;font-size:12px }
-.pr-d-row + .pr-d-row { border-top:1px solid var(--border) }
-.pr-d-lbl   { color:var(--text-dim) }
-.pr-d-val   { font-family:var(--mono);font-weight:700;color:var(--text);text-align:right }
-.pr-ref-amt { font-size:26px;font-weight:800;font-family:var(--mono);color:var(--green);letter-spacing:-1px;line-height:1.1;margin-top:4px }
+/* ── Summary (wide screens) ── */
+.pr-sc       { background:var(--surface);border-radius:14px;box-shadow:var(--shadow-card);overflow:visible }
+.pr-sc-top   { padding:18px 20px;border-bottom:1px solid var(--border) }
+.pr-sc-lbl   { font-size:11px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:var(--text-dim) }
+.pr-sc-big   { font-size:30px;font-weight:800;font-family:var(--mono);letter-spacing:-1px;line-height:1.1;margin-top:6px }
+.pr-sc-big small { font-size:13px;font-weight:500;color:var(--text-dim);font-family:var(--font);letter-spacing:0 }
+.pr-sc-body  { padding:14px 20px 18px }
+.pr-d-row    { display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 0;font-size:13px }
+.pr-d-lbl    { color:var(--text-dim) }
+.pr-d-val    { font-weight:700;color:var(--text);text-align:right }
+.pr-d-val.mono { font-family:var(--mono) }
+.pr-sc-items { margin-top:8px;padding-top:10px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:8px }
+.pr-sc-item  { display:flex;align-items:center;gap:10px;font-size:12px }
+.pr-sc-item .pr-row-ico { width:30px;height:30px;border-radius:8px;font-size:11px }
 
 /* ── Notices ── */
-.pr-al       { padding:10px 14px;border-radius:8px;display:flex;align-items:flex-start;gap:8px;font-size:12px;line-height:1.45;margin-bottom:12px }
+.pr-al       { padding:12px 14px;border-radius:12px;display:flex;align-items:flex-start;gap:10px;font-size:13px;line-height:1.45;margin-bottom:14px }
+.pr-al svg   { flex-shrink:0;margin-top:1px }
 .pr-al.amber { background:var(--amber-dim);color:var(--amber) }
 .pr-al.red   { background:var(--red-dim);color:var(--red) }
-.pr-al.info  { background:var(--accent-dim);color:var(--accent) }
 
-/* ── Bottom action bar ── */
-.pr-bar      { position:sticky;bottom:0;z-index:20;background:var(--surface);border-radius:var(--r) var(--r) 0 0;
-               box-shadow:0 -4px 16px rgba(26,31,54,.08), 0 0 0 1px var(--border);
-               padding:12px 16px calc(12px + var(--m-safe-bottom, 0px));display:flex;align-items:center;justify-content:space-between;gap:12px }
-.pr-bar-info { min-width:0 }
-.pr-bar-main { font-size:14px;font-weight:800;font-family:var(--mono);color:var(--text);white-space:nowrap }
-.pr-bar-sub  { font-size:11px;color:var(--text-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis }
+/* ── Bottom action bar (floats) ── */
+.pr-bar      { position:sticky;bottom:12px;z-index:20;margin-top:4px;background:var(--surface);border-radius:14px;
+               box-shadow:0 10px 30px rgba(26,31,54,.16), 0 0 0 1px var(--border);
+               padding:12px 14px 12px 18px;display:flex;align-items:center;justify-content:space-between;gap:12px }
+.pr-bar-info { min-width:0;display:flex;align-items:center;gap:12px }
+.pr-bar-ico  { width:38px;height:38px;border-radius:11px;display:flex;align-items:center;justify-content:center;flex-shrink:0 }
+.pr-bar-main { font-size:16px;font-weight:800;font-family:var(--mono);color:var(--text);white-space:nowrap;letter-spacing:-.3px }
+.pr-bar-sub  { font-size:12px;color:var(--text-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis }
 .pr-bar-btns { display:flex;gap:8px;flex-shrink:0 }
+.pr-next-lbl { font-weight:500;opacity:.85 }
 
-@media(max-width:1000px) {
+@media(max-width:1100px) {
     .pr-grid { grid-template-columns:minmax(0,1fr) }
     .pr-side { display:none }
 }
+@media(max-width:820px) {
+    .pr-track-l { display:none }
+    .pr-track-m { display:block }
+    .pr-track   { padding:14px 16px }
+}
 @media(max-width:640px) {
     .pr-hdr { margin-bottom:12px }
-    .pr-steps-list { display:none }
-    .pr-steps-m { display:block }
-    .pr-card-head { padding:14px 16px }
-    .pr-card-body { padding:14px 16px }
-    .pr-2col, .pr-choices { grid-template-columns:minmax(0,1fr) }
+    .pr-hdr-ico { display:none }
+    .pr-ph   { padding:16px 16px 0;gap:12px }
+    .pr-ph-ico { width:36px;height:36px;border-radius:10px }
+    .pr-ph-ttl { font-size:16px }
+    .pr-pb   { padding:14px 16px 18px }
+    .pr-2col, .pr-choices, .pr-choices.three { grid-template-columns:minmax(0,1fr) }
+    .pr-choices.reasons { grid-template-columns:repeat(2,minmax(0,1fr));gap:8px }
     .pr-inp, .m-sheet .pr-inp { font-size:16px }
-    .pr-bar { margin:0 -8px;border-radius:0 }
-    .pr-bar-btns .pr-btn { padding:11px 16px }
+    .pr-choice.big { flex-direction:row;padding:16px }
+    .pr-hero-val { font-size:24px }
+    .pr-bar { bottom:8px;padding:10px 10px 10px 14px;gap:8px }
+    .pr-bar-ico { display:none }
+    .pr-bar-main { font-size:14px }
+    .pr-bar-btns .pr-btn { padding:11px 14px }
+    .pr-next-lbl { display:none }
+    .pr-repl { flex-wrap:wrap;gap:10px;padding:12px 14px }
+    .pr-repl-arrow { display:none }
+    .pr-repl-main { flex-basis:100% }
+    .pr-repl > .pr-btn { width:100% }
+    .pr-btn-back-txt { display:none }
 }
 </style>
 
@@ -210,14 +275,31 @@
     @else
 
     @php
-        $stepNames = [
-            1 => 'Sale',
-            2 => 'Products',
-            3 => 'Refund or exchange',
-            4 => $isExchange ? 'Replacement' : 'Refund method',
-            5 => 'Customer & reason',
-            6 => 'Review',
+        // Heroicons (outline) paths
+        $ic = [
+            'receipt'  => 'M9 14l6-6m-5.5.5h.01m4.99 5h.01M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16l3.5-2 3.5 2 3.5-2 3.5 2z',
+            'box'      => 'M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4',
+            'swap'     => 'M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4',
+            'cash'     => 'M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z',
+            'user'     => 'M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z',
+            'check'    => 'M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z',
+            'tick'     => 'M5 13l4 4L19 7',
+            'phone'    => 'M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z',
+            'card'     => 'M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z',
+            'bank'     => 'M3 21h18M3 10h18M5 6l7-3 7 3M4 10v11m16-11v11M8 14v3m4-3v3m4-3v3',
+            'debt'     => 'M16 15v-1a4 4 0 00-4-4H8m0 0l3 3m-3-3l3-3m9 14V5a2 2 0 00-2-2H6a2 2 0 00-2 2v16l4-2 4 2 4-2 4 2z',
+            'gift'     => 'M12 8v13m0-13V6a2 2 0 112 2h-2zm0 0V5.5A2.5 2.5 0 109.5 8H12zm-7 4h14M5 12a2 2 0 110-4h14a2 2 0 110 4M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7',
+            'search'   => 'M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z',
+            'chev'     => 'M9 5l7 7-7 7',
+            'warn'     => 'M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-1.964-1.333-2.732 0L3.34 16c-.77 1.333.192 3 1.732 3z',
+            'store'    => 'M3 9l1-5h16l1 5M3 9h18M3 9v11h18V9M9 20v-6h6v6',
+            'truck'    => 'M9 17a2 2 0 11-4 0 2 2 0 014 0zm10 0a2 2 0 11-4 0 2 2 0 014 0zM13 16V6a1 1 0 00-1-1H4a1 1 0 00-1 1v10m10 0H9m4 0h2m4 0h1a1 1 0 001-1v-3.65a1 1 0 00-.22-.62l-3.48-4.35A1 1 0 0016.52 6H13',
+            'tag'      => 'M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A2 2 0 013 12V7a4 4 0 014-4z',
+            'arrowr'   => 'M5 12h14m-7-7l7 7-7 7',
+            'arrowl'   => 'M19 12H5m7-7l-7 7 7 7',
         ];
+        $svg = fn ($k, $s = 18, $w = 2) => '<svg width="' . $s . '" height="' . $s . '" fill="none" stroke="currentColor" stroke-width="' . $w . '" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="' . $ic[$k] . '"/></svg>';
+
         $step      = (int) $currentStep;
         $sumPieces = $totals['pieces'];
         $sumRefund = $isExchange ? 0 : $totals['refund'];
@@ -228,133 +310,149 @@
             if ($pick['pieces'] > 0) $parts[] = $plural($pick['pieces'], 'piece', 'pieces');
             return implode(' + ', $parts);
         };
+        $initials  = fn ($name) => mb_strtoupper(collect(preg_split('/\s+/', trim((string) $name)))->filter()->take(2)->map(fn ($w) => mb_substr($w, 0, 1))->implode('')) ?: '?';
         $options   = collect($this->replacementOptions)->keyBy('id');
-        $stockText = function ($o) use ($plural) {
-            $t = $o['sealed'] > 0 ? $plural($o['sealed'], 'sealed box', 'sealed boxes') . ' of ' . $o['ipb'] . ' pcs' : 'No sealed box';
-            $n = count($o['opened']);
-            if ($n > 0) $t .= ' · ' . $plural($n, 'opened box', 'opened boxes');
-            return $t;
-        };
         $methodLabel = $refundMethod === 'credit_balance'
             ? 'Reduce debt'
             : ($this->refundMethodOptions[$refundMethod]['label'] ?? ucwords(str_replace('_', ' ', $refundMethod)));
+        $methodIcon = ['cash' => 'cash', 'mobile_money' => 'phone', 'card' => 'card', 'bank_transfer' => 'bank', 'credit_balance' => 'debt'];
+        $reasonLabel = \App\Enums\ReturnReason::tryFrom($reason)?->label() ?? $reason;
+        $replChosen = collect($picks)->filter(fn ($p) => ! empty($p['replacement_product_id']))->count();
+
+        $steps = [
+            1 => ['Sale', 'receipt', $linkedSale?->sale_number],
+            2 => ['Products', 'box', $totals['rows'] ? $plural($totals['rows'], 'product', 'products') : null],
+            3 => ['Type', 'swap', $step > 3 ? ($isExchange ? 'Exchange' : 'Refund') : null],
+            4 => [$isExchange ? 'Replacement' : 'Refund method', $isExchange ? 'gift' : 'cash',
+                  $step > 4 ? ($isExchange ? $replChosen . ' chosen' : $methodLabel) : null],
+            5 => ['Reason', 'user', $step > 5 ? $reasonLabel : null],
+            6 => ['Review', 'check', null],
+        ];
+        $title = [
+            1 => ['Which sale is it from?', 'Pick a day, or search by sale number, customer name or phone.'],
+            2 => ['What comes back?', 'Tap a product to set how much comes back and its condition.'],
+            3 => ['Refund or exchange?', 'Choose what the customer gets for the goods coming back.'],
+            4 => $isExchange
+                ? ['What does the customer take instead?', 'Same value as what comes back. Opened boxes are used first.']
+                : ['How does the money go back?', 'The way the customer paid is marked.'],
+            5 => ['Why does it come back?', 'The reason is kept with the return. Contact details are optional.'],
+            6 => ['Check and confirm', 'Nothing is saved until you confirm.'],
+        ];
     @endphp
 
     @if(session()->has('error'))
-        <div class="pr-al red" style="font-weight:600">{{ session('error') }}</div>
+        <div class="pr-al red">{!! $svg('warn', 16) !!}<span>{{ session('error') }}</span></div>
     @endif
 
     {{-- Header --}}
     <div class="pr-hdr m-page-head">
-        <div>
-            <h1 class="pr-hdr-ttl m-dup-title">Process Return</h1>
-            <p class="pr-hdr-sub">{{ $shopName }}</p>
+        <div class="pr-hdr-l">
+            <div class="pr-hdr-ico">{!! $svg('swap', 20) !!}</div>
+            <div>
+                <h1 class="pr-hdr-ttl m-dup-title">Process Return</h1>
+                <p class="pr-hdr-sub">{{ $shopName }}</p>
+            </div>
         </div>
-        <a href="{{ route('shop.returns.index') }}" class="pr-back-btn">
-            <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 12H5m7-7l-7 7 7 7"/></svg>
-            Back to Returns
-        </a>
+        <a href="{{ route('shop.returns.index') }}" class="pr-back-btn">{!! $svg('arrowl', 14) !!} Back to Returns</a>
     </div>
 
-    {{-- Stepper: every step on wide screens, "Step n of 6" on phones --}}
-    <div class="pr-steps">
-        <div class="pr-steps-list">
-            @foreach($stepNames as $n => $label)
-                <button type="button" class="pr-step {{ $n === $step ? 'on' : '' }} {{ $n < $step ? 'can' : '' }}"
-                        @if($n < $step) wire:click="goToStep({{ $n }})" @else disabled @endif>
-                    <span class="pr-step-n {{ $n < $step ? 'done' : ($n === $step ? 'active' : 'todo') }}">
-                        @if($n < $step)
-                            <svg width="11" height="11" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="3"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
-                        @else
-                            {{ $n }}
-                        @endif
-                    </span>
-                    <span class="pr-step-lbl">{{ $label }}</span>
+    {{-- Progress --}}
+    <div class="pr-track">
+        <div class="pr-track-l">
+            @foreach($steps as $n => [$label, $icon, $val])
+                <button type="button" class="pr-ts {{ $n < $step ? 'done can' : ($n === $step ? 'cur' : '') }}"
+                        @if($n < $step) wire:click="goToStep({{ $n }})" title="Back to {{ $label }}" @else disabled @endif>
+                    <span class="pr-ts-dot">{!! $n < $step ? $svg('tick', 16, 3) : $svg($icon, 16) !!}</span>
+                    <span class="pr-ts-lbl">{{ $label }}</span>
+                    <span class="pr-ts-val">{{ $n === $step ? 'Now' : ($val ?? ($n > $step ? 'Step ' . $n : '')) }}</span>
                 </button>
             @endforeach
         </div>
-        <div class="pr-steps-m">
-            <div class="pr-steps-m-top">
-                <span class="pr-steps-m-ttl">{{ $stepNames[$step] }}</span>
-                <span class="pr-steps-m-of">Step {{ $step }} of {{ count($stepNames) }}</span>
+        <div class="pr-track-m">
+            <div class="pr-tm-top">
+                <div class="pr-tm-ico">{!! $svg($steps[$step][1], 18) !!}</div>
+                <div style="min-width:0">
+                    <div class="pr-tm-of">Step {{ $step }} of 6</div>
+                    <div class="pr-tm-ttl">{{ $steps[$step][0] }}</div>
+                    @if($step < 6)<div class="pr-tm-next">Next: {{ $steps[$step + 1][0] }}</div>@endif
+                </div>
             </div>
-            <div class="pr-prog"><div style="width:{{ round($step / count($stepNames) * 100) }}%"></div></div>
+            <div class="pr-segs">@foreach($steps as $n => $x)<span class="{{ $n < $step ? 'done' : ($n === $step ? 'cur' : '') }}"></span>@endforeach</div>
         </div>
     </div>
 
     <div class="pr-grid">
         <div>
 
-            {{-- Linked sale, on every step after the first --}}
+            {{-- Linked sale --}}
             @if($step > 1 && $linkedSale)
                 <div class="pr-salebar">
-                    <div style="min-width:0">
-                        <div class="pr-sale-no">{{ $linkedSale->sale_number }}</div>
-                        <div class="pr-sale-meta">{{ $linkedSale->customer_name ?: 'Walk-in' }} · {{ local_time($linkedSale->sale_date)->format('d M Y') }} · {{ number_format($linkedSale->total) }} RWF</div>
+                    <div class="pr-av">{{ $initials($linkedSale->customer_name ?: 'Walk in') }}</div>
+                    <div class="pr-salebar-main">
+                        <div style="display:flex;align-items:baseline;gap:8px;min-width:0">
+                            <span style="font-size:14px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ $linkedSale->customer_name ?: 'Walk-in customer' }}</span>
+                        </div>
+                        <div class="pr-meta"><span class="pr-mono" style="font-size:12px;font-weight:600;color:var(--text-sub)">{{ $linkedSale->sale_number }}</span> · {{ local_time($linkedSale->sale_date)->format('d M Y, H:i') }} · {{ number_format($linkedSale->total) }} RWF</div>
                     </div>
-                    <button type="button" wire:click="changeSale" class="pr-chg-btn">Change sale</button>
+                    <button type="button" wire:click="changeSale" class="pr-link">Change</button>
                 </div>
             @endif
 
-            {{-- ── 1 · Sale ── --}}
-            @if($step === 1)
-                <div class="pr-card">
-                    <div class="pr-card-head">
-                        <div class="pr-card-ttl">Which sale is it from?</div>
-                        <div class="pr-card-sub">Browse by day, or search by sale number, customer name or phone.</div>
-                    </div>
-                    <div class="pr-card-body">
-                        <div class="pr-pills">
-                            @foreach(['today' => 'Today', 'yesterday' => 'Yesterday', 'this_week' => 'This week', 'this_month' => 'This month'] as $key => $label)
-                                <button type="button" wire:click="loadSalesByPeriod('{{ $key }}')" class="pr-pill {{ $salePeriod === $key && $showQuickSales ? 'on' : '' }}">{{ $label }}</button>
-                            @endforeach
-                        </div>
-
-                        <div style="position:relative;margin-bottom:14px">
-                            <input type="text" wire:model.live.debounce.300ms="saleSearch" wire:focus="$set('showSaleSearchDropdown', true)"
-                                   placeholder="Sale number, customer name or phone…" class="pr-inp ico">
-                            <svg class="pr-inp-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
-                        </div>
-
-                        @if(count($saleSearchResults) > 0)
-                            <div class="pr-list">
-                                @foreach($saleSearchResults as $result)
-                                    <button type="button" class="pr-sale" wire:click="selectSale({{ $result['id'] }})" wire:key="sale-{{ $result['id'] }}">
-                                        <div style="min-width:0">
-                                            <div class="pr-sale-no">{{ $result['sale_number'] }}</div>
-                                            <div class="pr-sale-meta">
-                                                {{ $result['customer_name'] ?: 'Walk-in' }} · {{ $result['created_at'] }}
-                                                · {{ $result['items_count'] }} {{ $result['items_count'] === 1 ? 'line' : 'lines' }}
-                                            </div>
-                                        </div>
-                                        <span class="pr-amt">{{ number_format($result['total']) }} <small>RWF</small></span>
-                                    </button>
-                                @endforeach
-                            </div>
-                        @elseif($showQuickSales || strlen($saleSearch) >= 2)
-                            <div class="pr-empty">No sales found. Try another day or search.</div>
-                        @else
-                            <div class="pr-empty">Pick a day above or type to search.</div>
-                        @endif
+            <div class="pr-panel">
+                <div class="pr-ph">
+                    <div class="pr-ph-ico">{!! $svg($steps[$step][1], 20) !!}</div>
+                    <div style="min-width:0">
+                        <h2 class="pr-ph-ttl">{{ $title[$step][0] }}</h2>
+                        <div class="pr-ph-sub">{{ $title[$step][1] }}</div>
                     </div>
                 </div>
+                <div class="pr-pb">
+
+            {{-- ── 1 · Sale ── --}}
+            @if($step === 1)
+                <div class="pr-seg">
+                    @foreach(['today' => 'Today', 'yesterday' => 'Yesterday', 'this_week' => 'This week', 'this_month' => 'This month'] as $key => $label)
+                        <button type="button" wire:click="loadSalesByPeriod('{{ $key }}')" class="{{ $salePeriod === $key && $showQuickSales ? 'on' : '' }}">{{ $label }}</button>
+                    @endforeach
+                </div>
+                <div class="pr-search">
+                    {!! $svg('search', 16) !!}
+                    <input type="text" wire:model.live.debounce.300ms="saleSearch" wire:focus="$set('showSaleSearchDropdown', true)"
+                           placeholder="Sale number, customer name or phone…" class="pr-inp ico">
+                </div>
+
+                @if(count($saleSearchResults) > 0)
+                    <div class="pr-sales">
+                        @foreach($saleSearchResults as $result)
+                            <button type="button" class="pr-sale" wire:click="selectSale({{ $result['id'] }})" wire:key="sale-{{ $result['id'] }}">
+                                <span class="pr-av">{{ $initials($result['customer_name'] ?: 'Walk in') }}</span>
+                                <span class="pr-sale-main">
+                                    <span class="pr-sale-top"><span class="pr-sale-name">{{ $result['customer_name'] ?: 'Walk-in customer' }}</span></span>
+                                    <span class="pr-meta" style="display:block"><span class="pr-mono" style="font-size:12px;font-weight:600;color:var(--text-sub)">{{ $result['sale_number'] }}</span> · {{ $result['created_at'] }} · {{ $plural($result['items_count'], 'line', 'lines') }}</span>
+                                </span>
+                                <span class="pr-amt">{{ number_format($result['total']) }}<small>RWF</small></span>
+                                <span class="pr-chev">{!! $svg('chev', 16) !!}</span>
+                            </button>
+                        @endforeach
+                    </div>
+                @else
+                    <div class="pr-empty">
+                        <div class="pr-empty-ico">{!! $svg('receipt', 22) !!}</div>
+                        <div style="font-weight:700;color:var(--text-sub);margin-bottom:4px">{{ $showQuickSales || strlen($saleSearch) >= 2 ? 'No sales found' : 'Find the sale' }}</div>
+                        <div>{{ $showQuickSales || strlen($saleSearch) >= 2 ? 'Try another day or a different search.' : 'Pick a day above or type to search.' }}</div>
+                    </div>
+                @endif
             @endif
 
             {{-- ── 2 · Products ── --}}
             @if($step === 2)
-                <div class="pr-card">
-                    <div class="pr-card-head">
-                        <div class="pr-card-ttl">What comes back?</div>
-                        <div class="pr-card-sub">Tap a product to say how much comes back and in what condition.</div>
-                    </div>
-                    <div class="pr-card-body">
-                        @if($existingReturnWarning)
-                            <div class="pr-al amber">{{ $existingReturnWarning }}</div>
-                        @endif
-                        @if($saleAgeWarning)
-                            <div class="pr-al amber">This sale is over 7 days old.</div>
-                        @endif
-                        @if($linkedSale)
+                @if($existingReturnWarning)
+                    <div class="pr-al amber">{!! $svg('warn', 16) !!}<span>{{ $existingReturnWarning }}</span></div>
+                @endif
+                @if($saleAgeWarning)
+                    <div class="pr-al amber">{!! $svg('warn', 16) !!}<span>This sale is over 7 days old.</span></div>
+                @endif
+                @if($linkedSale)
                             <div x-data="{
                                     open: false, saving: false, err: '', g: null, existing: false,
                                     boxes: 0, pieces: 0, damaged: 0, notes: '',
@@ -414,6 +512,7 @@
                                         @endphp
                                         <button type="button" class="pr-row {{ $pick ? 'on' : '' }}" @disabled($disabled)
                                                 @if(!$disabled) x-on:click="show({{ json_encode($jsGroup) }}, {{ json_encode($pick) }})" @endif>
+                                            <span class="pr-row-ico">{{ $initials($g['name']) }}</span>
                                             <span class="pr-row-main">
                                                 <span class="pr-row-name">{{ $g['name'] }}</span>
                                                 <span class="pr-row-meta">
@@ -542,154 +641,139 @@
                                     </div>
                                 </div>
                             </div>
-                        @endif
-                    </div>
-                </div>
+                @endif
             @endif
 
             {{-- ── 3 · Refund or exchange ── --}}
             @if($step === 3)
-                <div class="pr-card">
-                    <div class="pr-card-head">
-                        <div class="pr-card-ttl">Refund or exchange?</div>
-                    </div>
-                    <div class="pr-card-body">
-                        <div class="pr-choices">
-                            <button type="button" class="pr-choice {{ !$isExchange ? 'on' : '' }}" wire:click="$set('isExchange', false)">
-                                <span class="pr-radio"></span>
-                                <span>
-                                    <span class="pr-choice-ttl">Refund</span>
-                                    <span class="pr-choice-sub" style="display:block">The customer gets the money back{{ $totals['refund'] > 0 ? ': about ' . number_format($totals['refund']) . ' RWF' : '' }}.</span>
-                                </span>
-                            </button>
-                            <button type="button" class="pr-choice {{ $isExchange ? 'on' : '' }}" wire:click="$set('isExchange', true)">
-                                <span class="pr-radio"></span>
-                                <span>
-                                    <span class="pr-choice-ttl">Exchange</span>
-                                    <span class="pr-choice-sub" style="display:block">The customer takes another product of the same value instead.</span>
-                                </span>
-                            </button>
-                        </div>
-                        <div class="pr-hint" style="margin-top:12px">
-                            Different price? Refund this return, then sell the new product at the till.
-                        </div>
-                    </div>
+                <div class="pr-choices">
+                    <button type="button" class="pr-choice big {{ !$isExchange ? 'on' : '' }}" wire:click="$set('isExchange', false)">
+                        <span class="pr-c-ico" style="background:var(--green-dim);color:var(--green)">{!! $svg('cash', 20) !!}</span>
+                        <span class="pr-c-body">
+                            <span class="pr-c-ttl">Refund</span>
+                            <span class="pr-c-sub">The customer gets the money back{{ $totals['refund'] > 0 ? ': about ' . number_format($totals['refund']) . ' RWF' : '' }}.</span>
+                        </span>
+                        <span class="pr-check">{!! $svg('tick', 12, 3) !!}</span>
+                    </button>
+                    <button type="button" class="pr-choice big {{ $isExchange ? 'on' : '' }}" wire:click="$set('isExchange', true)">
+                        <span class="pr-c-ico" style="background:var(--violet-dim);color:var(--violet)">{!! $svg('swap', 20) !!}</span>
+                        <span class="pr-c-body">
+                            <span class="pr-c-ttl">Exchange</span>
+                            <span class="pr-c-sub">The customer takes another product of the same value.</span>
+                        </span>
+                        <span class="pr-check">{!! $svg('tick', 12, 3) !!}</span>
+                    </button>
                 </div>
+                <div class="pr-hint" style="margin-top:14px">Different price? Refund this return, then sell the new product at the till.</div>
             @endif
 
             {{-- ── 4 · Refund method ── --}}
             @if($step === 4 && !$isExchange)
-                <div class="pr-card">
-                    <div class="pr-card-head">
-                        <div class="pr-card-ttl">How does the money go back?</div>
-                        <div class="pr-card-sub">Refund {{ number_format($totals['refund']) }} RWF (estimate). The way the customer paid is marked.</div>
-                    </div>
-                    <div class="pr-card-body">
-                        <div class="pr-choices">
-                            @foreach($this->refundMethodOptions as $val => $opt)
-                                <button type="button" class="pr-choice {{ $refundMethod === $val ? 'on' : '' }}" wire:click="$set('refundMethod', '{{ $val }}')">
-                                    <span class="pr-radio"></span>
-                                    <span class="pr-choice-ttl">{{ $opt['label'] }}@if($opt['paid_with'])<span class="pr-tag">Paid this way</span>@endif</span>
-                                </button>
-                            @endforeach
-                            @if($this->creditRefundAvailable > 0)
-                                <button type="button" class="pr-choice {{ $refundMethod === 'credit_balance' ? 'on' : '' }}" wire:click="$set('refundMethod', 'credit_balance')">
-                                    <span class="pr-radio"></span>
-                                    <span>
-                                        <span class="pr-choice-ttl">Reduce debt</span>
-                                        <span class="pr-choice-sub" style="display:block">Take it off the {{ number_format($this->creditRefundAvailable) }} RWF the customer owes this shop. No money is paid out.</span>
-                                    </span>
-                                </button>
-                            @endif
-                        </div>
-                        @error('refundMethod') <div class="pr-err">{{ $message }}</div> @enderror
-                    </div>
+                <div class="pr-choices">
+                    @foreach($this->refundMethodOptions as $val => $opt)
+                        <button type="button" class="pr-choice {{ $refundMethod === $val ? 'on' : '' }}" wire:click="$set('refundMethod', '{{ $val }}')">
+                            <span class="pr-c-ico" style="background:var(--accent-dim);color:var(--accent)">{!! $svg($methodIcon[$val] ?? 'cash', 18) !!}</span>
+                            <span class="pr-c-body">
+                                <span class="pr-c-ttl">{{ $opt['label'] }}</span>
+                                @if($opt['paid_with'])<span class="pr-tag">{!! $svg('tick', 10, 3) !!} Paid this way</span>@endif
+                            </span>
+                            <span class="pr-check">{!! $svg('tick', 12, 3) !!}</span>
+                        </button>
+                    @endforeach
+                    @if($this->creditRefundAvailable > 0)
+                        <button type="button" class="pr-choice {{ $refundMethod === 'credit_balance' ? 'on' : '' }}" wire:click="$set('refundMethod', 'credit_balance')">
+                            <span class="pr-c-ico" style="background:var(--amber-dim);color:var(--amber)">{!! $svg('debt', 18) !!}</span>
+                            <span class="pr-c-body">
+                                <span class="pr-c-ttl">Reduce debt</span>
+                                <span class="pr-c-sub">Off the {{ number_format($this->creditRefundAvailable) }} RWF owed to this shop. No money paid out.</span>
+                            </span>
+                            <span class="pr-check">{!! $svg('tick', 12, 3) !!}</span>
+                        </button>
+                    @endif
                 </div>
+                @error('refundMethod') <div class="pr-err">{{ $message }}</div> @enderror
             @endif
 
             {{-- ── 4 · Replacement ── --}}
             @if($step === 4 && $isExchange)
-                <div class="pr-card" x-data="{ open: false, key: null, forName: '', q: '',
+                <div x-data="{ open: false, key: null, forName: '', q: '',
                         show(k, n) { this.key = k; this.forName = n; this.q = ''; this.open = true; $nextTick(() => this.$refs.q && this.$refs.q.focus()) },
                         hit(t) { return !this.q.trim() || t.includes(this.q.trim().toLowerCase()) } }">
-                    <div class="pr-card-head">
-                        <div class="pr-card-ttl">What does the customer take instead?</div>
-                        <div class="pr-card-sub">Same value as what comes back. Opened boxes are used first.</div>
-                    </div>
-                    <div class="pr-card-body">
-                        @if($this->shopWarehouse)
-                            <div class="pr-field">
-                                <label class="pr-lbl">Give it from</label>
-                                <div class="pr-choices">
-                                    <button type="button" class="pr-choice {{ $replacementSource === 'shop' ? 'on' : '' }}" wire:click="$set('replacementSource','shop')">
-                                        <span class="pr-radio"></span><span class="pr-choice-ttl">This shop</span>
-                                    </button>
-                                    <button type="button" class="pr-choice {{ $replacementSource === 'warehouse' ? 'on' : '' }}" wire:click="$set('replacementSource','warehouse')">
-                                        <span class="pr-radio"></span>
-                                        <span>
-                                            <span class="pr-choice-ttl">{{ $this->shopWarehouse->name }}</span>
-                                            <span class="pr-choice-sub" style="display:block">Handed over by the warehouse, with a signature.</span>
-                                        </span>
-                                    </button>
-                                </div>
-                            </div>
-                        @endif
+                    @if($this->shopWarehouse)
+                        <div class="pr-sec">Give it from</div>
+                        <div class="pr-choices" style="margin-bottom:20px">
+                            <button type="button" class="pr-choice sm {{ $replacementSource === 'shop' ? 'on' : '' }}" wire:click="$set('replacementSource','shop')">
+                                <span class="pr-c-ico" style="background:var(--accent-dim);color:var(--accent)">{!! $svg('store', 16) !!}</span>
+                                <span class="pr-c-body"><span class="pr-c-ttl">This shop</span></span>
+                                <span class="pr-check">{!! $svg('tick', 12, 3) !!}</span>
+                            </button>
+                            <button type="button" class="pr-choice sm {{ $replacementSource === 'warehouse' ? 'on' : '' }}" wire:click="$set('replacementSource','warehouse')">
+                                <span class="pr-c-ico" style="background:var(--violet-dim);color:var(--violet)">{!! $svg('box', 16) !!}</span>
+                                <span class="pr-c-body"><span class="pr-c-ttl">{{ $this->shopWarehouse->name }}</span></span>
+                                <span class="pr-check">{!! $svg('tick', 12, 3) !!}</span>
+                            </button>
+                        </div>
+                    @endif
 
-                        @foreach($picks as $pk => $pick)
-                            @php
-                                $pg  = $groups[$pk] ?? null;
-                                $sel = $options[$pick['replacement_product_id'] ?? 0] ?? null;
-                            @endphp
-                            @continue(!$pg)
-                            <div class="pr-repl {{ $sel ? '' : 'missing' }}" wire:key="repl-{{ $pk }}">
-                                <div class="pr-repl-for">In place of {{ $pg['name'] }} · {{ $pickText($pick) }}</div>
-                                <div class="pr-repl-row">
-                                    <div style="min-width:0">
-                                        @if($sel)
-                                            <div class="pr-repl-name">{{ $sel['name'] }}</div>
-                                            <div class="pr-stock">{{ $stockText($sel) }}</div>
-                                            @if(count($sel['opened']))
-                                                <div>@foreach(array_slice($sel['opened'], 0, 6) as $pcs)<span class="pr-chip">{{ $pcs }} pcs</span>@endforeach @if(count($sel['opened']) > 6)<span class="pr-hint">+{{ count($sel['opened']) - 6 }} more</span>@endif</div>
-                                            @endif
-                                        @else
-                                            <div class="pr-hint" style="color:var(--amber);font-weight:600">Not chosen yet</div>
-                                        @endif
+                    <div class="pr-sec">Replacements</div>
+                    @foreach($picks as $pk => $pick)
+                        @php
+                            $pg  = $groups[$pk] ?? null;
+                            $sel = $options[$pick['replacement_product_id'] ?? 0] ?? null;
+                        @endphp
+                        @continue(!$pg)
+                        <div class="pr-repl {{ $sel ? '' : 'missing' }}" wire:key="repl-{{ $pk }}">
+                            <span class="pr-repl-arrow">{!! $svg('swap', 15) !!}</span>
+                            <div class="pr-repl-main">
+                                <div class="pr-repl-for">In place of <b>{{ $pg['name'] }}</b> · {{ $pickText($pick) }}</div>
+                                @if($sel)
+                                    <div class="pr-repl-name">{{ $sel['name'] }}</div>
+                                    <div class="pr-stock">
+                                        <span class="pr-pill {{ $sel['sealed'] ? 'sealed' : 'none' }}">{!! $svg('box', 11) !!} {{ $sel['sealed'] ? $plural($sel['sealed'], 'sealed box', 'sealed boxes') . ' · ' . $sel['ipb'] . ' pcs each' : 'No sealed box' }}</span>
+                                        @if(count($sel['opened']))<span class="pr-pill opened">{{ $plural(count($sel['opened']), 'opened box', 'opened boxes') }}</span>@endif
                                     </div>
-                                    <button type="button" class="pr-btn {{ $sel ? 'pr-btn-gh' : 'pr-btn-pr' }}" x-on:click="show(@js($pk), @js($pg['name']))">{{ $sel ? 'Change' : 'Choose' }}</button>
-                                </div>
+                                    @if(count($sel['opened']))
+                                        <div class="pr-chips">@foreach(array_slice($sel['opened'], 0, 8) as $pcs)<span class="pr-chip">{{ $pcs }} pcs</span>@endforeach @if(count($sel['opened']) > 8)<span class="pr-hint">+{{ count($sel['opened']) - 8 }} more</span>@endif</div>
+                                    @endif
+                                @else
+                                    <div class="pr-repl-name" style="color:var(--amber);font-size:14px">Not chosen yet</div>
+                                @endif
                             </div>
-                        @endforeach
+                            <button type="button" class="pr-btn pr-btn-sm {{ $sel ? 'pr-btn-gh' : 'pr-btn-pr' }}" x-on:click="show(@js($pk), @js($pg['name']))">{{ $sel ? 'Change' : 'Choose' }}</button>
+                        </div>
+                    @endforeach
 
-                        @if($replacementSource === 'warehouse' && $this->shopWarehouse)
-                            <div class="pr-field" style="margin-top:16px">
-                                <label class="pr-lbl">How the customer gets it</label>
-                                <div class="pr-choices">
-                                    <button type="button" class="pr-choice {{ $fulfillmentMethod === 'pickup' ? 'on' : '' }}" wire:click="$set('fulfillmentMethod','pickup')">
-                                        <span class="pr-radio"></span><span class="pr-choice-ttl">Pickup at the warehouse</span>
-                                    </button>
-                                    <button type="button" class="pr-choice {{ $fulfillmentMethod === 'transporter' ? 'on' : '' }}" wire:click="$set('fulfillmentMethod','transporter')">
-                                        <span class="pr-radio"></span><span class="pr-choice-ttl">Transporter</span>
-                                    </button>
-                                </div>
-                            </div>
-                            @if($fulfillmentMethod === 'transporter')
-                                <div class="pr-field">
-                                    <label class="pr-lbl">Transporter <span>*</span></label>
-                                    <select wire:model.live="fulfillmentTransporterId" class="pr-inp">
-                                        <option value="">Choose a transporter…</option>
-                                        @foreach($this->transporters as $t)
-                                            <option value="{{ $t->id }}">{{ $t->name }}{{ $t->company_name ? ' (' . $t->company_name . ')' : '' }}</option>
-                                        @endforeach
-                                    </select>
-                                </div>
-                            @endif
-                            <div class="pr-field" style="margin-bottom:0">
-                                <label class="pr-lbl">Note for the warehouse</label>
-                                <input type="text" wire:model.blur="fulfillmentNotes" class="pr-inp" placeholder="Optional">
-                                <div class="pr-hint" style="margin-top:6px">Give the customer the pickup code shown after saving.</div>
+                    @if($replacementSource === 'warehouse' && $this->shopWarehouse)
+                        <div class="pr-sec" style="margin-top:20px">How the customer gets it</div>
+                        <div class="pr-choices" style="margin-bottom:16px">
+                            <button type="button" class="pr-choice sm {{ $fulfillmentMethod === 'pickup' ? 'on' : '' }}" wire:click="$set('fulfillmentMethod','pickup')">
+                                <span class="pr-c-ico" style="background:var(--accent-dim);color:var(--accent)">{!! $svg('user', 16) !!}</span>
+                                <span class="pr-c-body"><span class="pr-c-ttl">Pickup at the warehouse</span></span>
+                                <span class="pr-check">{!! $svg('tick', 12, 3) !!}</span>
+                            </button>
+                            <button type="button" class="pr-choice sm {{ $fulfillmentMethod === 'transporter' ? 'on' : '' }}" wire:click="$set('fulfillmentMethod','transporter')">
+                                <span class="pr-c-ico" style="background:var(--accent-dim);color:var(--accent)">{!! $svg('truck', 16) !!}</span>
+                                <span class="pr-c-body"><span class="pr-c-ttl">Transporter</span></span>
+                                <span class="pr-check">{!! $svg('tick', 12, 3) !!}</span>
+                            </button>
+                        </div>
+                        @if($fulfillmentMethod === 'transporter')
+                            <div class="pr-field">
+                                <label class="pr-lbl">Transporter <span>*</span></label>
+                                <select wire:model.live="fulfillmentTransporterId" class="pr-inp">
+                                    <option value="">Choose a transporter…</option>
+                                    @foreach($this->transporters as $t)
+                                        <option value="{{ $t->id }}">{{ $t->name }}{{ $t->company_name ? ' (' . $t->company_name . ')' : '' }}</option>
+                                    @endforeach
+                                </select>
                             </div>
                         @endif
-                    </div>
+                        <div class="pr-field" style="margin-bottom:0">
+                            <label class="pr-lbl">Note for the warehouse</label>
+                            <input type="text" wire:model.blur="fulfillmentNotes" class="pr-inp" placeholder="Optional">
+                            <div class="pr-hint" style="margin-top:6px">The warehouse hands it over with a signature. Give the customer the pickup code shown after saving.</div>
+                        </div>
+                    @endif
 
                     {{-- Product picker: sealed boxes, opened boxes and the pieces in each --}}
                     <div class="m-sheet-overlay" x-show="open" x-cloak x-on:click="open = false"></div>
@@ -703,35 +787,28 @@
                             <button type="button" class="pr-x m-tap" x-on:click="open = false" aria-label="Close">✕</button>
                         </div>
                         <div class="m-sheet-body" style="padding-top:0">
-                            <div style="position:sticky;top:0;background:var(--surface);padding:10px 0;z-index:1">
-                                <input type="text" x-ref="q" x-model="q" class="pr-inp" placeholder="Search product or SKU…">
+                            <div class="pr-search" style="position:sticky;top:0;background:var(--surface);padding:10px 0;z-index:1">
+                                {!! $svg('search', 16) !!}
+                                <input type="text" x-ref="q" x-model="q" class="pr-inp ico" placeholder="Search product or SKU…">
                             </div>
                             @if($options->isEmpty())
                                 <div class="pr-empty">Nothing in stock {{ $replacementSource === 'warehouse' ? 'at the warehouse' : 'at this shop' }}.</div>
                             @else
-                                <div class="pr-list">
-                                    @foreach($options as $o)
-                                        <button type="button" class="pr-opt" wire:key="opt-{{ $replacementSource }}-{{ $o['id'] }}"
-                                                x-show="hit(@js(mb_strtolower($o['name'] . ' ' . $o['sku'])))"
-                                                :class="key && $wire.picks[key] && $wire.picks[key].replacement_product_id == {{ $o['id'] }} ? 'on' : ''"
-                                                x-on:click="$wire.chooseReplacement(key, {{ $o['id'] }}); open = false">
-                                            <div class="pr-opt-name">{{ $o['name'] }}</div>
-                                            <div class="pr-stock">
-                                                @if($o['sealed'] > 0)
-                                                    <b>{{ $o['sealed'] }}</b> sealed {{ $o['sealed'] === 1 ? 'box' : 'boxes' }} of {{ $o['ipb'] }} pcs
-                                                @else
-                                                    No sealed box
-                                                @endif
-                                                @if(count($o['opened']))
-                                                    · <b>{{ count($o['opened']) }}</b> opened {{ count($o['opened']) === 1 ? 'box' : 'boxes' }}
-                                                @endif
-                                            </div>
-                                            @if(count($o['opened']))
-                                                <div>@foreach(array_slice($o['opened'], 0, 6) as $pcs)<span class="pr-chip">{{ $pcs }} pcs</span>@endforeach @if(count($o['opened']) > 6)<span class="pr-hint">+{{ count($o['opened']) - 6 }} more</span>@endif</div>
-                                            @endif
-                                        </button>
-                                    @endforeach
-                                </div>
+                                @foreach($options as $o)
+                                    <button type="button" class="pr-opt" wire:key="opt-{{ $replacementSource }}-{{ $o['id'] }}"
+                                            x-show="hit(@js(mb_strtolower($o['name'] . ' ' . $o['sku'])))"
+                                            :class="key && $wire.picks[key] && $wire.picks[key].replacement_product_id == {{ $o['id'] }} ? 'on' : ''"
+                                            x-on:click="$wire.chooseReplacement(key, {{ $o['id'] }}); open = false">
+                                        <div class="pr-opt-name">{{ $o['name'] }}</div>
+                                        <div class="pr-stock">
+                                            <span class="pr-pill {{ $o['sealed'] ? 'sealed' : 'none' }}">{!! $svg('box', 11) !!} {{ $o['sealed'] ? $plural($o['sealed'], 'sealed box', 'sealed boxes') . ' · ' . $o['ipb'] . ' pcs each' : 'No sealed box' }}</span>
+                                            @if(count($o['opened']))<span class="pr-pill opened">{{ $plural(count($o['opened']), 'opened box', 'opened boxes') }}</span>@endif
+                                        </div>
+                                        @if(count($o['opened']))
+                                            <div class="pr-chips">@foreach(array_slice($o['opened'], 0, 8) as $pcs)<span class="pr-chip">{{ $pcs }} pcs</span>@endforeach @if(count($o['opened']) > 8)<span class="pr-hint">+{{ count($o['opened']) - 8 }} more</span>@endif</div>
+                                        @endif
+                                    </button>
+                                @endforeach
                             @endif
                         </div>
                     </div>
@@ -740,156 +817,165 @@
 
             {{-- ── 5 · Customer & reason ── --}}
             @if($step === 5)
-                <div class="pr-card">
-                    <div class="pr-card-head">
-                        <div class="pr-card-ttl">Why does it come back?</div>
+                <div class="pr-sec">Reason</div>
+                <div class="pr-choices three reasons" style="margin-bottom:22px">
+                    @foreach($returnReasons as $reasonCase)
+                        <button type="button" class="pr-choice sm {{ $reason === $reasonCase->value ? 'on' : '' }}" wire:click="$set('reason', '{{ $reasonCase->value }}')">
+                            <span class="pr-c-body"><span class="pr-c-ttl" style="font-size:13px">{{ $reasonCase->label() }}</span></span>
+                            <span class="pr-check">{!! $svg('tick', 12, 3) !!}</span>
+                        </button>
+                    @endforeach
+                </div>
+                <div class="pr-sec">Customer</div>
+                <div class="pr-2col">
+                    <div>
+                        <label class="pr-lbl">Name</label>
+                        <input type="text" wire:model.blur="customerName" placeholder="Optional" class="pr-inp">
                     </div>
-                    <div class="pr-card-body">
-                        <div class="pr-choices" style="margin-bottom:18px">
-                            @foreach($returnReasons as $reasonCase)
-                                <button type="button" class="pr-choice {{ $reason === $reasonCase->value ? 'on' : '' }}" wire:click="$set('reason', '{{ $reasonCase->value }}')" style="padding:12px 14px">
-                                    <span class="pr-radio"></span><span class="pr-choice-ttl" style="font-size:13px">{{ $reasonCase->label() }}</span>
-                                </button>
-                            @endforeach
-                        </div>
-                        <div class="pr-2col">
-                            <div>
-                                <label class="pr-lbl">Customer name</label>
-                                <input type="text" wire:model.blur="customerName" placeholder="Optional" class="pr-inp">
-                            </div>
-                            <div>
-                                <label class="pr-lbl">Phone</label>
-                                <input type="tel" wire:model.blur="customerPhone" placeholder="Optional" class="pr-inp">
-                            </div>
-                        </div>
-                        <div class="pr-field" style="margin-bottom:0">
-                            <label class="pr-lbl">Notes</label>
-                            <textarea wire:model.blur="notes" rows="3" placeholder="Optional" class="pr-inp" style="resize:vertical"></textarea>
-                        </div>
+                    <div>
+                        <label class="pr-lbl">Phone</label>
+                        <input type="tel" wire:model.blur="customerPhone" placeholder="Optional" class="pr-inp">
                     </div>
+                </div>
+                <div class="pr-field" style="margin-bottom:0">
+                    <label class="pr-lbl">Notes</label>
+                    <textarea wire:model.blur="notes" rows="3" placeholder="Anything the owner should know (optional)" class="pr-inp" style="resize:vertical"></textarea>
                 </div>
             @endif
 
             {{-- ── 6 · Review ── --}}
             @if($step === 6)
-                <div class="pr-card">
-                    <div class="pr-card-head">
-                        <div class="pr-card-ttl">Check and confirm</div>
-                        <div class="pr-card-sub">Nothing is saved until you confirm.</div>
-                    </div>
-                    <div class="pr-card-body">
-                        @if($this->holdNotice)
-                            <div class="pr-al amber">{{ $this->holdNotice }}</div>
-                        @endif
+                @if($this->holdNotice)
+                    <div class="pr-al amber">{!! $svg('warn', 16) !!}<span>{{ $this->holdNotice }}</span></div>
+                @endif
 
-                        <div class="pr-rv">
-                            <div class="pr-rv-head"><span class="pr-rv-ttl">Coming back</span><button type="button" class="pr-chg-btn" wire:click="goToStep(2)">Edit</button></div>
-                            @foreach($picks as $pk => $pick)
-                                @php $pg = $groups[$pk] ?? null; @endphp
-                                @continue(!$pg)
-                                <div class="pr-rv-line">
-                                    <span><b>{{ $pg['name'] }}</b> · {{ $pickText($pick) }}
-                                        @if($pick['damaged'] > 0)
-                                            · <span style="color:var(--red)">{{ $plural($pick['damaged'], 'piece', 'pieces') }} damaged</span>
-                                        @endif
-                                    </span>
-                                    @if(!$isExchange)<span class="pr-rv-val">{{ number_format($totals['by_row'][$pk] ?? 0) }}</span>@endif
-                                </div>
-                            @endforeach
-                            <div class="pr-hint" style="margin-top:6px">Returned pieces wait under Damaged Goods until someone decides: back in stock, sell as is, or dismiss.</div>
+                <div class="pr-hero {{ $isExchange ? 'exchange' : 'refund' }}">
+                    <div>
+                        <div class="pr-hero-lbl" style="color:{{ $isExchange ? 'var(--violet)' : 'var(--green)' }}">{{ $isExchange ? 'Exchange' : 'Refund · ' . $methodLabel }}</div>
+                        <div class="pr-hero-val" style="color:{{ $isExchange ? 'var(--violet)' : 'var(--green)' }}">
+                            @if($isExchange){{ $plural($sumPieces, 'piece', 'pieces') }}@else{{ number_format($sumRefund) }} <span style="font-size:14px;font-weight:600">RWF</span>@endif
                         </div>
-
-                        @if($isExchange)
-                            <div class="pr-rv">
-                                <div class="pr-rv-head"><span class="pr-rv-ttl">Exchange for</span><button type="button" class="pr-chg-btn" wire:click="goToStep(4)">Edit</button></div>
-                                @foreach($picks as $pk => $pick)
-                                    @php $sel = $options[$pick['replacement_product_id'] ?? 0] ?? null; $pg = $groups[$pk] ?? null; @endphp
-                                    @continue(!$pg)
-                                    <div class="pr-rv-line"><span>{{ $pg['name'] }} →</span><b>{{ $sel['name'] ?? '—' }}</b></div>
-                                @endforeach
-                                <div class="pr-rv-line">
-                                    <span>Given from</span>
-                                    <b>{{ $replacementSource === 'warehouse' && $this->shopWarehouse
-                                        ? $this->shopWarehouse->name . ' · ' . ($fulfillmentMethod === 'transporter' ? 'transporter' : 'pickup')
-                                        : 'This shop' }}</b>
-                                </div>
-                            </div>
-                        @else
-                            <div class="pr-rv">
-                                <div class="pr-rv-head"><span class="pr-rv-ttl">Refund</span><button type="button" class="pr-chg-btn" wire:click="goToStep(4)">Edit</button></div>
-                                <div class="pr-rv-line"><span>Method</span><b>{{ $methodLabel }}</b></div>
-                                <div class="pr-rv-line"><span>Amount (estimate)</span><span class="pr-rv-val" style="color:var(--green)">{{ number_format($sumRefund) }} RWF</span></div>
-                            </div>
-                        @endif
-
-                        <div class="pr-rv">
-                            <div class="pr-rv-head"><span class="pr-rv-ttl">Customer & reason</span><button type="button" class="pr-chg-btn" wire:click="goToStep(5)">Edit</button></div>
-                            <div class="pr-rv-line"><span>Reason</span><b>{{ \App\Enums\ReturnReason::tryFrom($reason)?->label() ?? $reason }}</b></div>
-                            <div class="pr-rv-line"><span>Customer</span><b>{{ trim($customerName) !== '' ? $customerName : 'Walk-in' }}{{ trim($customerPhone) !== '' ? ' · ' . $customerPhone : '' }}</b></div>
-                            @if(trim((string) $notes) !== '')
-                                <div class="pr-rv-line"><span>Notes</span><span style="text-align:right">{{ $notes }}</span></div>
-                            @endif
-                        </div>
+                        <div class="pr-hero-sub">{{ $isExchange ? 'swapped for products of the same value' : 'estimate · the server confirms the exact amount' }}</div>
                     </div>
+                    <span class="pr-c-ico" style="width:48px;height:48px;border-radius:14px;background:var(--surface);color:{{ $isExchange ? 'var(--violet)' : 'var(--green)' }}">{!! $svg($isExchange ? 'swap' : 'cash', 22) !!}</span>
+                </div>
+
+                <div class="pr-rv" style="border-top:none;padding-top:0">
+                    <div class="pr-rv-head"><span class="pr-rv-ttl">Coming back</span><button type="button" class="pr-link" wire:click="goToStep(2)">Edit</button></div>
+                    @foreach($picks as $pk => $pick)
+                        @php $pg = $groups[$pk] ?? null; $sel = $options[$pick['replacement_product_id'] ?? 0] ?? null; @endphp
+                        @continue(!$pg)
+                        <div class="pr-sc-item" style="padding:6px 0">
+                            <span class="pr-row-ico" style="width:34px;height:34px;border-radius:9px;font-size:11px">{{ $initials($pg['name']) }}</span>
+                            <div style="flex:1;min-width:0">
+                                <div style="font-size:13px;font-weight:700;color:var(--text)">{{ $pg['name'] }}</div>
+                                <div class="pr-hint">{{ $pickText($pick) }}@if($pick['damaged'] > 0) · <span style="color:var(--red);font-weight:600">{{ $plural($pick['damaged'], 'piece', 'pieces') }} damaged</span>@else · <span style="color:var(--green);font-weight:600">good condition</span>@endif
+                                    @if($isExchange) · for <b style="color:var(--violet)">{{ $sel['name'] ?? '—' }}</b>@endif</div>
+                            </div>
+                            @if(!$isExchange)<span class="pr-rv-val">{{ number_format($totals['by_row'][$pk] ?? 0) }}</span>@endif
+                        </div>
+                    @endforeach
+                    <div class="pr-hint" style="margin-top:8px">Returned pieces wait under Damaged Goods for a decision: back in stock, sell as is, or dismiss.</div>
+                </div>
+
+                <div class="pr-rv">
+                    <div class="pr-rv-head"><span class="pr-rv-ttl">{{ $isExchange ? 'Hand-over' : 'Refund' }}</span><button type="button" class="pr-link" wire:click="goToStep(4)">Edit</button></div>
+                    @if($isExchange)
+                        <div class="pr-rv-line"><span>Given from</span><b>{{ $replacementSource === 'warehouse' && $this->shopWarehouse ? $this->shopWarehouse->name : 'This shop' }}</b></div>
+                        @if($replacementSource === 'warehouse' && $this->shopWarehouse)
+                            <div class="pr-rv-line"><span>Hand-over</span><b>{{ $fulfillmentMethod === 'transporter' ? 'Transporter' : 'Pickup at the warehouse' }}</b></div>
+                        @endif
+                    @else
+                        <div class="pr-rv-line"><span>Method</span><b>{{ $methodLabel }}</b></div>
+                        <div class="pr-rv-line"><span>Amount (estimate)</span><span class="pr-rv-val" style="color:var(--green)">{{ number_format($sumRefund) }} RWF</span></div>
+                    @endif
+                </div>
+
+                <div class="pr-rv" style="padding-bottom:0">
+                    <div class="pr-rv-head"><span class="pr-rv-ttl">Reason & customer</span><button type="button" class="pr-link" wire:click="goToStep(5)">Edit</button></div>
+                    <div class="pr-rv-line"><span>Reason</span><b>{{ $reasonLabel }}</b></div>
+                    <div class="pr-rv-line"><span>Customer</span><b>{{ trim($customerName) !== '' ? $customerName : 'Walk-in' }}{{ trim($customerPhone) !== '' ? ' · ' . $customerPhone : '' }}</b></div>
+                    @if(trim((string) $notes) !== '')
+                        <div class="pr-rv-line"><span>Notes</span><b style="font-weight:500">{{ $notes }}</b></div>
+                    @endif
                 </div>
             @endif
 
+                </div>
+            </div>
         </div>
 
         {{-- Summary (wide screens) --}}
         <div class="pr-side">
             <div class="pr-sc">
-                <div class="pr-sc-head">Summary</div>
+                <div class="pr-sc-top">
+                    <div class="pr-sc-lbl">{{ $isExchange ? 'Exchange' : 'Refund (estimate)' }}</div>
+                    <div class="pr-sc-big" style="color:{{ $isExchange ? 'var(--violet)' : ($sumRefund > 0 ? 'var(--green)' : 'var(--text-dim)') }}">
+                        @if($isExchange){{ number_format($sumPieces) }} <small>pieces</small>@else{{ number_format($sumRefund) }} <small>RWF</small>@endif
+                    </div>
+                </div>
                 <div class="pr-sc-body">
                     @if($totals['rows'] > 0)
-                        <div class="pr-d-row"><span class="pr-d-lbl">Products</span><span class="pr-d-val">{{ $totals['rows'] }}</span></div>
-                        <div class="pr-d-row"><span class="pr-d-lbl">Pieces coming back</span><span class="pr-d-val">{{ number_format($sumPieces) }}</span></div>
+                        <div class="pr-d-row"><span class="pr-d-lbl">Pieces coming back</span><span class="pr-d-val mono">{{ number_format($sumPieces) }}</span></div>
+                        <div class="pr-d-row"><span class="pr-d-lbl">In good condition</span><span class="pr-d-val mono" style="color:var(--green)">{{ number_format($totals['good']) }}</span></div>
                         @if($totals['damaged'] > 0)
-                            <div class="pr-d-row"><span class="pr-d-lbl">Damaged pieces</span><span class="pr-d-val" style="color:var(--red)">{{ number_format($totals['damaged']) }}</span></div>
+                            <div class="pr-d-row"><span class="pr-d-lbl">Damaged</span><span class="pr-d-val mono" style="color:var(--red)">{{ number_format($totals['damaged']) }}</span></div>
                         @endif
-                        @if($step > 3)
-                            <div class="pr-d-row"><span class="pr-d-lbl">Type</span><span class="pr-d-val">{{ $isExchange ? 'Exchange' : 'Refund · ' . $methodLabel }}</span></div>
+                        @if($step > 3 && !$isExchange)
+                            <div class="pr-d-row"><span class="pr-d-lbl">Paid back by</span><span class="pr-d-val">{{ $methodLabel }}</span></div>
                         @endif
-                        @if(!$isExchange && $sumRefund > 0)
-                            <div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border)">
-                                <div class="pr-d-lbl" style="font-size:11px">Refund (estimate)</div>
-                                <div class="pr-ref-amt">{{ number_format($sumRefund) }} <span style="font-size:13px;font-weight:500;color:var(--text-dim)">RWF</span></div>
-                            </div>
-                        @endif
+                        <div class="pr-sc-items">
+                            @foreach($picks as $pk => $pick)
+                                @php $pg = $groups[$pk] ?? null; @endphp
+                                @continue(!$pg)
+                                <div class="pr-sc-item">
+                                    <span class="pr-row-ico">{{ $initials($pg['name']) }}</span>
+                                    <div style="flex:1;min-width:0">
+                                        <div style="font-weight:700;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ $pg['name'] }}</div>
+                                        <div class="pr-hint">{{ $pickText($pick) }}</div>
+                                    </div>
+                                </div>
+                            @endforeach
+                        </div>
                         @if($this->holdNotice)
-                            <div class="pr-al amber" style="margin:12px 0 0">{{ $this->holdNotice }}</div>
+                            <div class="pr-al amber" style="margin:14px 0 0;font-size:12px">{!! $svg('warn', 14) !!}<span>{{ $this->holdNotice }}</span></div>
                         @endif
                     @else
-                        <div class="pr-hint" style="text-align:center;padding:16px 0">Choose what comes back to see the summary.</div>
+                        <div class="pr-empty" style="padding:18px 6px">
+                            <div class="pr-empty-ico">{!! $svg('box', 20) !!}</div>
+                            <div>Choose what comes back to see the summary.</div>
+                        </div>
                     @endif
                 </div>
             </div>
         </div>
     </div>
 
-    {{-- Bottom bar: where you are, the total, and the next move --}}
+    {{-- Floating action bar --}}
     <div class="pr-bar">
         <div class="pr-bar-info">
             @if($totals['rows'] > 0)
-                <div class="pr-bar-main">{{ $isExchange ? $plural($sumPieces, 'piece', 'pieces') : number_format($sumRefund) . ' RWF' }}</div>
-                <div class="pr-bar-sub">{{ $isExchange ? 'Exchange' : $plural($sumPieces, 'piece', 'pieces') . ' back' }}{{ $this->holdNotice ? ' · needs the owner' : '' }}</div>
+                <span class="pr-bar-ico" style="background:{{ $isExchange ? 'var(--violet-dim)' : 'var(--green-dim)' }};color:{{ $isExchange ? 'var(--violet)' : 'var(--green)' }}">{!! $svg($isExchange ? 'swap' : 'cash', 18) !!}</span>
+                <div style="min-width:0">
+                    <div class="pr-bar-main" style="color:{{ $isExchange ? 'var(--violet)' : 'var(--green)' }}">{{ $isExchange ? $plural($sumPieces, 'piece', 'pieces') : number_format($sumRefund) . ' RWF' }}</div>
+                    <div class="pr-bar-sub">{{ $isExchange ? 'Exchange' : $plural($sumPieces, 'piece', 'pieces') . ' back' }}{{ $this->holdNotice ? ' · needs the owner' : '' }}</div>
+                </div>
             @else
                 <div class="pr-bar-sub">{{ $step === 1 ? 'Choose a sale to start' : 'Nothing chosen yet' }}</div>
             @endif
         </div>
         <div class="pr-bar-btns">
             @if($step > 1)
-                <button type="button" class="pr-btn pr-btn-gh" wire:click="previousStep">Back</button>
+                <button type="button" class="pr-btn pr-btn-gh" wire:click="previousStep" aria-label="Back">{!! $svg('arrowl', 15) !!}<span class="pr-btn-back-txt">Back</span></button>
             @endif
             @if($step === 6)
                 <button type="button" class="pr-btn pr-btn-gr" wire:click="submitReturn" wire:loading.attr="disabled" wire:target="submitReturn">
-                    <span wire:loading.remove wire:target="submitReturn">{{ $this->holdNotice ? 'Send to the owner' : 'Confirm return' }}</span>
+                    <span wire:loading.remove wire:target="submitReturn" style="display:inline-flex;align-items:center;gap:7px">{!! $svg('tick', 15, 3) !!} {{ $this->holdNotice ? 'Send to the owner' : 'Confirm return' }}</span>
                     <span wire:loading wire:target="submitReturn" style="display:none">Saving…</span>
                 </button>
             @elseif($step > 1)
                 <button type="button" class="pr-btn pr-btn-pr" wire:click="nextStep" @disabled($step === 2 && count($picks) === 0)>
-                    Continue
-                    <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14m-7-7l7 7-7 7"/></svg>
+                    Continue<span class="pr-next-lbl">to {{ $steps[$step + 1][0] }}</span> {!! $svg('arrowr', 15, 2.5) !!}
                 </button>
             @endif
         </div>
