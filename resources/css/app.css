@@ -2813,13 +2813,19 @@ main,
     radial-gradient(farthest-side at 100% 50%, rgba(26,31,54,.14), transparent) right center / 10px 100% no-repeat scroll;
 }
 /* Freeze a table's first column while the rest scrolls (phones) */
+/* Frozen first column on phones — OPT-IN ONLY.
+   A frozen column is only worth it when it is narrow (an id, a status, a short code).
+   With names + SKUs (most of our tables) it ate half the screen and made sideways
+   scrolling hard, so plain `.m-sticky-first` no longer freezes anything: the table just
+   scrolls. Add `m-sticky-narrow` as well to freeze a column that is really narrow. */
 @media (max-width: 640px) {
-  .m-sticky-first th:first-child,
-  .m-sticky-first td:first-child {
+  .m-sticky-first.m-sticky-narrow th:first-child,
+  .m-sticky-first.m-sticky-narrow td:first-child {
     position: sticky; left: 0; z-index: 2; background: var(--surface);
     box-shadow: 1px 0 0 var(--border);
+    max-width: 30vw; overflow: hidden; text-overflow: ellipsis;
   }
-  .m-sticky-first tbody tr:hover td:first-child { background: var(--surface2); }
+  .m-sticky-first.m-sticky-narrow tbody tr:hover td:first-child { background: var(--surface2); }
 }
 
 /* ── One-line empty state ───────────────────────────────────────────────── */
