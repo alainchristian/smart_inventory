@@ -196,6 +196,7 @@ class NotificationBell extends Component
                 'icon' => 'box',
                 'color' => 'orange',
                 'route' => 'owner.returned-items',
+                'url'   => route('owner.returned-items', ['tab' => 'waiting']),
             ],
             [
                 'type' => 'critical_alert',

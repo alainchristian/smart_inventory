@@ -127,7 +127,7 @@
                 <div class="ui-kpi-sub">Pieces without a decision</div>
             </div>
         </div>
-        <div class="ui-kpi-val">{{ number_format($stats['waiting_pieces']) }}</div>
+        <div class="ui-kpi-val" @if($stats['waiting_pieces'] > 0) style="color:var(--red)" @endif>{{ number_format($stats['waiting_pieces']) }}</div>
         <div class="ui-kpi-divider"></div>
         <div class="ui-kpi-footer">
             <div class="ui-kpi-stat"><span class="ui-kpi-stat-v">{{ number_format($stats['waiting_value']) }}</span><span class="ui-kpi-stat-l">Value (RWF)</span></div>
@@ -175,8 +175,8 @@
 {{-- Filters --}}
 <div class="ri-bar">
     <div class="ri-tabs">
-        <button type="button" class="ri-tab {{ $tab === 'waiting' ? 'on' : '' }}" wire:click="$set('tab','waiting')">Waiting <b>{{ $stats['waiting'] }}</b></button>
-        <button type="button" class="ri-tab {{ $tab === 'follow' ? 'on' : '' }}" wire:click="$set('tab','follow')">Follow up @if($stats['follow'])<b>{{ $stats['follow'] }}</b>@endif</button>
+        <button type="button" class="ri-tab {{ $tab === 'waiting' ? 'on' : '' }}" wire:click="$set('tab','waiting')">Waiting <b style="{{ $stats['waiting'] > 0 ? 'color:var(--red)' : '' }}">{{ $stats['waiting'] }}</b></button>
+        <button type="button" class="ri-tab {{ $tab === 'follow' ? 'on' : '' }}" wire:click="$set('tab','follow')">Follow up @if($stats['follow'])<b style="color:var(--red)">{{ $stats['follow'] }}</b>@endif</button>
         <button type="button" class="ri-tab {{ $tab === 'decided' ? 'on' : '' }}" wire:click="$set('tab','decided')">Decided</button>
     </div>
     <div class="ri-field">

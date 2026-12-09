@@ -24,7 +24,7 @@ class ReturnedItems extends Component
     use WithPagination;
 
     #[Url]
-    public string $tab = 'waiting';          // waiting | follow (at repair, open supplier claims) | decided
+    public string $tab = 'decided';          // decided is the default; waiting | follow (at repair, open supplier claims) | decided
 
     #[Url(as: 'shop')]
     public string $shopFilter = 'all';
@@ -56,7 +56,7 @@ class ReturnedItems extends Component
         $u = auth()->user();
         abort_unless($u && ($u->isOwner() || $u->isAdmin() || $u->isShopManager()), 403);
         if (! in_array($this->tab, ['waiting', 'follow', 'decided'], true)) {
-            $this->tab = 'waiting';
+            $this->tab = 'decided';
         }
     }
 

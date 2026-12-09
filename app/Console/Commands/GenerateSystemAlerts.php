@@ -390,7 +390,7 @@ class GenerateSystemAlerts extends Command
                 'severity'     => AlertSeverity::WARNING,
                 'entity_type'  => \App\Models\Shop::class,
                 'entity_id'    => (int) $shopId,
-                'action_url'   => route('owner.returned-items', ['shop' => $shopId]),
+                'action_url'   => route('owner.returned-items', ['shop' => $shopId, 'tab' => 'waiting']),
                 'action_label' => 'Decide returned items',
             ]);
             $count++;

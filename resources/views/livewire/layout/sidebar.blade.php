@@ -170,7 +170,7 @@
                     </svg>
                     <span class="text-[14px] font-medium flex-1">{{ __('Returns') }}</span>
                     @if($this->returnedItemsCount > 0)
-                        <span class="text-[11px] font-bold px-1.5 py-0.5 rounded-full bg-[var(--amber-dim)] text-[var(--amber)]">{{ $this->returnedItemsCount }}</span>
+                        <span class="text-[11px] font-bold px-1.5 py-0.5 rounded-full bg-[var(--red-dim)] text-[var(--red)]">{{ $this->returnedItemsCount }}</span>
                     @endif
                 </a>
 
@@ -439,7 +439,7 @@
                     </svg>
                     <span class="text-[14px] font-medium flex-1">{{ __('Returns') }}</span>
                     @if($this->returnedItemsCount > 0)
-                        <span class="text-[11px] font-bold px-1.5 py-0.5 rounded-full bg-[var(--amber-dim)] text-[var(--amber)]">{{ $this->returnedItemsCount }}</span>
+                        <span class="text-[11px] font-bold px-1.5 py-0.5 rounded-full bg-[var(--red-dim)] text-[var(--red)]">{{ $this->returnedItemsCount }}</span>
                     @endif
                 </a>
 
@@ -768,7 +768,7 @@
                         </svg>
                         <span class="text-[14px] font-medium flex-1">{{ __('Returns') }}</span>
                         @if($this->returnedItemsCount > 0)
-                            <span class="text-[11px] font-bold px-1.5 py-0.5 rounded-full bg-[var(--amber-dim)] text-[var(--amber)]">{{ $this->returnedItemsCount }}</span>
+                            <span class="text-[11px] font-bold px-1.5 py-0.5 rounded-full bg-[var(--red-dim)] text-[var(--red)]">{{ $this->returnedItemsCount }}</span>
                         @endif
                     </a>
 

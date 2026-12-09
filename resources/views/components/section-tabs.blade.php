@@ -33,7 +33,7 @@
     text-decoration:none; border-bottom:2px solid transparent; margin-bottom:-1px; white-space:nowrap; }
 .stb a:hover { color:var(--text); }
 .stb a.on { color:var(--accent); border-bottom-color:var(--accent); }
-.stb-n { font-size:11px; font-weight:700; padding:1px 7px; border-radius:99px; background:var(--amber-dim); color:var(--amber); }
+.stb-n { font-size:11px; font-weight:700; padding:1px 7px; border-radius:99px; background:var(--red-dim); color:var(--red); }
 </style>
 @endonce
 <nav class="stb" aria-label="Section">

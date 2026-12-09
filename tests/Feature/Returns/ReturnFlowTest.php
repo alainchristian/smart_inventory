@@ -1217,7 +1217,7 @@ class ReturnFlowTest extends TestCase
     {
         $rec = $this->goodRecord($this->ret($this->sellDozen()));
 
-        Livewire::actingAs($this->seller)->test(\App\Livewire\Inventory\ReturnedItems::class)
+        Livewire::actingAs($this->seller)->test(\App\Livewire\Inventory\ReturnedItems::class)->set('tab', 'waiting')
             ->assertSee($this->plates->name)
             ->call('openDecide', $rec->id)
             ->assertSet('parts.recover', '12')
@@ -1241,7 +1241,7 @@ class ReturnFlowTest extends TestCase
             'role' => 'shop_manager', 'location_type' => 'shop', 'location_id' => $otherShop,
         ]);
 
-        Livewire::actingAs($other)->test(\App\Livewire\Inventory\ReturnedItems::class)
+        Livewire::actingAs($other)->test(\App\Livewire\Inventory\ReturnedItems::class)->set('tab', 'waiting')
             ->set('shopFilter', (string) $this->shopId)
             ->assertDontSee($this->plates->name);
         $this->expectException(\Illuminate\Database\Eloquent\ModelNotFoundException::class);
@@ -1456,5 +1456,16 @@ class ReturnFlowTest extends TestCase
             ->assertSet('balancer', 'recover')->assertSet('parts.recover', '12')
             ->assertSee('Takes the pieces left over')
             ->assertSeeHtml('edited(');
+    }
+
+    public function test_returned_items_opens_on_decided_and_waiting_shows_red(): void
+    {
+        $this->goodRecord($this->ret($this->sellDozen()));
+
+        Livewire::actingAs($this->seller)->test(\App\Livewire\Inventory\ReturnedItems::class)
+            ->assertSet('tab', 'decided')
+            ->assertSeeHtml('<b style="color:var(--red)">');
+        Livewire::actingAs($this->seller)->withQueryParams(['tab' => 'junk'])->test(\App\Livewire\Inventory\ReturnedItems::class)->assertSet('tab', 'decided');
+        Livewire::actingAs($this->seller)->withQueryParams(['tab' => 'waiting'])->test(\App\Livewire\Inventory\ReturnedItems::class)->assertSet('tab', 'waiting');
     }
 }
