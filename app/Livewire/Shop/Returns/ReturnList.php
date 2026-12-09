@@ -31,6 +31,9 @@ class ReturnList extends Component
     // Owner: reject with a reason
     public $rejectingId = null;
 
+    /** Sale opened from a return's "Sale" link (its details + that day's sales at the same shop). */
+    public ?int $saleViewId = null;
+
     // Exchange waiting at the warehouse: change delivery, or give it at the shop instead
     public ?int $handoverId = null;
     public string $handoverMode = '';          // change | shop
@@ -188,6 +191,24 @@ class ReturnList extends Component
         $this->rejectingId  = $returnId;
         $this->rejectReason = '';
         $this->resetErrorBag();
+    }
+
+    /** Which sales this screen may show: the manager's own shop only; the owner sees every shop. */
+    private function visibleSales()
+    {
+        return \App\Models\Sale::query()
+            ->when(! $this->isOwner, fn ($q) => $q->where('shop_id', $this->shopId));
+    }
+
+    public function openSale(int $saleId): void
+    {
+        abort_unless($this->visibleSales()->whereKey($saleId)->exists(), 403);
+        $this->saleViewId = $saleId;
+    }
+
+    public function closeSale(): void
+    {
+        $this->saleViewId = null;
     }
 
     public function cancelReject(): void
@@ -373,6 +394,7 @@ class ReturnList extends Component
             $term = '%' . addcslashes($this->search, '\\%_') . '%';
             $query->where(function ($q) use ($term) {
                 $q->where('return_number', 'ilike', $term)
+                  ->orWhereHas('sale', fn ($s) => $s->where('sale_number', 'ilike', $term))
                   ->orWhere('customer_name', 'ilike', $term)
                   ->orWhere('customer_phone', 'ilike', $term);
             });
@@ -383,7 +405,24 @@ class ReturnList extends Component
         // Get shops list for owner filter
         $shops = $this->isOwner ? Shop::orderBy('name')->get() : collect();
 
+        // The sale opened from a return, and every sale the same shop made that business day
+        $saleView = $daySales = null;
+        $saleReturns = collect();
+        $dayRefunds  = [];
+        if ($this->saleViewId) {
+            $saleView = $this->visibleSales()->with(['items.product', 'payments', 'soldBy', 'shop'])->find($this->saleViewId);
+            if ($saleView) {
+                $dayStart = local_time($saleView->sale_date)->startOfDay()->utc();
+                $daySales = \App\Models\Sale::where('shop_id', $saleView->shop_id)->whereNull('voided_at')
+                    ->whereBetween('sale_date', [$dayStart, $dayStart->copy()->addDay()])
+                    ->orderBy('sale_date')->limit(100)->get(['id', 'sale_number', 'sale_date', 'total', 'customer_name']);
+                $dayRefunds  = app(\App\Services\Returns\RefundFigures::class)->forSales($daySales->pluck('id')->all());
+                $saleReturns = ReturnModel::where('sale_id', $saleView->id)->with('items.product')->orderBy('processed_at')->get();
+            }
+        }
+
         return view('livewire.shop.returns.return-list', [
+            'saleView' => $saleView, 'daySales' => $daySales, 'dayRefunds' => $dayRefunds, 'saleReturns' => $saleReturns,
             'returns' => $returns,
             'kpiStats' => $this->getKpiStats(),
             'shops' => $shops,

@@ -83,6 +83,12 @@
 .rl-modal-btns { display:flex;gap:10px;margin-top:16px }
 .rl-modal-cancel { padding:11px 18px;background:transparent;border:1.5px solid var(--border);color:var(--text-sub);border-radius:10px;font-size:13px;font-weight:600;cursor:pointer;font-family:var(--font) }
 .rl-modal-red { flex:1;padding:11px;background:var(--red);color:#fff;border:none;border-radius:10px;font-size:13px;font-weight:700;cursor:pointer;font-family:var(--font) }
+.rl-sv { max-width:620px;max-height:88vh;overflow-y:auto }
+.rl-sv h4 { font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--text-dim);margin:16px 0 6px }
+.rl-sv-row { display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--border);font-size:13px;color:var(--text-sub) }
+.rl-sv-day { display:flex;justify-content:space-between;gap:10px;width:100%;padding:7px 8px;border:none;border-bottom:1px solid var(--border);background:transparent;font-size:13px;color:var(--text-sub);cursor:pointer;font-family:var(--font);text-align:left }
+.rl-sv-day:hover { background:var(--surface2) }
+.rl-sv-day.on { color:var(--accent);font-weight:700 }
 .rl-modal-red:disabled { opacity:.5;cursor:not-allowed }
 .rl-badge { display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:700;
             padding:3px 9px;border-radius:6px;white-space:nowrap }
@@ -581,7 +587,7 @@
                                                 @endif
                                                 @if($return->sale)
                                                     <div>Sale:
-                                                        <span style="color:var(--accent);font-weight:600">{{ $return->sale->sale_number }}</span>
+                                                        <a href="#" wire:click.prevent.stop="openSale({{ $return->sale->id }})" style="color:var(--accent);font-weight:600;text-decoration:underline">{{ $return->sale->sale_number }}</a>
                                                     </div>
                                                 @endif
                                                 <div>Processed by:
@@ -701,6 +707,52 @@
     @endif
 
 </div>{{-- end table card --}}
+
+@if($saleView)
+    <div class="rl-modal-bg" wire:key="sale-view" wire:click.self="closeSale">
+        <div class="rl-modal rl-sv">
+            <div class="rl-modal-ttl">{{ $saleView->sale_number }}</div>
+            <div class="rl-modal-sub">
+                {{ $saleView->shop->name ?? '' }} · {{ local_time($saleView->sale_date)->format('d M Y, H:i') }}
+                · {{ number_format($saleView->total) }} RWF
+                @if($saleView->customer_name) · {{ $saleView->customer_name }} @endif
+                @if($saleView->soldBy) · sold by {{ $saleView->soldBy->name }} @endif
+            </div>
+
+            <h4>Items sold</h4>
+            @foreach($saleView->groupedItems() as $line)
+                <div class="rl-sv-row">
+                    <span>{{ $line['product_name'] }} <span style="color:var(--text-dim)">· {{ $line['qty_label'] }}</span></span>
+                    <span style="color:var(--text);font-weight:600">{{ number_format($line['line_total']) }} RWF</span>
+                </div>
+            @endforeach
+
+            @if($saleReturns->isNotEmpty())
+                <h4>Returned from this sale</h4>
+                @foreach($saleReturns as $sr)
+                    <div class="rl-sv-row" style="flex-direction:column;gap:2px">
+                        <span><strong style="color:var(--text)">{{ $sr->return_number }}</strong> · {{ $sr->is_exchange ? 'Exchange' : 'Refund' }}
+                            @if(! $sr->is_exchange && $sr->effects_applied_at) · {{ number_format($sr->refund_amount) }} RWF @elseif($sr->isHeld()) · waiting for approval @endif</span>
+                        <span style="color:var(--text-dim)">
+                            @foreach($sr->items as $it){{ $loop->first ? '' : ', ' }}{{ $it->product->name ?? '—' }} ×{{ $it->quantity_returned }}@endforeach
+                        </span>
+                    </div>
+                @endforeach
+            @endif
+
+            <h4>Sales at {{ $saleView->shop->name ?? 'this shop' }} on {{ local_time($saleView->sale_date)->format('d M Y') }} ({{ $daySales->count() }})</h4>
+            @foreach($daySales as $ds)
+                <button type="button" class="rl-sv-day {{ $ds->id === $saleView->id ? 'on' : '' }}" wire:click="openSale({{ $ds->id }})" wire:key="ds-{{ $ds->id }}">
+                    <span>{{ $ds->sale_number }} · {{ local_time($ds->sale_date)->format('H:i') }}@if($ds->customer_name) · {{ $ds->customer_name }}@endif
+                        @if(($dayRefunds[$ds->id]['amount'] ?? 0) > 0) <span style="color:var(--amber)">· returned</span>@endif</span>
+                    <span>{{ number_format($ds->total) }} RWF</span>
+                </button>
+            @endforeach
+
+            <div class="rl-modal-btns"><button type="button" class="rl-modal-cancel" wire:click="closeSale">Close</button></div>
+        </div>
+    </div>
+@endif
 
 @if($rejectingId)
     <div class="rl-modal-bg" wire:key="reject-modal" wire:click.self="cancelReject">
