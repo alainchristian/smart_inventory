@@ -149,8 +149,8 @@
 
                 <a href="{{ route('owner.boxes.index') }}" wire:navigate
                    class="flex items-center gap-3 px-3 py-2 rounded-lg transition-all relative
-                          {{ request()->routeIs('owner.boxes.*') ? 'bg-[var(--accent-glow)] text-[var(--accent)]' : 'text-[var(--text-sub)] hover:bg-[var(--surface2)] hover:text-[var(--text)]' }}">
-                    @if(request()->routeIs('owner.boxes.*'))
+                          {{ request()->routeIs('owner.boxes.*', 'owner.loose-boxes') ? 'bg-[var(--accent-glow)] text-[var(--accent)]' : 'text-[var(--text-sub)] hover:bg-[var(--surface2)] hover:text-[var(--text)]' }}">
+                    @if(request()->routeIs('owner.boxes.*', 'owner.loose-boxes'))
                         <div class="absolute left-0 top-0 bottom-0 w-0.5 bg-[var(--accent)] rounded-r"></div>
                     @endif
                     <svg class="w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
@@ -159,28 +159,16 @@
                     <span class="text-[14px] font-medium">{{ __('All Boxes') }}</span>
                 </a>
 
-                <a href="{{ route('owner.loose-boxes') }}" wire:navigate
+                <a href="{{ route('owner.returns.index') }}" wire:navigate
                    class="flex items-center gap-3 px-3 py-2 rounded-lg transition-all relative
-                          {{ request()->routeIs('owner.loose-boxes') ? 'bg-[var(--accent-glow)] text-[var(--accent)]' : 'text-[var(--text-sub)] hover:bg-[var(--surface2)] hover:text-[var(--text)]' }}">
-                    @if(request()->routeIs('owner.loose-boxes'))
-                        <div class="absolute left-0 top-0 bottom-0 w-0.5 bg-[var(--accent)] rounded-r"></div>
-                    @endif
-                    <svg class="w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M7 7h.01M7 3h5a1.99 1.99 0 011.41.59l7 7a2 2 0 010 2.82l-5 5a2 2 0 01-2.82 0l-7-7A2 2 0 013 12V7a4 4 0 014-4z"/>
-                    </svg>
-                    <span class="text-[14px] font-medium">{{ __('Loose Boxes') }}</span>
-                </a>
-
-                <a href="{{ route('owner.returned-items') }}" wire:navigate
-                   class="flex items-center gap-3 px-3 py-2 rounded-lg transition-all relative
-                          {{ request()->routeIs('owner.returned-items') ? 'bg-[var(--accent-glow)] text-[var(--accent)]' : 'text-[var(--text-sub)] hover:bg-[var(--surface2)] hover:text-[var(--text)]' }}">
-                    @if(request()->routeIs('owner.returned-items'))
+                          {{ request()->routeIs('owner.returns.*', 'owner.returned-items') ? 'bg-[var(--accent-glow)] text-[var(--accent)]' : 'text-[var(--text-sub)] hover:bg-[var(--surface2)] hover:text-[var(--text)]' }}">
+                    @if(request()->routeIs('owner.returns.*', 'owner.returned-items'))
                         <div class="absolute left-0 top-0 bottom-0 w-0.5 bg-[var(--accent)] rounded-r"></div>
                     @endif
                     <svg class="w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M16 15v-1a4 4 0 00-4-4H8m0 0l3 3m-3-3l3-3m9 14V5a2 2 0 00-2-2H6a2 2 0 00-2 2v16l4-2 4 2 4-2 4 2z"/>
                     </svg>
-                    <span class="text-[14px] font-medium flex-1">{{ __('Returned Items') }}</span>
+                    <span class="text-[14px] font-medium flex-1">{{ __('Returns') }}</span>
                     @if($this->returnedItemsCount > 0)
                         <span class="text-[11px] font-bold px-1.5 py-0.5 rounded-full bg-[var(--amber-dim)] text-[var(--amber)]">{{ $this->returnedItemsCount }}</span>
                     @endif
@@ -430,8 +418,8 @@
 
                 <a href="{{ route('owner.boxes.index') }}" wire:navigate
                    class="flex items-center gap-3 px-3 py-2 rounded-lg transition-all relative
-                          {{ request()->routeIs('owner.boxes.*') ? 'bg-[var(--accent-glow)] text-[var(--accent)]' : 'text-[var(--text-sub)] hover:bg-[var(--surface2)] hover:text-[var(--text)]' }}">
-                    @if(request()->routeIs('owner.boxes.*'))
+                          {{ request()->routeIs('owner.boxes.*', 'owner.loose-boxes') ? 'bg-[var(--accent-glow)] text-[var(--accent)]' : 'text-[var(--text-sub)] hover:bg-[var(--surface2)] hover:text-[var(--text)]' }}">
+                    @if(request()->routeIs('owner.boxes.*', 'owner.loose-boxes'))
                         <div class="absolute left-0 top-0 bottom-0 w-0.5 bg-[var(--accent)] rounded-r"></div>
                     @endif
                     <svg class="w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
@@ -440,28 +428,16 @@
                     <span class="text-[14px] font-medium">{{ __('All Boxes') }}</span>
                 </a>
 
-                <a href="{{ route('owner.loose-boxes') }}" wire:navigate
+                <a href="{{ route('owner.returns.index') }}" wire:navigate
                    class="flex items-center gap-3 px-3 py-2 rounded-lg transition-all relative
-                          {{ request()->routeIs('owner.loose-boxes') ? 'bg-[var(--accent-glow)] text-[var(--accent)]' : 'text-[var(--text-sub)] hover:bg-[var(--surface2)] hover:text-[var(--text)]' }}">
-                    @if(request()->routeIs('owner.loose-boxes'))
-                        <div class="absolute left-0 top-0 bottom-0 w-0.5 bg-[var(--accent)] rounded-r"></div>
-                    @endif
-                    <svg class="w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M7 7h.01M7 3h5a1.99 1.99 0 011.41.59l7 7a2 2 0 010 2.82l-5 5a2 2 0 01-2.82 0l-7-7A2 2 0 013 12V7a4 4 0 014-4z"/>
-                    </svg>
-                    <span class="text-[14px] font-medium">{{ __('Loose Boxes') }}</span>
-                </a>
-
-                <a href="{{ route('owner.returned-items') }}" wire:navigate
-                   class="flex items-center gap-3 px-3 py-2 rounded-lg transition-all relative
-                          {{ request()->routeIs('owner.returned-items') ? 'bg-[var(--accent-glow)] text-[var(--accent)]' : 'text-[var(--text-sub)] hover:bg-[var(--surface2)] hover:text-[var(--text)]' }}">
-                    @if(request()->routeIs('owner.returned-items'))
+                          {{ request()->routeIs('owner.returns.*', 'owner.returned-items') ? 'bg-[var(--accent-glow)] text-[var(--accent)]' : 'text-[var(--text-sub)] hover:bg-[var(--surface2)] hover:text-[var(--text)]' }}">
+                    @if(request()->routeIs('owner.returns.*', 'owner.returned-items'))
                         <div class="absolute left-0 top-0 bottom-0 w-0.5 bg-[var(--accent)] rounded-r"></div>
                     @endif
                     <svg class="w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M16 15v-1a4 4 0 00-4-4H8m0 0l3 3m-3-3l3-3m9 14V5a2 2 0 00-2-2H6a2 2 0 00-2 2v16l4-2 4 2 4-2 4 2z"/>
                     </svg>
-                    <span class="text-[14px] font-medium flex-1">{{ __('Returned Items') }}</span>
+                    <span class="text-[14px] font-medium flex-1">{{ __('Returns') }}</span>
                     @if($this->returnedItemsCount > 0)
                         <span class="text-[11px] font-bold px-1.5 py-0.5 rounded-full bg-[var(--amber-dim)] text-[var(--amber)]">{{ $this->returnedItemsCount }}</span>
                     @endif
@@ -729,41 +705,14 @@
                 <div class="space-y-1">
                     <a href="{{ route('shop.inventory.stock') }}" wire:navigate.reload
                        class="flex items-center gap-3 px-3 py-2 rounded-lg transition-all relative
-                              {{ request()->routeIs('shop.inventory.*') ? 'bg-[var(--accent-glow)] text-[var(--accent)]' : 'text-[var(--text-sub)] hover:bg-[var(--surface2)] hover:text-[var(--text)]' }}">
-                        @if(request()->routeIs('shop.inventory.*'))
+                              {{ request()->routeIs('shop.inventory.*', 'shop.loose-boxes') ? 'bg-[var(--accent-glow)] text-[var(--accent)]' : 'text-[var(--text-sub)] hover:bg-[var(--surface2)] hover:text-[var(--text)]' }}">
+                        @if(request()->routeIs('shop.inventory.*', 'shop.loose-boxes'))
                             <div class="absolute left-0 top-0 bottom-0 w-0.5 bg-[var(--accent)] rounded-r"></div>
                         @endif
                         <svg class="w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
                             <path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/>
                         </svg>
                         <span class="text-[14px] font-medium">{{ __('Shop Stock') }}</span>
-                    </a>
-
-                    <a href="{{ route('shop.loose-boxes') }}" wire:navigate
-                       class="flex items-center gap-3 px-3 py-2 rounded-lg transition-all relative
-                              {{ request()->routeIs('shop.loose-boxes') ? 'bg-[var(--accent-glow)] text-[var(--accent)]' : 'text-[var(--text-sub)] hover:bg-[var(--surface2)] hover:text-[var(--text)]' }}">
-                        @if(request()->routeIs('shop.loose-boxes'))
-                            <div class="absolute left-0 top-0 bottom-0 w-0.5 bg-[var(--accent)] rounded-r"></div>
-                        @endif
-                        <svg class="w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M7 7h.01M7 3h5a1.99 1.99 0 011.41.59l7 7a2 2 0 010 2.82l-5 5a2 2 0 01-2.82 0l-7-7A2 2 0 013 12V7a4 4 0 014-4z"/>
-                        </svg>
-                        <span class="text-[14px] font-medium">{{ __('Loose Boxes') }}</span>
-                    </a>
-
-                    <a href="{{ route('shop.returned-items') }}" wire:navigate
-                       class="flex items-center gap-3 px-3 py-2 rounded-lg transition-all relative
-                              {{ request()->routeIs('shop.returned-items') ? 'bg-[var(--accent-glow)] text-[var(--accent)]' : 'text-[var(--text-sub)] hover:bg-[var(--surface2)] hover:text-[var(--text)]' }}">
-                        @if(request()->routeIs('shop.returned-items'))
-                            <div class="absolute left-0 top-0 bottom-0 w-0.5 bg-[var(--accent)] rounded-r"></div>
-                        @endif
-                        <svg class="w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M16 15v-1a4 4 0 00-4-4H8m0 0l3 3m-3-3l3-3m9 14V5a2 2 0 00-2-2H6a2 2 0 00-2 2v16l4-2 4 2 4-2 4 2z"/>
-                        </svg>
-                        <span class="text-[14px] font-medium flex-1">{{ __('Returned Items') }}</span>
-                        @if($this->returnedItemsCount > 0)
-                            <span class="text-[11px] font-bold px-1.5 py-0.5 rounded-full bg-[var(--amber-dim)] text-[var(--amber)]">{{ $this->returnedItemsCount }}</span>
-                        @endif
                     </a>
 
                     <a href="{{ route('shop.transfers.index') }}" wire:navigate.reload
@@ -810,14 +759,17 @@
                 <div class="space-y-1">
                     <a href="{{ route('shop.returns.index') }}" wire:navigate.reload
                        class="flex items-center gap-3 px-3 py-2 rounded-lg transition-all relative
-                              {{ request()->routeIs('shop.returns.*') ? 'bg-[var(--accent-glow)] text-[var(--accent)]' : 'text-[var(--text-sub)] hover:bg-[var(--surface2)] hover:text-[var(--text)]' }}">
-                        @if(request()->routeIs('shop.returns.*'))
+                              {{ request()->routeIs('shop.returns.*', 'shop.returned-items') ? 'bg-[var(--accent-glow)] text-[var(--accent)]' : 'text-[var(--text-sub)] hover:bg-[var(--surface2)] hover:text-[var(--text)]' }}">
+                        @if(request()->routeIs('shop.returns.*', 'shop.returned-items'))
                             <div class="absolute left-0 top-0 bottom-0 w-0.5 bg-[var(--accent)] rounded-r"></div>
                         @endif
                         <svg class="w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
                             <path stroke-linecap="round" stroke-linejoin="round" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6"/>
                         </svg>
-                        <span class="text-[14px] font-medium">{{ __('Returns') }}</span>
+                        <span class="text-[14px] font-medium flex-1">{{ __('Returns') }}</span>
+                        @if($this->returnedItemsCount > 0)
+                            <span class="text-[11px] font-bold px-1.5 py-0.5 rounded-full bg-[var(--amber-dim)] text-[var(--amber)]">{{ $this->returnedItemsCount }}</span>
+                        @endif
                     </a>
 
                     <a href="{{ route('shop.damaged-goods.index') }}" wire:navigate
