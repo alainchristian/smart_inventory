@@ -1264,7 +1264,7 @@ class ReturnFlowTest extends TestCase
         $this->assertSame(3000, (int) $manual->first()->estimated_loss);
 
         Livewire::actingAs($this->owner)->test(\App\Livewire\Shop\DamagedGoods\DamagedGoodsList::class)
-            ->assertSee('Open Returned Items')
+            ->assertSee('for a decision')
             ->assertViewHas('damagedGoods', fn ($p) => collect($p->items())->every(fn ($d) => $d->source_type !== 'return'));
     }
 

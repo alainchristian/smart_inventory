@@ -194,12 +194,10 @@
     </div>
 </div>
 
-@if(! auth()->user()->isWarehouseManager())
+@if(! auth()->user()->isWarehouseManager() && $returnedWaiting > 0)
     <a href="{{ route($isOwner ? 'owner.returned-items' : 'shop.returned-items', ['tab' => 'waiting']) }}" wire:navigate
-       style="display:flex;align-items:center;gap:10px;padding:12px 16px;border-radius:12px;background:var(--accent-dim);color:var(--accent);text-decoration:none;margin-bottom:18px;font-size:13px;font-weight:600">
-        <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16 15v-1a4 4 0 00-4-4H8m0 0l3 3m-3-3l3-3m9 14V5a2 2 0 00-2-2H6a2 2 0 00-2 2v16l4-2 4 2 4-2 4 2z"/></svg>
-        <span style="flex:1">@if($returnedWaiting > 0){{ $returnedWaiting }} returned {{ $returnedWaiting === 1 ? 'product is' : 'products are' }} waiting for a decision. @endif Pieces customers bring back (good or damaged), and what was decided for them, are on the Returned Items page. This page lists damage found in stock and on transfers.</span>
-        <span style="font-weight:700">Open Returned Items →</span>
+       style="display:inline-flex;align-items:center;gap:6px;margin-bottom:16px;font-size:13px;font-weight:600;color:var(--accent);text-decoration:none">
+        {{ $returnedWaiting }} returned {{ $returnedWaiting === 1 ? 'product waits' : 'products wait' }} for a decision →
     </a>
 @endif
 
@@ -773,11 +771,6 @@
                               placeholder="Describe how the damage occurred…"
                               class="dg-textarea"></textarea>
                     @error('recordDescription') <div class="dg-err">{{ $message }}</div> @enderror
-                </div>
-
-                <div style="font-size:12px;color:var(--text-dim);padding:10px 12px;border-radius:8px;background:var(--border);display:flex;gap:8px;align-items:flex-start">
-                    <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" style="flex-shrink:0;margin-top:1px"><path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-                    The record will be created as <strong>Pending</strong>. Use the Decide button in the list to set the final disposition.
                 </div>
 
             </div>
