@@ -693,48 +693,56 @@
 
             <div class="dg-modal-bd">
 
-                {{-- Owner: pick a shop --}}
+                {{-- Owner: pick where it happened (shop or warehouse) --}}
                 @if($isOwner)
                     <div class="dg-form-row">
-                        <div class="dg-form-lbl">Shop Location <span style="color:var(--red)">*</span></div>
-                        <select wire:model="recordLocationId" class="dg-form-inp">
-                            <option value="">Select shop…</option>
-                            @foreach($shops as $sh)
-                                <option value="{{ $sh->id }}">{{ $sh->name }}</option>
-                            @endforeach
+                        <div class="dg-form-lbl">Where <span style="color:var(--red)">*</span></div>
+                        <select wire:model.live="recordLocationId" class="dg-form-inp">
+                            <option value="">Choose a shop or warehouse…</option>
+                            <optgroup label="Shops">
+                                @foreach($shops as $sh)
+                                    <option value="shop:{{ $sh->id }}">{{ $sh->name }}</option>
+                                @endforeach
+                            </optgroup>
+                            <optgroup label="Warehouses">
+                                @foreach($recordWarehouses as $wh)
+                                    <option value="warehouse:{{ $wh->id }}">{{ $wh->name }}</option>
+                                @endforeach
+                            </optgroup>
                         </select>
                         @error('recordLocationId') <div class="dg-err">{{ $message }}</div> @enderror
                     </div>
                 @endif
 
-                {{-- Product search --}}
-                <div class="dg-form-row" style="position:relative">
+                {{-- Product: opens on click with what is in stock here --}}
+                <div class="dg-form-row" style="position:relative" @click.outside="$wire.closeProductList()">
                     <div class="dg-form-lbl">Product <span style="color:var(--red)">*</span></div>
                     <input type="text"
                            wire:model.live.debounce.250ms="recordProductSearch"
-                           wire:input="searchRecordProduct"
-                           placeholder="Type product name or SKU…"
+                           x-on:focus="$wire.searchRecordProduct()"
+                           x-on:click="$wire.searchRecordProduct()"
+                           placeholder="{{ $isOwner && ! $recordLocationId ? 'Choose where first' : 'Click to see what is in stock' }}"
                            class="dg-form-inp"
+                           @disabled($isOwner && ! $recordLocationId)
                            autocomplete="off">
-                    @if($showProductDropdown && count($recordProductResults) > 0)
-                        <div class="dg-dd">
-                            @foreach($recordProductResults as $pr)
-                                <div class="dg-dd-item" wire:click="selectRecordProduct({{ $pr['id'] }}, '{{ addslashes($pr['name']) }}')">
-                                    <div style="font-weight:600">{{ $pr['name'] }}</div>
+                    @if($showProductDropdown)
+                        <div class="dg-dd" style="max-height:260px;overflow-y:auto">
+                            @forelse($recordProductResults as $pr)
+                                <div class="dg-dd-item" wire:key="rp-{{ $pr['id'] }}" wire:click="selectRecordProduct({{ $pr['id'] }}, @js($pr['name']))">
+                                    <div style="display:flex;justify-content:space-between;gap:10px">
+                                        <span style="font-weight:600">{{ $pr['name'] }}</span>
+                                        <span style="font-family:var(--mono);font-size:11px;color:var(--text-dim);white-space:nowrap">{{ number_format($pr['pieces']) }} in stock</span>
+                                    </div>
                                     @if($pr['sku'])
                                         <div class="dg-dd-sku">{{ $pr['sku'] }}</div>
                                     @endif
                                 </div>
-                            @endforeach
+                            @empty
+                                <div class="dg-dd-item" style="color:var(--text-dim);cursor:default">Nothing in stock here{{ trim($recordProductSearch) !== '' ? ' matches “' . $recordProductSearch . '”' : '' }}.</div>
+                            @endforelse
                         </div>
                     @endif
                     @error('recordProductId') <div class="dg-err">{{ $message }}</div> @enderror
-                    @if($recordProductId)
-                        <div style="margin-top:5px;font-size:12px;color:var(--green);display:flex;align-items:center;gap:4px">
-                            <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
-                            Product selected
-                        </div>
-                    @endif
                 </div>
 
                 {{-- What happened --}}
@@ -749,17 +757,16 @@
                     @error('recordCause') <div class="dg-err">{{ $message }}</div> @enderror
                 </div>
 
-                {{-- Quantity + Estimated Loss --}}
+                {{-- Quantity + the loss, worked out --}}
                 <div class="dg-form-2col">
                     <div class="dg-form-row">
                         <div class="dg-form-lbl">Quantity Damaged <span style="color:var(--red)">*</span></div>
-                        <x-number-input wire:model="recordQuantity" placeholder="0" class="dg-form-inp" />
+                        <x-number-input wire:model.live.debounce.300ms="recordQuantity" placeholder="0" class="dg-form-inp" />
                         @error('recordQuantity') <div class="dg-err">{{ $message }}</div> @enderror
                     </div>
                     <div class="dg-form-row">
-                        <div class="dg-form-lbl">Estimated Loss (RWF) <span style="color:var(--red)">*</span></div>
-                        <x-money-input wire:model="recordEstimatedLoss" placeholder="0" class="dg-form-inp" />
-                        @error('recordEstimatedLoss') <div class="dg-err">{{ $message }}</div> @enderror
+                        <div class="dg-form-lbl">Estimated Loss (RWF)</div>
+                        <div class="dg-form-inp" style="display:flex;align-items:center;justify-content:flex-end;font-family:var(--mono);font-weight:700;background:var(--surface2)">{{ number_format($this->recordEstimate) }}</div>
                     </div>
                 </div>
 

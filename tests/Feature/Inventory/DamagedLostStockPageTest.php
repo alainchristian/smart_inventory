@@ -47,6 +47,13 @@ class DamagedLostStockPageTest extends TestCase
         ]);
     }
 
+    private function stock(string $type, int $id, int $pieces = 10): void
+    {
+        DB::table('boxes')->insert(['product_id' => $this->product->id, 'box_code' => 'B' . uniqid(), 'items_total' => 10, 'items_remaining' => $pieces,
+            'status' => $pieces >= 10 ? 'full' : 'partial', 'location_type' => $type, 'location_id' => $id,
+            'received_by' => $this->manager->id, 'received_at' => '2026-01-01', 'created_at' => now(), 'updated_at' => now()]);
+    }
+
     private function record(string $source, ?string $cause = null, array $extra = []): DamagedGood
     {
         return DamagedGood::create($extra + [
@@ -119,10 +126,11 @@ class DamagedLostStockPageTest extends TestCase
 
     public function test_recording_damage_keeps_the_cause_and_does_not_mix_causes(): void
     {
+        $this->stock('shop', $this->shopId);
         $c = Livewire::actingAs($this->manager)->test(DamagedGoodsList::class);
         foreach (['broken', 'expired'] as $cause) {
             $c->call('openRecordForm')->set('recordProductId', $this->product->id)->set('recordQuantity', '2')
-                ->set('recordEstimatedLoss', '10000')->set('recordCause', $cause)->call('saveRecord')->assertHasNoErrors();
+                ->set('recordCause', $cause)->call('saveRecord')->assertHasNoErrors();
         }
         $this->assertEqualsCanonicalizing(['broken', 'expired'],
             DamagedGood::where('location_id', $this->shopId)->where('source_type', 'manual')->pluck('damage_cause')->all());
@@ -133,5 +141,53 @@ class DamagedLostStockPageTest extends TestCase
         $this->record('return');
 
         Livewire::actingAs($this->manager)->test(DamagedGoodsList::class)->assertDontSee('1 record');
+    }
+
+    public function test_the_loss_is_worked_out_from_the_product_and_quantity(): void
+    {
+        $this->stock('shop', $this->shopId);
+
+        $c = Livewire::actingAs($this->manager)->test(DamagedGoodsList::class)->call('openRecordForm')
+            ->set('recordProductId', $this->product->id)->set('recordQuantity', '4');
+        $this->assertSame(20000, $c->instance()->recordEstimate);       // 4 x 5,000 selling price
+        $c->set('recordQuantity', '7');
+        $this->assertSame(35000, $c->instance()->recordEstimate);
+
+        $c->call('saveRecord')->assertHasNoErrors();
+        $this->assertSame(35000, (int) DamagedGood::where('source_type', 'manual')->where('location_id', $this->shopId)->value('estimated_loss'));
+    }
+
+    public function test_clicking_the_product_field_lists_only_what_is_in_stock_here(): void
+    {
+        $this->stock('shop', $this->shopId, 6);
+        $other = Product::forceCreate(['sku' => 'Z' . uniqid(), 'name' => 'Not stocked here', 'items_per_box' => 10, 'category_id' => $this->product->category_id,
+            'purchase_price' => 1, 'selling_price' => 2, 'box_selling_price' => 20, 'is_active' => true, 'low_stock_threshold' => 1, 'reorder_point' => 2]);
+
+        $c = Livewire::actingAs($this->manager)->test(DamagedGoodsList::class)->call('openRecordForm')->call('searchRecordProduct');
+        $c->assertSet('showProductDropdown', true)->assertSee('6 in stock')->assertDontSee($other->name);
+        $c->set('recordProductSearch', 'zzzz-nothing')->assertSee('Nothing in stock here');
+
+        // a product that is not held here cannot be recorded
+        $c->set('recordProductId', $other->id)->set('recordQuantity', '1')->call('saveRecord')->assertHasErrors('recordProductId');
+    }
+
+    public function test_the_warehouse_records_its_own_damage_and_the_owner_can_pick_a_warehouse(): void
+    {
+        $wh = (int) DB::table('shops')->where('id', $this->shopId)->value('default_warehouse_id');
+        $this->stock('warehouse', $wh);
+        $whMgr = User::forceCreate(['name' => 'WM', 'email' => 'wm' . uniqid() . '@example.test', 'password' => 'x', 'is_active' => true,
+            'must_change_password' => false, 'role' => 'warehouse_manager', 'location_type' => 'warehouse', 'location_id' => $wh]);
+
+        $this->actingAs($whMgr)->get(route('warehouse.damaged-goods.index'))->assertOk()->assertSee('Damaged &amp; Lost Stock', false);
+
+        Livewire::actingAs($whMgr)->test(DamagedGoodsList::class)->call('openRecordForm')
+            ->set('recordProductId', $this->product->id)->set('recordQuantity', '2')->call('saveRecord')->assertHasNoErrors();
+        $rec = DamagedGood::where('location_type', 'warehouse')->where('location_id', $wh)->first();
+        $this->assertNotNull($rec);
+        $this->assertSame(10000, (int) $rec->estimated_loss);
+
+        // the owner picks the warehouse from the same list
+        Livewire::actingAs($this->owner)->test(DamagedGoodsList::class)->call('openRecordForm')
+            ->set('recordLocationId', "warehouse:$wh")->call('searchRecordProduct')->assertSee('10 in stock');
     }
 }

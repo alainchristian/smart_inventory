@@ -274,6 +274,9 @@ Route::middleware(['auth', CheckRole::class . ':warehouse_manager,owner', CheckL
         Route::get('/stock-returns', function () {
             return view('warehouse.stock-returns');
         })->name('stock-returns');
+
+        // Damaged & lost stock at the warehouse
+        Route::get('/damaged-goods', function () { return view('warehouse.damaged-goods.index'); })->name('damaged-goods.index');
     });
 
 // Shop Manager routes - Allow shop managers and owners

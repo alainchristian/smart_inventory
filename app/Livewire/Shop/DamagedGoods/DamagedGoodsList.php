@@ -55,7 +55,6 @@ class DamagedGoodsList extends Component
     public array  $recordProductResults = [];
     public bool   $showProductDropdown  = false;
     public string $recordQuantity       = '';
-    public string $recordEstimatedLoss  = '';
     public string $recordDescription    = '';
     public string $recordLocationId     = ''; // for owner: selected location
     public string $recordCause          = 'broken';
@@ -72,11 +71,12 @@ class DamagedGoodsList extends Component
     public function mount(): void
     {
         $shopId = auth()->user()->location_id;
-        if (!$this->checkSession($shopId)) {
+        $user = auth()->user();
+
+        // The open-register gate is a shop thing: warehouse staff record damage without one
+        if (! $user->isWarehouseManager() && ! $this->checkSession($shopId)) {
             return;
         }
-
-        $user = auth()->user();
 
         if (!$user->isShopManager() && !$user->isOwner() && !$user->isWarehouseManager()) {
             abort(403, 'You do not have permission to access damaged goods.');
@@ -287,28 +287,73 @@ class DamagedGoodsList extends Component
         $this->recordProductResults = [];
         $this->showProductDropdown  = false;
         $this->recordQuantity       = '';
-        $this->recordEstimatedLoss  = '';
         $this->recordDescription    = '';
         $this->recordLocationId     = '';
         $this->recordCause          = 'broken';
     }
 
-    public function searchRecordProduct(): void
+    /** Where this damage is being recorded: [type, id] (owner picks one; managers use their own). */
+    protected function recordPlace(): ?array
     {
-        if (strlen($this->recordProductSearch) < 2) {
-            $this->recordProductResults = [];
-            $this->showProductDropdown  = false;
-            return;
+        if (! $this->isOwner) {
+            return $this->locationType && $this->locationId ? [LocationType::from($this->locationType), (int) $this->locationId] : null;
+        }
+        if (preg_match('/^(shop|warehouse):(\d+)$/', $this->recordLocationId, $m)) {
+            return [LocationType::from($m[1]), (int) $m[2]];
         }
 
-        $this->recordProductResults = Product::where('name', 'ilike', '%' . $this->recordProductSearch . '%')
-            ->orWhere('sku', 'ilike', '%' . $this->recordProductSearch . '%')
-            ->limit(8)
-            ->get(['id', 'name', 'sku'])
-            ->map(fn($p) => ['id' => $p->id, 'name' => $p->name, 'sku' => $p->sku ?? ''])
-            ->toArray();
+        return null;
+    }
 
-        $this->showProductDropdown = count($this->recordProductResults) > 0;
+    /** Products that are in stock at that place (sealed or opened boxes), with how many pieces. */
+    protected function productsInStock(string $term = '', int $limit = 40)
+    {
+        $place = $this->recordPlace();
+        if (! $place) {
+            return collect();
+        }
+        $stock = \App\Models\Box::query()
+            ->where('location_type', $place[0])->where('location_id', $place[1])
+            ->whereIn('status', ['full', 'partial'])->where('items_remaining', '>', 0)
+            ->groupBy('product_id')->selectRaw('product_id, SUM(items_remaining) AS pieces')
+            ->pluck('pieces', 'product_id');
+
+        return Product::query()->whereIn('id', $stock->keys())->where('is_active', true)
+            ->when(trim($term) !== '', fn ($q) => $q->where(fn ($w) => $w
+                ->where('name', 'ilike', '%' . trim($term) . '%')->orWhere('sku', 'ilike', '%' . trim($term) . '%')))
+            ->orderBy('name')->limit($limit)->get(['id', 'name', 'sku', 'selling_price'])
+            ->map(fn ($p) => ['id' => $p->id, 'name' => $p->name, 'sku' => $p->sku ?? '', 'pieces' => (int) $stock[$p->id], 'price' => (int) $p->selling_price]);
+    }
+
+    /** Opens the list as soon as the field is clicked: everything in stock here, narrowed as you type. */
+    public function searchRecordProduct(): void
+    {
+        $term = $this->recordProductId && $this->recordProductSearch === $this->recordProductName ? '' : $this->recordProductSearch;
+        $this->recordProductResults = $this->productsInStock($term, trim($term) === '' ? 40 : 15)->all();
+        $this->showProductDropdown  = true;
+    }
+
+    public function closeProductList(): void
+    {
+        $this->showProductDropdown = false;
+    }
+
+    public function updatedRecordProductSearch(): void
+    {
+        if ($this->recordProductId && $this->recordProductSearch !== $this->recordProductName) {
+            $this->recordProductId   = null;
+            $this->recordProductName = '';
+        }
+        $this->searchRecordProduct();
+    }
+
+    /** A different place has different stock: start the product over. */
+    public function updatedRecordLocationId(): void
+    {
+        $this->recordProductId = null;
+        $this->recordProductName = $this->recordProductSearch = '';
+        $this->recordProductResults = [];
+        $this->showProductDropdown = false;
     }
 
     public function selectRecordProduct(int $id, string $name): void
@@ -320,39 +365,46 @@ class DamagedGoodsList extends Component
         $this->recordProductResults = [];
     }
 
+    /** The loss at the selling price of the pieces: worked out, never typed. */
+    public function getRecordEstimateProperty(): int
+    {
+        if (! $this->recordProductId || (int) $this->recordQuantity < 1) {
+            return 0;
+        }
+
+        return (int) round((int) (Product::whereKey($this->recordProductId)->value('selling_price') ?? 0) * (int) $this->recordQuantity);
+    }
+
     public function saveRecord(): void
     {
         $rules = [
             'recordProductId'     => 'required|integer|exists:products,id',
             'recordQuantity'      => 'required|integer|min:1',
-            'recordEstimatedLoss' => 'required|integer|min:0',
             'recordDescription'   => 'nullable|string|max:1000',
             'recordCause'         => 'required|in:broken,expired,theft,other',
         ];
 
         if ($this->isOwner) {
-            $rules['recordLocationId'] = 'required|integer';
+            $rules['recordLocationId'] = ['required', 'regex:/^(shop|warehouse):\d+$/'];
         }
 
-        $this->validate($rules);
+        $this->validate($rules, ['recordLocationId.required' => 'Choose where it happened.', 'recordLocationId.regex' => 'Choose where it happened.']);
+
+        if (! $this->productsInStock()->contains('id', $this->recordProductId)) {
+            $this->addError('recordProductId', 'This product is not in stock here. Pick one from the list.');
+
+            return;
+        }
 
         try {
             $user = auth()->user();
 
-            // Resolve location for owner
-            $locType = $this->locationType ? LocationType::from($this->locationType) : null;
-            $locId   = $this->locationId;
-
-            if ($this->isOwner && $this->recordLocationId) {
-                // Owner picks a specific shop
-                $locType = LocationType::SHOP;
-                $locId   = (int) $this->recordLocationId;
-            }
+            [$locType, $locId] = $this->recordPlace();
 
             // Recorded per product: joins this place's waiting record for the product, if any
             $record = app(\App\Services\Inventory\DamagedGoodsLedger::class)->add(
                 Product::findOrFail($this->recordProductId), $locType, (int) $locId,
-                (int) $this->recordQuantity, (int) $this->recordEstimatedLoss, $user, [
+                (int) $this->recordQuantity, $this->recordEstimate, $user, [
                     'source_type' => 'manual',
                     'cause'       => $this->recordCause,
                     'condition'   => 'damaged',
@@ -371,8 +423,10 @@ class DamagedGoodsList extends Component
                 'new_values'        => [
                     'product_id'       => $this->recordProductId,
                     'quantity_damaged' => $this->recordQuantity,
-                    'estimated_loss'   => $this->recordEstimatedLoss,
+                    'estimated_loss'   => $this->recordEstimate,
                     'source'           => 'manual',
+                    ($locType === LocationType::SHOP ? 'shop_id' : 'warehouse_id') => $locId,
+                    'cause'            => $this->recordCause,
                 ],
                 'ip_address'  => request()->ip(),
                 'user_agent'  => request()->header('User-Agent'),
@@ -576,6 +630,7 @@ class DamagedGoodsList extends Component
             'kpiStats'        => $this->getKpiStats(),
             'locations'       => $locations,
             'shops'           => $shops,
+            'recordWarehouses' => $this->isOwner ? Warehouse::orderBy('name')->get(['id', 'name']) : collect(),
             'dispositionTypes' => DispositionType::cases(),
             'returnedWaiting' => DamagedGood::pendingDisposition()->where('source_type', 'return')->where('quantity_damaged', '>', 0)
                 ->when(! $this->isOwner, fn ($q) => $q->where('location_type', $this->locationType)->where('location_id', $this->locationId))

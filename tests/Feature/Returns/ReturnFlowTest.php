@@ -1251,9 +1251,10 @@ class ReturnFlowTest extends TestCase
     public function test_damage_recorded_by_hand_adds_up_per_product_and_returns_leave_the_damaged_goods_page(): void
     {
         $this->goodRecord($this->ret($this->sellDozen()));
+        $this->box($this->plates, 24);
         $page = fn () => Livewire::actingAs($this->owner)->test(\App\Livewire\Shop\DamagedGoods\DamagedGoodsList::class)
-            ->set('recordProductId', $this->plates->id)->set('recordLocationId', (string) $this->shopId)
-            ->set('recordQuantity', '3')->set('recordEstimatedLoss', '1500')->set('recordDescription', 'Dropped')
+            ->set('recordLocationId', 'shop:' . $this->shopId)->set('recordProductId', $this->plates->id)
+            ->set('recordQuantity', '3')->set('recordDescription', 'Dropped')
             ->call('saveRecord')->assertHasNoErrors();
         $page();
         $page();
@@ -1261,7 +1262,7 @@ class ReturnFlowTest extends TestCase
         $manual = \App\Models\DamagedGood::where('source_type', 'manual')->where('product_id', $this->plates->id)->get();
         $this->assertCount(1, $manual);
         $this->assertSame(6, (int) $manual->first()->quantity_damaged);
-        $this->assertSame(3000, (int) $manual->first()->estimated_loss);
+        $this->assertSame(6 * (int) $this->plates->selling_price, (int) $manual->first()->estimated_loss);
 
         Livewire::actingAs($this->owner)->test(\App\Livewire\Shop\DamagedGoods\DamagedGoodsList::class)
             ->assertSee('for a decision')

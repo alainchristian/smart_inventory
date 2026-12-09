@@ -109,6 +109,7 @@ class Topbar extends Component
         'warehouse.transfers.pack'           => 'Pack Transfer',
         'warehouse.sales.fulfillment'        => 'Fulfillment',
         'warehouse.stock-returns'            => 'Returns from Shops',
+        'warehouse.damaged-goods.index'      => 'Damaged & Lost Stock',
         'warehouse.expense-requests.index'   => 'Expense Requests',
     ];
 
