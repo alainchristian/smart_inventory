@@ -432,12 +432,7 @@ class FinanceOverview extends Component
                 DB::raw('SUM(COALESCE(daily_sessions.opening_balance, 0))        as opening_balance'),
                 DB::raw('SUM(COALESCE(daily_sessions.total_sales, 0))            as revenue'),
                 DB::raw('SUM(COALESCE(daily_sessions.total_repayments, 0))       as repayments'),
-                // Every approved refund (any method) of that shop on that business day
-                DB::raw("(SELECT COALESCE(SUM(r.refund_amount), 0) FROM returns r
-                    WHERE r.shop_id = shops.id AND r.deleted_at IS NULL AND r.is_exchange = false
-                      AND r.effects_applied_at IS NOT NULL AND r.refund_amount > 0
-                      AND DATE(r.processed_at AT TIME ZONE 'UTC' AT TIME ZONE '{$tz}') = daily_sessions.session_date
-                ) as refunds"),
+                // refunds / cost-back are overlaid below from RefundFigures (one rule, also for days with no session)
                 DB::raw('SUM(COALESCE(daily_sessions.total_expenses, 0))         as expenses'),
                 DB::raw('SUM(COALESCE(daily_sessions.total_withdrawals, 0))      as withdrawals'),
                 DB::raw('SUM(COALESCE(daily_sessions.total_bank_deposits, 0))    as cash_banked'),
@@ -448,8 +443,8 @@ class FinanceOverview extends Component
                 DB::raw('SUM(COALESCE(daily_sessions.total_sales_credit, 0))     as sales_credit'),
                 DB::raw('COUNT(*) as session_count'),
                 DB::raw("SUM(CASE WHEN daily_sessions.status IN ('closed','locked') THEN 1 ELSE 0 END) as closed_count"),
-                // Cost of what was sold that business day (clearance lines cost nothing),
-                // less the cost of refunded goods that went back into stock that day
+                // Cost of what was sold that business day (clearance lines cost nothing);
+                // the cost of refunded goods that went back into stock is taken off below
                 DB::raw("(SELECT COALESCE(SUM(CASE WHEN si.damaged_good_id IS NOT NULL THEN 0 ELSE p.purchase_price END * si.quantity_sold), 0)
                     FROM sale_items si
                     JOIN sales s ON si.sale_id = s.id
@@ -457,13 +452,6 @@ class FinanceOverview extends Component
                     WHERE s.shop_id = shops.id
                       AND DATE(s.sale_date AT TIME ZONE 'UTC' AT TIME ZONE '{$tz}') = daily_sessions.session_date
                       AND s.voided_at IS NULL AND s.deleted_at IS NULL
-                ) - (SELECT COALESCE(SUM(COALESCE(ri.quantity_good, 0) * COALESCE(p.purchase_price, 0)), 0)
-                    FROM return_items ri
-                    JOIN returns r ON ri.return_id = r.id
-                    JOIN products p ON ri.product_id = p.id
-                    WHERE r.shop_id = shops.id AND r.deleted_at IS NULL AND r.is_exchange = false
-                      AND r.effects_applied_at IS NOT NULL AND r.refund_amount > 0
-                      AND DATE(r.processed_at AT TIME ZONE 'UTC' AT TIME ZONE '{$tz}') = daily_sessions.session_date
                 ) as total_cogs"),
             )
             ->groupBy('daily_sessions.session_date', 'shops.id', 'shops.name')
@@ -475,6 +463,48 @@ class FinanceOverview extends Component
         }
 
         $results = $query->get();
+
+        // Refunds and the cost of refunded goods that went back into stock, per shop and business day,
+        // from the shared refund rule. A day with refunds but no session still gets its own row.
+        $figures = app(\App\Services\Returns\RefundFigures::class);
+        $zone    = config('tenant.timezone');
+        $rFrom   = \Carbon\Carbon::parse($this->dateFrom, $zone)->startOfDay()->utc();
+        $rTo     = \Carbon\Carbon::parse($this->dateTo, $zone)->endOfDay()->utc();
+        $shopIds = $this->shopFilter === 'all'
+            ? DB::table('shops')->pluck('id')->all()
+            : [(int) $this->shopFilter];
+        $refundMap = [];
+        foreach ($shopIds as $sid) {
+            foreach ($figures->byLocalDetailed((int) $sid, $rFrom, $rTo, 'day') as $day => $d) {
+                $refundMap[$sid . '|' . $day] = $d;
+            }
+        }
+        $seen = [];
+        $results = $results->map(function ($r) use (&$refundMap, &$seen) {
+            $key = $r->shop_id . '|' . $r->session_date;
+            $d   = $refundMap[$key] ?? ['amount' => 0, 'cost_back' => 0];
+            $r->refunds    = (int) $d['amount'];
+            $r->total_cogs = (int) $r->total_cogs - (int) $d['cost_back'];
+            $seen[$key]    = true;
+
+            return $r;
+        });
+        $template = $results->first();
+        $names    = DB::table('shops')->pluck('name', 'id');
+        foreach ($refundMap as $key => $d) {
+            if (isset($seen[$key]) || ! $template) {
+                continue;
+            }
+            [$sid, $day] = explode('|', $key);
+            $blank = array_map(fn ($v) => is_numeric($v) ? 0 : $v, (array) $template);
+            $blank['session_date'] = $day;
+            $blank['shop_id']      = (int) $sid;
+            $blank['shop_name']    = $names[(int) $sid] ?? '';
+            $blank['refunds']      = (int) $d['amount'];
+            $blank['total_cogs']   = -(int) $d['cost_back'];
+            $results->push((object) $blank);
+        }
+        $results = $results->sortBy([['session_date', 'desc'], ['shop_name', 'asc']])->values();
 
         $this->rows = $results->map(fn ($r) => (array) $r)->toArray();
 
