@@ -660,6 +660,15 @@ class DailySessionService
             $outstandingReceivables = (int) Customer::sum('outstanding_balance');
             $customersOwingCount    = (int) Customer::where('outstanding_balance', '>', 0)->count();
         }
+        // Who owes it: every customer with a balance, largest first (sums to $outstandingReceivables)
+        $outstandingByCustomer = $shopId !== null
+            ? DB::table('customer_shop_balances as b')->join('customers as c', 'c.id', '=', 'b.customer_id')
+                ->where('b.shop_id', $shopId)->where('b.outstanding_balance', '>', 0)->whereNull('c.deleted_at')
+                ->orderByDesc('b.outstanding_balance')
+                ->get(['c.name as customer_name', 'c.phone', 'b.last_credit_at', 'b.last_repayment_at', 'b.outstanding_balance as outstanding'])
+            : DB::table('customers as c')->where('c.outstanding_balance', '>', 0)->whereNull('c.deleted_at')
+                ->orderByDesc('c.outstanding_balance')
+                ->get(['c.name as customer_name', 'c.phone', 'c.last_credit_at', 'c.last_repayment_at', 'c.outstanding_balance as outstanding']);
         // Part of it that is still old credit (owed before the system was in use)
         $oldCreditReceivables = \App\Services\Sales\OpeningCreditService::stillOwed($shopId);
 
@@ -729,6 +738,7 @@ class DailySessionService
             'momo_by_customer'         => $momoByCustomer,
             'card_by_customer'         => $cardByCustomer,
             'bank_by_customer'         => $bankByCustomer,
+            'outstanding_by_customer'  => $outstandingByCustomer,
             'outstanding_receivables'  => $outstandingReceivables,
             'customers_owing_count'    => $customersOwingCount,
             // Of outstanding_receivables: still old credit (oldest repaid first)

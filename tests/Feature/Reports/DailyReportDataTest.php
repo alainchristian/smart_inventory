@@ -472,6 +472,6 @@ class DailyReportDataTest extends TestCase
         $count = count(DB::getQueryLog());
         DB::disableQueryLog();
 
-        $this->assertSame(24, $count, 'query count: 16 originally, +2 for EXT_01, +1 for unassigned_receivables, +1 for items_by_product, +1 for old_credit_receivables, +1 for special_sales, +1 for refunds_cost_back, +1 for payments_by_customer');
+        $this->assertSame(25, $count, 'query count: 16 originally, +2 for EXT_01, +1 for unassigned_receivables, +1 for items_by_product, +1 for old_credit_receivables, +1 for special_sales, +1 for refunds_cost_back, +1 for payments_by_customer, +1 for outstanding_by_customer');
     }
 }

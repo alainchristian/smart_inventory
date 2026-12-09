@@ -570,31 +570,35 @@ tfoot td { padding:9px 14px; font-weight:700; border-top:2px solid var(--line); 
     </div>
     @endif
 
-    @if(count($summary['credits_by_customer']) > 0)
+    @if(count($summary['outstanding_by_customer']) > 0)
     <div class="cell">
-        <div class="cell-head"><span class="dot c-amber"></span><span class="cell-title">Detailed Credits — by Customer</span></div>
+        <div class="cell-head"><span class="dot c-amber"></span><span class="cell-title">Outstanding Credit — by Customer</span></div>
         <table>
             <thead>
                 <tr>
                     <th>Customer</th>
-                    <th>Sales</th>
-                    <th>Amount (RWF)</th>
+                    <th>Phone</th>
+                    <th>Last credit</th>
+                    <th>Last repayment</th>
+                    <th>Outstanding (RWF)</th>
                 </tr>
             </thead>
             <tbody>
-                @foreach($summary['credits_by_customer'] as $row)
+                @foreach($summary['outstanding_by_customer'] as $row)
                 <tr>
                     <td>{{ $row->customer_name }}</td>
-                    <td style="text-align:right">{{ number_format($row->sales_count) }}</td>
-                    <td style="text-align:right">{{ number_format($row->amount) }}</td>
+                    <td>{{ $row->phone ?: '—' }}</td>
+                    <td>{{ $row->last_credit_at ? local_time($row->last_credit_at)->format('d M Y') : '—' }}</td>
+                    <td>{{ $row->last_repayment_at ? local_time($row->last_repayment_at)->format('d M Y') : '—' }}</td>
+                    <td style="text-align:right">{{ number_format($row->outstanding) }}</td>
                 </tr>
                 @endforeach
             </tbody>
             <tfoot>
                 <tr>
-                    <td>Total</td>
-                    <td style="text-align:right">{{ number_format(collect($summary['credits_by_customer'])->sum('sales_count')) }}</td>
-                    <td style="text-align:right">{{ number_format($summary['total_sales_credit']) }}</td>
+                    <td>Total ({{ count($summary['outstanding_by_customer']) }})</td>
+                    <td></td><td></td><td></td>
+                    <td style="text-align:right">{{ number_format(collect($summary['outstanding_by_customer'])->sum('outstanding')) }}</td>
                 </tr>
             </tfoot>
         </table>

@@ -40,4 +40,22 @@ class PaymentsByCustomerTest extends TestCase
         $this->assertSame(['bank' => 4000, 'total' => 4000, 'sales_count' => 1],
             collect($rows['BOB'])->only(['bank', 'total', 'sales_count'])->map(fn ($v) => (int) $v)->all());
     }
+
+    public function test_outstanding_by_customer_lists_balances_and_matches_the_total(): void
+    {
+        $u = uniqid();
+        $shop = DB::table('shops')->insertGetId(['name' => "O $u", 'code' => 'O' . substr($u, -8), 'is_active' => true, 'created_at' => now(), 'updated_at' => now()]);
+        $by = User::forceCreate(['name' => 'R', 'email' => "r$u@example.test", 'password' => 'x', 'role' => 'owner'])->id;
+        $mk = fn ($n) => DB::table('customers')->insertGetId(['registered_by' => $by, 'name' => "$n $u", 'phone' => '07' . random_int(10000000, 99999999), 'outstanding_balance' => 0, 'created_at' => now(), 'updated_at' => now()]);
+        [$c1, $c2, $c3] = [$mk('ONE'), $mk('TWO'), $mk('PAID')];
+        foreach ([[$c1, 5000], [$c2, 12000], [$c3, 0]] as [$c, $amt]) {
+            DB::table('customer_shop_balances')->insert(['customer_id' => $c, 'shop_id' => $shop, 'total_credit_given' => 20000, 'total_repaid' => 20000 - $amt, 'total_written_off' => 0, 'outstanding_balance' => $amt, 'created_at' => now(), 'updated_at' => now()]);
+        }
+        $day = business_today()->toDateString();
+        $sum = app(DailySessionService::class)->computeRangeSummary($shop, $day, $day);
+        $rows = collect($sum['outstanding_by_customer']);
+        $this->assertSame(["TWO $u", "ONE $u"], $rows->pluck('customer_name')->all());   // largest first, settled customer left out
+        $this->assertSame($sum['outstanding_receivables'], (int) $rows->sum('outstanding'));
+        $this->assertSame(17000, (int) $rows->sum('outstanding'));
+    }
 }

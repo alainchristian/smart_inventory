@@ -1023,35 +1023,40 @@
 </div>
 @endif
 
-{{-- Detailed Credits (Amadeni — new credit issued) --}}
-@if(count($summary['credits_by_customer']) > 0)
+{{-- Outstanding credit: who still owes money right now (not the credit taken in the period) --}}
+@if(count($summary['outstanding_by_customer']) > 0)
 <div class="odr-table-wrap">
     <div style="padding:14px 20px;border-bottom:1px solid var(--border)">
-        <div style="font-size:13px;font-weight:700;color:var(--text)">Detailed Credits — by Customer</div>
+        <div style="font-size:13px;font-weight:700;color:var(--text)">Outstanding Credit — by Customer</div>
+        <div style="font-size:12px;color:var(--text-dim);margin-top:2px">What each customer still owes today, whatever the period.</div>
     </div>
     <div class="odr-table-scroll">
     <table class="odr-table">
         <thead>
             <tr>
                 <th>Customer</th>
-                <th style="text-align:right">Sales</th>
-                <th style="text-align:right">Amount</th>
+                <th>Phone</th>
+                <th>Last credit</th>
+                <th>Last repayment</th>
+                <th style="text-align:right">Outstanding</th>
             </tr>
         </thead>
         <tbody>
-            @foreach($summary['credits_by_customer'] as $row)
+            @foreach($summary['outstanding_by_customer'] as $row)
             <tr>
                 <td>{{ $row->customer_name }}</td>
-                <td style="text-align:right;font-family:var(--mono)">{{ number_format($row->sales_count) }}</td>
+                <td style="color:var(--text-dim)">{{ $row->phone ?: '—' }}</td>
+                <td style="color:var(--text-dim)">{{ $row->last_credit_at ? local_time($row->last_credit_at)->format('d M Y') : '—' }}</td>
+                <td style="color:var(--text-dim)">{{ $row->last_repayment_at ? local_time($row->last_repayment_at)->format('d M Y') : '—' }}</td>
                 <td style="text-align:right;white-space:nowrap">
-                    <span style="font-family:var(--mono);color:var(--amber)">{{ number_format($row->amount) }} <span style="font-size:10px;color:var(--text-dim)">RWF</span></span>
+                    <span style="font-family:var(--mono);color:var(--amber)">{{ number_format($row->outstanding) }} <span style="font-size:10px;color:var(--text-dim)">RWF</span></span>
                 </td>
             </tr>
             @endforeach
             <tr class="odr-total-row">
-                <td>Total</td>
-                <td style="text-align:right;font-family:var(--mono)">{{ number_format(collect($summary['credits_by_customer'])->sum('sales_count')) }}</td>
-                <td style="text-align:right;font-family:var(--mono)">{{ number_format($summary['total_sales_credit']) }} RWF</td>
+                <td>Total ({{ count($summary['outstanding_by_customer']) }})</td>
+                <td></td><td></td><td></td>
+                <td style="text-align:right;font-family:var(--mono)">{{ number_format(collect($summary['outstanding_by_customer'])->sum('outstanding')) }} RWF</td>
             </tr>
         </tbody>
     </table>
