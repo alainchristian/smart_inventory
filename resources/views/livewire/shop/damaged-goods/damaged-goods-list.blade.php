@@ -177,8 +177,8 @@
 {{-- Header --}}
 <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:24px;gap:12px;flex-wrap:wrap">
     <div>
-        <h1 class="m-dup-title" style="font-size:22px;font-weight:800;letter-spacing:-.4px;margin:0 0 3px">Damaged Goods</h1>
-        <p style="font-size:13px;color:var(--text-dim);margin:0">{{ $locationName }}</p>
+        <h1 class="m-dup-title" style="font-size:22px;font-weight:800;letter-spacing:-.4px;margin:0 0 3px">Damaged &amp; Lost Stock</h1>
+        <p style="font-size:13px;color:var(--text-dim);margin:0">{{ $locationName }} · stock lost to breakage, expiry, theft and transfers</p>
     </div>
     <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
         @if($kpiStats['pending_count'] > 0)
@@ -189,7 +189,7 @@
         @endif
         <button type="button" wire:click="openRecordForm" class="dg-btn-rec">
             <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
-            Record Damaged Good
+            Record Damage
         </button>
     </div>
 </div>
@@ -265,24 +265,24 @@
                 <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-1.964-1.333-2.732 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
             </div>
             <div class="ui-kpi-body">
-                <div class="ui-kpi-label">Items Damaged</div>
-                <div class="ui-kpi-sub">Units lost from stock</div>
+                <div class="ui-kpi-label">Pieces Lost</div>
+                <div class="ui-kpi-sub">By what happened to them</div>
             </div>
         </div>
         <div class="ui-kpi-val" style="color:var(--red)">{{ number_format($kpiStats['total_quantity']) }}</div>
         <div class="ui-kpi-divider"></div>
         <div class="ui-kpi-footer">
             <div class="ui-kpi-stat">
-                <span class="ui-kpi-stat-v">{{ number_format($kpiStats['shop_quantity']) }}</span>
-                <span class="ui-kpi-stat-l">At shops</span>
+                <span class="ui-kpi-stat-v">{{ number_format($kpiStats['store_qty']) }}</span>
+                <span class="ui-kpi-stat-l">Lost in store</span>
             </div>
             <div class="ui-kpi-stat">
-                <span class="ui-kpi-stat-v">{{ number_format($kpiStats['warehouse_quantity']) }}</span>
-                <span class="ui-kpi-stat-l">At warehouses</span>
+                <span class="ui-kpi-stat-v">{{ number_format($kpiStats['transit_damage_qty']) }}</span>
+                <span class="ui-kpi-stat-l">Damaged in transit</span>
             </div>
             <div class="ui-kpi-stat">
-                <span class="ui-kpi-stat-v">{{ $kpiStats['avg_quantity'] }}</span>
-                <span class="ui-kpi-stat-l">Avg per record</span>
+                <span class="ui-kpi-stat-v">{{ number_format($kpiStats['transit_lost_qty']) }}</span>
+                <span class="ui-kpi-stat-l">Lost in transit</span>
             </div>
         </div>
     </div>
@@ -292,24 +292,29 @@
                 <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
             </div>
             <div class="ui-kpi-body">
-                <div class="ui-kpi-label">Est. Loss</div>
-                <div class="ui-kpi-sub">Value lost from damage</div>
+                <div class="ui-kpi-label">Value Lost</div>
+                <div class="ui-kpi-sub">At selling price</div>
             </div>
         </div>
         <div class="ui-kpi-val" style="color:var(--red)">{{ number_format($kpiStats['total_loss']) }}<span class="ui-kpi-unit">RWF</span></div>
         <div class="ui-kpi-divider"></div>
         <div class="ui-kpi-footer">
             <div class="ui-kpi-stat">
-                <span class="ui-kpi-stat-v">{{ number_format($kpiStats['written_off_loss']) }}</span>
-                <span class="ui-kpi-stat-l">Written off</span>
+                @if($isOwner)
+                    <span class="ui-kpi-stat-v">{{ number_format($kpiStats['cost_loss']) }}</span>
+                    <span class="ui-kpi-stat-l">At cost</span>
+                @else
+                    <span class="ui-kpi-stat-v">{{ number_format($kpiStats['written_off_loss']) }}</span>
+                    <span class="ui-kpi-stat-l">Written off</span>
+                @endif
             </div>
             <div class="ui-kpi-stat">
-                <span class="ui-kpi-stat-v">{{ number_format($kpiStats['supplier_loss']) }}</span>
-                <span class="ui-kpi-stat-l">Returned to supplier</span>
+                <span class="ui-kpi-stat-v" style="{{ $kpiStats['recovered'] > 0 ? 'color:var(--green)' : '' }}">{{ number_format($kpiStats['recovered']) }}</span>
+                <span class="ui-kpi-stat-l">Recovered</span>
             </div>
             <div class="ui-kpi-stat">
-                <span class="ui-kpi-stat-v">{{ number_format($kpiStats['other_loss']) }}</span>
-                <span class="ui-kpi-stat-l">Other / pending</span>
+                <span class="ui-kpi-stat-v" style="color:var(--red)">{{ number_format($kpiStats['net_loss']) }}</span>
+                <span class="ui-kpi-stat-l">Net loss</span>
             </div>
         </div>
     </div>
@@ -348,6 +353,24 @@
                     class="dg-pill {{ $dispositionFilter === 'repair' ? 'on' : '' }}">Repair</button>
             <button type="button" wire:click="setDispositionFilter('restocked')"
                     class="dg-pill {{ $dispositionFilter === 'restocked' ? 'on' : '' }}">Back in Stock</button>
+            <button type="button" wire:click="setDispositionFilter('follow')"
+                    class="dg-pill amb {{ $dispositionFilter === 'follow' ? 'on' : '' }}">
+                Follow up
+                @if($kpiStats['follow_count'] > 0)
+                    <span style="margin-left:4px;background:{{ $dispositionFilter === 'follow' ? 'rgba(255,255,255,.25)' : 'var(--red-dim)' }};color:{{ $dispositionFilter === 'follow' ? '#fff' : 'var(--red)' }};padding:1px 6px;border-radius:10px;font-size:10px">{{ $kpiStats['follow_count'] }}</span>
+                @endif
+            </button>
+        </div>
+    </div>
+
+    {{-- What happened --}}
+    <div class="dg-status-block" style="margin-bottom:14px">
+        <div class="dg-f-lbl m-hide" style="margin-bottom:8px">What happened</div>
+        <div class="dg-pills">
+            <button type="button" wire:click="setCauseFilter('all')" class="dg-pill {{ $causeFilter === 'all' ? 'on' : '' }}">Any cause</button>
+            @foreach(\App\Models\DamagedGood::CAUSES as $ck => $cl)
+                <button type="button" wire:click="setCauseFilter('{{ $ck }}')" class="dg-pill {{ $causeFilter === $ck ? 'on' : '' }}">{{ $cl }}</button>
+            @endforeach
         </div>
     </div>
 
@@ -416,23 +439,23 @@
     <div class="dg-scroll">
         <table class="dg-tbl">
             <colgroup>
-                <col style="width:160px">
-                <col style="width:200px">
-                <col style="width:100px">
-                <col style="width:80px">
-                <col style="width:120px">
-                <col style="width:160px">
-                <col style="width:100px">
-                <col style="width:140px">
+                <col style="width:150px">
+                <col style="width:190px">
+                <col style="width:210px">
+                <col style="width:90px">
+                <col style="width:150px">
+                <col style="width:170px">
+                <col style="width:110px">
+                <col style="width:170px">
             </colgroup>
             <thead>
                 <tr>
                     <th>Reference</th>
                     <th>Product</th>
-                    <th>Source</th>
+                    <th>What happened</th>
                     <th>Qty</th>
-                    <th>Est. Loss</th>
-                    <th>Disposition</th>
+                    <th>Value lost</th>
+                    <th>Status</th>
                     <th>Date</th>
                     <th>Action</th>
                 </tr>
@@ -451,6 +474,14 @@
                             'restocked'          => ['bg' => 'var(--green-dim)',  'color' => 'var(--green)'],
                         ];
                         $dc = $dispColors[$disp] ?? $dispColors['pending'];
+                        $cause = $dg->cause();
+                        $tr = in_array($dg->source_type, ['transfer', 'transfer_lost'], true) ? ($transfers[$dg->source_id] ?? null) : null;
+                        $who = $tr
+                            ? trim(($tr->transporter->name ?? 'Transporter not named') . ($tr->handed_to_name ? ' · driver ' . $tr->handed_to_name : ''))
+                            : ($dg->recordedBy->name ?? '—');
+                        $causeCol = ['broken' => 'amber', 'expired' => 'amber', 'theft' => 'red', 'transit_damage' => 'accent', 'lost_in_transit' => 'red', 'other' => 'text-dim'][$cause];
+                        $unitCost = $isOwner ? (int) ($dg->product->purchase_price ?? 0) : 0;
+                        $age = $dg->isPending() ? (int) $dg->recorded_at->diffInDays(now()) : null;
                     @endphp
 
                     <tr @click="open === {{ $dg->id }} ? open = null : open = {{ $dg->id }}">
@@ -464,12 +495,10 @@
                             @endif
                         </td>
                         <td>
-                            <span style="font-size:11px;font-weight:600;padding:3px 8px;border-radius:5px;background:var(--border);color:var(--text-dim);white-space:nowrap">
-                                {{ ucwords(str_replace('_', ' ', $dg->source_type ?? 'unknown')) }}
-                            </span>
-                            @if($dg->isReturned())
-                                <div style="font-size:11px;font-weight:600;margin-top:4px;white-space:nowrap;color:var(--{{ $dg->isGoodReturn() ? 'green' : 'red' }})">{{ $dg->isGoodReturn() ? 'Good condition' : 'Damaged' }}</div>
-                            @endif
+                            <span class="dg-badge" style="background:var(--{{ $causeCol }}-dim, var(--border));color:var(--{{ $causeCol }})">{{ $dg->causeLabel() }}</span>
+                            <div style="font-size:11px;color:var(--text-dim);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="{{ $who }}">
+                                {{ $tr ? 'With ' : 'By ' }}{{ $who }}
+                            </div>
                         </td>
                         <td>
                             <span style="font-size:14px;font-weight:800;font-family:var(--mono);color:var(--red)">{{ $dg->quantity_damaged }}</span>
@@ -480,14 +509,30 @@
                         <td>
                             <span style="font-size:13px;font-weight:700;font-family:var(--mono)">{{ number_format($dg->estimated_loss) }}</span>
                             <span style="font-size:10px;color:var(--text-dim)"> RWF</span>
+                            @if($isOwner)
+                                <div style="font-size:11px;color:var(--text-dim);white-space:nowrap">cost {{ number_format($unitCost * (int) $dg->quantity_damaged) }}</div>
+                            @endif
+                            @if((int) $dg->loss_recovered > 0)
+                                <div style="font-size:11px;color:var(--green);font-weight:600;white-space:nowrap">{{ number_format($dg->loss_recovered) }} recovered</div>
+                            @endif
                         </td>
                         <td>
                             <span class="dg-badge" style="background:{{ $dc['bg'] }};color:{{ $dc['color'] }}">
                                 {{ $dg->disposition->label() }}
                             </span>
+                            @if($dg->isAtRepair())
+                                <div style="font-size:11px;color:var(--amber);font-weight:600;margin-top:4px;white-space:nowrap">At repair since {{ $dg->repair_sent_at?->format('d M') }}</div>
+                            @elseif($dg->hasOpenClaim())
+                                <div style="font-size:11px;color:var(--amber);font-weight:600;margin-top:4px;white-space:nowrap">Claim open{{ $dg->supplier_name ? ' · ' . $dg->supplier_name : '' }}</div>
+                            @elseif($dg->claim_status && $dg->claim_status !== 'open')
+                                <div style="font-size:11px;color:var(--text-dim);margin-top:4px;white-space:nowrap">Claim {{ $dg->claim_status }}</div>
+                            @endif
                         </td>
                         <td style="font-size:12px;color:var(--text-dim)">
                             {{ $dg->recorded_at->format('d M Y') }}
+                            @if($age !== null)
+                                <div style="font-size:11px;font-weight:600;white-space:nowrap;color:var({{ $age >= 7 ? '--red' : '--amber' }})">{{ $age === 0 ? 'today' : 'waiting ' . $age . ' d' }}</div>
+                            @endif
                         </td>
                         <td @click.stop>
                             <div style="display:flex;align-items:center;gap:6px">
@@ -502,6 +547,12 @@
                                     </svg>
                                     <span x-text="open === {{ $dg->id }} ? 'Hide' : 'Details'">Details</span>
                                 </button>
+                                @if($dg->isAtRepair() || ($dg->hasOpenClaim() && $isOwner))
+                                    <button type="button" wire:click="openFollow({{ $dg->id }})"
+                                            style="padding:5px 10px;border-radius:7px;font-size:11px;font-weight:700;border:none;background:var(--accent);color:#fff;cursor:pointer;font-family:var(--font);white-space:nowrap">
+                                        Follow up
+                                    </button>
+                                @endif
                                 @if($dg->isPending() && $this->canDecide($dg))
                                     <button type="button"
                                             wire:click="openDispositionModal({{ $dg->id }})"
@@ -518,14 +569,43 @@
                         <td colspan="8">
                             <div class="dg-exp-grid">
                                 <div>
-                                    <div class="dg-exp-sec">Damage Details</div>
+                                    <div class="dg-exp-sec">What happened</div>
+                                    <div class="dg-exp-row">
+                                        <span class="dg-exp-key">Cause</span>
+                                        <span class="dg-exp-val">{{ $dg->causeLabel() }}</span>
+                                    </div>
+                                    <div class="dg-exp-row">
+                                        <span class="dg-exp-key">{{ $tr ? 'Handled by' : 'Recorded by' }}</span>
+                                        <span class="dg-exp-val">{{ $who }}</span>
+                                    </div>
+                                    @if($tr)
+                                        <div class="dg-exp-row">
+                                            <span class="dg-exp-key">Transfer</span>
+                                            <span class="dg-exp-val">{{ $tr->transfer_number }}</span>
+                                        </div>
+                                    @endif
+                                    @if($dg->box)
+                                        <div class="dg-exp-row">
+                                            <span class="dg-exp-key">Box</span>
+                                            <span class="dg-exp-val">{{ $dg->box->box_code }}</span>
+                                        </div>
+                                        @if($dg->box->expiry_date)
+                                            <div class="dg-exp-row">
+                                                <span class="dg-exp-key">Expiry date</span>
+                                                <span class="dg-exp-val">{{ $dg->box->expiry_date->format('d M Y') }}</span>
+                                            </div>
+                                        @endif
+                                    @endif
+                                    @if($dg->supplier_name || $dg->claim_status)
+                                        <div class="dg-exp-row">
+                                            <span class="dg-exp-key">Supplier claim</span>
+                                            <span class="dg-exp-val">{{ $dg->supplier_name ?: '—' }} · {{ $dg->claim_status ?: 'none' }}{{ $dg->claim_amount ? ' · ' . number_format($dg->claim_amount) . ' RWF' : '' }}</span>
+                                        </div>
+                                    @endif
+                                    <div class="dg-exp-sec" style="margin-top:14px">Damage Details</div>
                                     <div class="dg-exp-row">
                                         <span class="dg-exp-key">Description</span>
                                         <span class="dg-exp-val">{{ $dg->damage_description ?? '—' }}</span>
-                                    </div>
-                                    <div class="dg-exp-row">
-                                        <span class="dg-exp-key">Recorded by</span>
-                                        <span class="dg-exp-val">{{ $dg->recordedBy->name ?? '—' }}</span>
                                     </div>
                                     <div class="dg-exp-row">
                                         <span class="dg-exp-key">Recorded at</span>
@@ -575,7 +655,7 @@
                                 <div class="dg-empty-ico">
                                     <svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24" style="color:var(--text-dim)"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
                                 </div>
-                                <div style="font-size:14px;font-weight:700;margin-bottom:4px">No damaged goods found</div>
+                                <div style="font-size:14px;font-weight:700;margin-bottom:4px">No damaged or lost stock found</div>
                                 <div style="font-size:13px;color:var(--text-dim)">No records match your current filters. Returned items are on the Returned Items page.</div>
                                 @if($dispositionFilter === 'all' && !$search)
                                     <div style="margin-top:14px">
@@ -605,8 +685,8 @@
 
             <div class="dg-modal-hd">
                 <div>
-                    <div class="dg-modal-ttl">Record Damaged Good</div>
-                    <div style="font-size:12px;color:var(--text-dim);margin-top:2px">Manual entry — outside of returns flow</div>
+                    <div class="dg-modal-ttl">Record Damage</div>
+                    <div style="font-size:12px;color:var(--text-dim);margin-top:2px">Stock damaged or lost in the shop or warehouse (not from a return)</div>
                 </div>
                 <button type="button" wire:click="closeRecordForm" class="dg-close-btn">
                     <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
@@ -657,6 +737,18 @@
                             Product selected
                         </div>
                     @endif
+                </div>
+
+                {{-- What happened --}}
+                <div class="dg-form-row">
+                    <div class="dg-form-lbl">What happened <span style="color:var(--red)">*</span></div>
+                    <select wire:model="recordCause" class="dg-form-inp">
+                        <option value="broken">Broken in store</option>
+                        <option value="expired">Expired</option>
+                        <option value="theft">Missing / stolen</option>
+                        <option value="other">Other</option>
+                    </select>
+                    @error('recordCause') <div class="dg-err">{{ $message }}</div> @enderror
                 </div>
 
                 {{-- Quantity + Estimated Loss --}}
@@ -879,5 +971,57 @@
 @endif
 
 </div>
+
+{{-- ── Follow up: back from repair / settle a supplier claim ── --}}
+@if($following)
+    @php $atRepair = $following->isAtRepair(); @endphp
+    <div class="dg-modal-bg" wire:key="dg-follow-{{ $following->id }}" wire:keydown.escape="closeFollow" x-data="{ res: @entangle('claimResult') }">
+        <div class="dg-modal" style="max-width:480px" @click.stop>
+            <div class="dg-modal-hd">
+                <div>
+                    <div class="dg-modal-ttl">{{ $atRepair ? 'Back from repair' : 'Settle the supplier claim' }}</div>
+                    <div style="font-size:12px;color:var(--text-dim);margin-top:2px">{{ $following->product->name ?? '' }} · {{ number_format($following->quantity_damaged) }} pcs · {{ $following->damage_reference }}</div>
+                </div>
+                <button type="button" wire:click="closeFollow" class="dg-close-btn" aria-label="Close">
+                    <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
+            </div>
+            <div class="dg-modal-bd">
+                @if($atRepair)
+                    <p style="font-size:13px;color:var(--text-dim);margin:0 0 14px">The pieces wait again for a decision, marked Repaired: back in stock, sell as is or dismiss.</p>
+                    <div class="dg-form-row">
+                        <div class="dg-form-lbl">Repair cost (RWF)</div>
+                        <x-money-input wire:model="followAmount" class="dg-form-inp" placeholder="Optional" />
+                    </div>
+                @else
+                    <div class="dg-form-lbl">What did {{ $following->supplier_name ?: 'the supplier' }} do?</div>
+                    <div class="dg-pills" style="margin-bottom:14px">
+                        <button type="button" class="dg-pill" :class="res === 'credited' && 'on'" x-on:click="res = 'credited'">Credited us</button>
+                        <button type="button" class="dg-pill" :class="res === 'replaced' && 'on'" x-on:click="res = 'replaced'">Replaced pieces</button>
+                        <button type="button" class="dg-pill" :class="res === 'rejected' && 'on'" x-on:click="res = 'rejected'">Rejected</button>
+                    </div>
+                    <div class="dg-form-row" x-show="res === 'credited'">
+                        <div class="dg-form-lbl">Amount credited (RWF) · loss {{ number_format($following->estimated_loss) }}</div>
+                        <x-money-input wire:model="followAmount" class="dg-form-inp" placeholder="0" />
+                    </div>
+                    <div class="dg-form-row" x-show="res === 'replaced'" x-cloak>
+                        <div class="dg-form-lbl">New pieces received (up to {{ $following->quantity_damaged }})</div>
+                        <x-number-input wire:model="followPieces" max="{{ (int) $following->quantity_damaged }}" class="dg-form-inp" placeholder="0" />
+                    </div>
+                    <div x-show="res === 'rejected'" x-cloak style="font-size:12px;color:var(--text-dim);margin-bottom:14px">The pieces stay a loss.</div>
+                @endif
+                <div class="dg-form-row">
+                    <div class="dg-form-lbl">Note</div>
+                    <input type="text" wire:model="followNote" class="dg-form-inp" maxlength="1000" placeholder="Optional">
+                </div>
+                @error('follow') <div class="dg-err">{{ $message }}</div> @enderror
+            </div>
+            <div class="dg-modal-ft">
+                <button type="button" wire:click="closeFollow" class="dg-btn-gh">Cancel</button>
+                <button type="button" wire:click="saveFollow" wire:loading.attr="disabled" wire:target="saveFollow" class="dg-btn-pr">Save</button>
+            </div>
+        </div>
+    </div>
+@endif
 @endif
 </div>

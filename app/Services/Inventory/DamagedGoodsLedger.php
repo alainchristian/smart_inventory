@@ -29,12 +29,14 @@ class DamagedGoodsLedger
     {
         $condition = $src['condition'] ?? 'damaged';
         $type      = $src['source_type'];
+        $cause     = $src['cause'] ?? null;
 
-        return DB::transaction(function () use ($product, $where, $locationId, $quantity, $value, $by, $src, $condition, $type) {
+        return DB::transaction(function () use ($product, $where, $locationId, $quantity, $value, $by, $src, $condition, $type, $cause) {
             $record = DamagedGood::where('product_id', $product->id)
                 ->where('location_type', $where)->where('location_id', $locationId)
                 ->where('source_type', $type)
                 ->where('condition', $condition)
+                ->when($cause, fn ($q) => $q->where('damage_cause', $cause), fn ($q) => $q->whereNull('damage_cause'))
                 ->where('disposition', DispositionType::PENDING)
                 ->whereNull('box_id')->whereNull('split_from_id')
                 ->lockForUpdate()->orderBy('id')->first();
@@ -55,6 +57,7 @@ class DamagedGoodsLedger
                     'condition'          => $condition,
                     'return_item_id'     => $src['return_item_id'] ?? null,
                     'source_type'        => $type,
+                    'damage_cause'       => $cause,
                     'source_id'          => $src['source_id'] ?? null,
                     'product_id'         => $product->id,
                     'quantity_damaged'   => $quantity,

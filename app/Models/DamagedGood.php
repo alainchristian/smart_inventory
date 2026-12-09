@@ -17,6 +17,7 @@ class DamagedGood extends Model
     protected $fillable = [
         'damage_reference',
         'source_type',
+        'damage_cause',
         'source_id',
         'product_id',
         'quantity_damaged',
@@ -137,6 +138,30 @@ class DamagedGood extends Model
     public function returnItem(): BelongsTo
     {
         return $this->belongsTo(ReturnItem::class);
+    }
+
+    /** Why stock is lost, as the page names it. Transfers imply their own cause. */
+    public const CAUSES = [
+        'broken'          => 'Broken in store',
+        'expired'         => 'Expired',
+        'theft'           => 'Missing / stolen',
+        'transit_damage'  => 'Damaged in transit',
+        'lost_in_transit' => 'Lost in transit',
+        'other'           => 'Other',
+    ];
+
+    public function cause(): string
+    {
+        return match ($this->source_type) {
+            'transfer'      => 'transit_damage',
+            'transfer_lost' => 'lost_in_transit',
+            default         => array_key_exists((string) $this->damage_cause, self::CAUSES) ? $this->damage_cause : 'other',
+        };
+    }
+
+    public function causeLabel(): string
+    {
+        return self::CAUSES[$this->cause()];
     }
 
     /** Pieces that came back in a return (good or damaged): owner or that shop decides. */

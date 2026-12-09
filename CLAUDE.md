@@ -3436,3 +3436,27 @@ Tests: `ReturnFlowTest::test_the_wizard_…`, `…_replacement_picker_…`.
   move to the oldest record, the others are emptied and soft-deleted with
   "Merged into …".
 Tests: `ReturnFlowTest` (returned items section).
+
+---
+
+## Damaged & Lost Stock page (2026-12-13, user)
+
+The old "Damaged Goods" page (`Shop\DamagedGoods\DamagedGoodsList`, routes unchanged)
+is the **stock-loss** side only; returns have their own pages (Returns = the
+customer, Returned Items = what to do with the goods). It never lists
+`source_type = 'return'`.
+- **Cause:** `DamagedGood::cause()` / `causeLabel()` / `CAUSES`. Transfers imply it
+  (`transfer` → damaged in transit, `transfer_lost` → lost in transit); manual
+  records carry `damaged_goods.damage_cause` (broken / expired / theft / other,
+  migration `2026_12_13_000001`; older rows read "Other"). `DamagedGoodsLedger::add()`
+  groups waiting records by cause too, so causes never merge. Record form has a
+  required "What happened". Filter pills by cause.
+- **Who:** transfer records show the transporter and driver (from the transfer);
+  manual ones the person who recorded it.
+- **Money:** KPI "Value Lost" (selling price) with At cost (owner only,
+  `purchase_price × pieces`), Recovered (`loss_recovered`) and Net loss; rows show
+  cost (owner) and recovered. Shop managers never see cost.
+- **Follow up** pill (repair not back, open supplier claims) + "Follow up" button:
+  same sheet and services as Returned Items (`DamagedDecisionService::backFromRepair`
+  / `settleClaim`, claims owner only). Pending rows show how long they have waited.
+Tests: `tests/Feature/Inventory/DamagedLostStockPageTest.php`.

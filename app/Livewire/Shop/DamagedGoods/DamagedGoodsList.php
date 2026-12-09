@@ -29,6 +29,14 @@ class DamagedGoodsList extends Component
     public string $dateFrom          = '';
     public string $dateTo            = '';
     public string $search            = '';
+    public string $causeFilter       = 'all';
+
+    // Follow-up sheet (back from repair / settle a supplier claim)
+    public ?int   $followId     = null;
+    public string $claimResult  = 'credited';   // credited | replaced | rejected
+    public $followAmount = '';
+    public $followPieces = '';
+    public string $followNote   = '';
 
     // Disposition decision modal
     public bool                $showDispositionModal  = false;
@@ -50,9 +58,11 @@ class DamagedGoodsList extends Component
     public string $recordEstimatedLoss  = '';
     public string $recordDescription    = '';
     public string $recordLocationId     = ''; // for owner: selected location
+    public string $recordCause          = 'broken';
 
     protected $queryString = [
         'dispositionFilter' => ['except' => 'all'],
+        'causeFilter'       => ['except' => 'all'],
         'locationFilter'    => ['except' => 'all'],
         'dateFrom'          => ['except' => ''],
         'dateTo'            => ['except' => ''],
@@ -106,6 +116,12 @@ class DamagedGoodsList extends Component
         $this->resetPage();
     }
 
+    public function setCauseFilter(string $value): void
+    {
+        $this->causeFilter = array_key_exists($value, DamagedGood::CAUSES) ? $value : 'all';
+        $this->resetPage();
+    }
+
     public function updatingSearch(): void       { $this->resetPage(); }
     public function updatingLocationFilter(): void { $this->resetPage(); }
     public function updatingDateFrom(): void     { $this->resetPage(); }
@@ -114,6 +130,7 @@ class DamagedGoodsList extends Component
     public function resetFilters(): void
     {
         $this->dispositionFilter = 'all';
+        $this->causeFilter       = 'all';
         $this->locationFilter    = 'all';
         $this->dateFrom          = now()->subDays(30)->format('Y-m-d');
         $this->dateTo            = now()->format('Y-m-d');
@@ -273,6 +290,7 @@ class DamagedGoodsList extends Component
         $this->recordEstimatedLoss  = '';
         $this->recordDescription    = '';
         $this->recordLocationId     = '';
+        $this->recordCause          = 'broken';
     }
 
     public function searchRecordProduct(): void
@@ -309,6 +327,7 @@ class DamagedGoodsList extends Component
             'recordQuantity'      => 'required|integer|min:1',
             'recordEstimatedLoss' => 'required|integer|min:0',
             'recordDescription'   => 'nullable|string|max:1000',
+            'recordCause'         => 'required|in:broken,expired,theft,other',
         ];
 
         if ($this->isOwner) {
@@ -335,6 +354,7 @@ class DamagedGoodsList extends Component
                 Product::findOrFail($this->recordProductId), $locType, (int) $locId,
                 (int) $this->recordQuantity, (int) $this->recordEstimatedLoss, $user, [
                     'source_type' => 'manual',
+                    'cause'       => $this->recordCause,
                     'condition'   => 'damaged',
                     'description' => trim($this->recordDescription) !== '' ? $this->recordDescription : null,
                 ]
@@ -365,21 +385,82 @@ class DamagedGoodsList extends Component
         }
     }
 
+    // ── Follow up: back from repair, supplier claims ────────────────────────────
+
+    /** Records this person may see (same scope as the list, without filters). */
+    protected function base()
+    {
+        $q = DamagedGood::query()->where('source_type', '!=', 'return');
+        if (! $this->isOwner) {
+            $q->where('location_type', $this->locationType)->where('location_id', $this->locationId);
+        }
+
+        return $q;
+    }
+
+    public function openFollow(int $id): void
+    {
+        $record = $this->base()->findOrFail($id);
+        abort_unless($record->isAtRepair() || ($record->hasOpenClaim() && $this->isOwner), 403);
+        $this->followId     = $record->id;
+        $this->claimResult  = 'credited';
+        $this->followAmount = '';
+        $this->followPieces = '';
+        $this->followNote   = '';
+        $this->resetErrorBag();
+    }
+
+    public function closeFollow(): void
+    {
+        $this->followId = null;
+        $this->resetErrorBag();
+    }
+
+    public function saveFollow(): void
+    {
+        if (! $this->followId) {
+            return;
+        }
+        $this->validate([
+            'followAmount' => 'nullable|integer|min:0',
+            'followPieces' => 'nullable|integer|min:0',
+            'followNote'   => 'nullable|string|max:1000',
+            'claimResult'  => 'in:credited,replaced,rejected',
+        ]);
+        $record  = $this->base()->findOrFail($this->followId);
+        $service = app(\App\Services\Inventory\DamagedDecisionService::class);
+        try {
+            if ($record->isAtRepair()) {
+                $service->backFromRepair($record, auth()->user(),
+                    $this->followAmount !== '' ? (int) $this->followAmount : null, trim($this->followNote) ?: null);
+                $msg = "{$record->quantity_damaged} back from repair: they wait for a decision again.";
+            } else {
+                $service->settleClaim($record, $this->claimResult, auth()->user(),
+                    (int) $this->followAmount, (int) $this->followPieces, trim($this->followNote) ?: null);
+                $msg = match ($this->claimResult) {
+                    'credited' => 'Supplier credit recorded.',
+                    'replaced' => 'Replaced pieces are back in stock.',
+                    default    => 'Claim closed as rejected.',
+                };
+            }
+        } catch (\DomainException $e) {
+            $this->addError('follow', $e->getMessage());
+
+            return;
+        }
+        $this->dispatch('notification', ['type' => 'success', 'message' => $msg]);
+        $this->closeFollow();
+    }
+
     // ── KPI stats ────────────────────────────────────────────────────────────────
 
     protected function getKpiStats(): array
     {
-        $q = DamagedGood::query()->where('source_type', '!=', 'return');
+        $q = $this->base();
 
-        if ($this->isOwner) {
-            if ($this->locationFilter !== 'all') {
-                $q->where('location_id', (int) $this->locationFilter);
-            }
-        } else {
-            $q->where('location_type', $this->locationType)
-              ->where('location_id', $this->locationId);
+        if ($this->isOwner && $this->locationFilter !== 'all') {
+            $q->where('location_id', (int) $this->locationFilter);
         }
-
         if ($this->dateFrom) {
             $q->whereDate('recorded_at', '>=', $this->dateFrom);
         }
@@ -387,7 +468,7 @@ class DamagedGoodsList extends Component
             $q->whereDate('recorded_at', '<=', $this->dateTo);
         }
 
-        // Every card and footer figure in one pass
+        // Every card and footer figure in one pass. Cost uses purchase price (the owner only sees it).
         $c = $q->toBase()->selectRaw("
                 COUNT(*)                                                                        AS total_damaged,
                 COUNT(*) FILTER (WHERE disposition = 'pending')                                 AS pending_count,
@@ -395,18 +476,23 @@ class DamagedGoodsList extends Component
                 COALESCE(SUM(estimated_loss), 0)                                                AS total_loss,
                 COALESCE(SUM(quantity_damaged) FILTER (WHERE disposition = 'pending'), 0)       AS pending_quantity,
                 COALESCE(SUM(estimated_loss) FILTER (WHERE disposition = 'pending'), 0)         AS pending_loss,
-                COALESCE(SUM(quantity_damaged) FILTER (WHERE location_type = 'shop'), 0)        AS shop_quantity,
-                COALESCE(SUM(quantity_damaged) FILTER (WHERE location_type = 'warehouse'), 0)   AS warehouse_quantity,
                 COALESCE(SUM(estimated_loss) FILTER (WHERE disposition = 'write_off'), 0)       AS written_off_loss,
-                COALESCE(SUM(estimated_loss) FILTER (WHERE disposition = 'return_to_supplier'), 0) AS supplier_loss,
+                COALESCE(SUM(loss_recovered), 0)                                                AS recovered,
+                COALESCE(SUM(quantity_damaged) FILTER (WHERE source_type = 'transfer'), 0)      AS transit_damage_qty,
+                COALESCE(SUM(quantity_damaged) FILTER (WHERE source_type = 'transfer_lost'), 0) AS transit_lost_qty,
+                COALESCE(SUM(quantity_damaged) FILTER (WHERE source_type NOT IN ('transfer', 'transfer_lost')), 0) AS store_qty,
+                COALESCE(SUM(quantity_damaged * COALESCE((SELECT purchase_price FROM products WHERE products.id = damaged_goods.product_id), 0)), 0) AS cost_loss,
                 MIN(recorded_at) FILTER (WHERE disposition = 'pending')                         AS oldest_pending_at
             ")->first();
 
         $stats = collect((array) $c)->except('oldest_pending_at')->map(fn ($v) => (int) $v)->all();
         $stats['decided_count']  = $stats['total_damaged'] - $stats['pending_count'];
-        $stats['other_loss']     = $stats['total_loss'] - $stats['written_off_loss'] - $stats['supplier_loss'];
-        $stats['avg_quantity']   = $stats['total_damaged'] > 0 ? round($stats['total_quantity'] / $stats['total_damaged'], 1) : 0;
+        $stats['net_loss']       = max(0, $stats['total_loss'] - $stats['recovered']);
         $stats['oldest_pending'] = $c->oldest_pending_at ? local_time($c->oldest_pending_at)->diffForHumans(short: true) : null;
+        $stats['follow_count']   = $this->base()
+            ->where(fn ($f) => $f->where(fn ($r) => $r->where('disposition', DispositionType::REPAIR)->whereNull('repair_returned_at'))
+                ->orWhere(fn ($r) => $r->where('disposition', DispositionType::RETURN_TO_SUPPLIER)->where('claim_status', 'open')))
+            ->count();
 
         return $stats;
     }
@@ -430,8 +516,24 @@ class DamagedGoodsList extends Component
                   ->where('location_id', $this->locationId);
         }
 
-        if ($this->dispositionFilter !== 'all') {
+        if ($this->dispositionFilter === 'follow') {
+            $query->where(fn ($f) => $f->where(fn ($r) => $r->where('disposition', DispositionType::REPAIR)->whereNull('repair_returned_at'))
+                ->orWhere(fn ($r) => $r->where('disposition', DispositionType::RETURN_TO_SUPPLIER)->where('claim_status', 'open')));
+        } elseif ($this->dispositionFilter !== 'all') {
             $query->byDisposition(DispositionType::from($this->dispositionFilter));
+        }
+
+        if ($this->causeFilter !== 'all') {
+            $query->where(function ($c) {
+                match ($this->causeFilter) {
+                    'transit_damage'  => $c->where('source_type', 'transfer'),
+                    'lost_in_transit' => $c->where('source_type', 'transfer_lost'),
+                    default           => $c->whereNotIn('source_type', ['transfer', 'transfer_lost'])
+                        ->when($this->causeFilter === 'other',
+                            fn ($o) => $o->where(fn ($n) => $n->whereNull('damage_cause')->orWhereNotIn('damage_cause', ['broken', 'expired', 'theft'])),
+                            fn ($o) => $o->where('damage_cause', $this->causeFilter)),
+                };
+            });
         }
 
         if ($this->dateFrom) {
@@ -449,7 +551,12 @@ class DamagedGoodsList extends Component
             });
         }
 
-        $damagedGoods = $query->paginate(20);
+        $damagedGoods = $query->with('box:id,box_code,expiry_date')->paginate(20);
+
+        // Who was handling it: transfer records name the transporter and driver
+        $transfers = \App\Models\Transfer::with('transporter:id,name')
+            ->whereIn('id', $damagedGoods->getCollection()->whereIn('source_type', ['transfer', 'transfer_lost'])->pluck('source_id')->filter()->unique())
+            ->get(['id', 'transfer_number', 'transporter_id', 'handed_to_name'])->keyBy('id');
 
         $locations = $this->isOwner
             ? collect()
@@ -464,6 +571,8 @@ class DamagedGoodsList extends Component
 
         return view('livewire.shop.damaged-goods.damaged-goods-list', [
             'damagedGoods'    => $damagedGoods,
+            'transfers'       => $transfers,
+            'following'       => $this->followId ? $this->base()->with('product')->find($this->followId) : null,
             'kpiStats'        => $this->getKpiStats(),
             'locations'       => $locations,
             'shops'           => $shops,
