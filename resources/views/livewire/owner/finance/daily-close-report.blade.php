@@ -462,7 +462,7 @@
             <div class="ui-kpi-footer">
                 <div class="ui-kpi-stat">
                     <span class="ui-kpi-stat-v">{{ number_format($dayRefundsAll ?? $dayRefunds) }}</span>
-                    <span class="ui-kpi-stat-l">Refunds</span>
+                    <span class="ui-kpi-stat-l">Refunds (all methods)</span>
                 </div>
                 <div class="ui-kpi-stat">
                     <span class="ui-kpi-stat-v">{{ number_format($dayExpenses) }}</span>
@@ -951,7 +951,7 @@
                     @if($dcrmCashRef > 0)
                     <span class="dcr-recon-op" style="color:var(--amber);">−</span>
                     <div class="dcr-recon-item">
-                        <span class="dcr-recon-label">Refunds</span>
+                        <span class="dcr-recon-label">Cash refunds</span>
                         <span class="dcr-recon-val" style="color:var(--amber);">{{ number_format($dcrmCashRef) }}</span>
                     </div>
                     @endif

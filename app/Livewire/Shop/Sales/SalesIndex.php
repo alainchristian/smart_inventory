@@ -157,12 +157,20 @@ class SalesIndex extends Component
 
         $summaryCredit = (int) (clone $sumBase)->where('has_credit', true)->sum('credit_amount');
 
-        // Refunds approved in the period come off revenue. Only on "All": a refund
-        // doesn't belong to one payment filter (and "All time" has no window).
+        // Refunds approved in the period come off revenue. A payment filter only takes the
+        // refunds paid back the same way (cash sales ↔ cash refunds); the other methods
+        // ("voided", split-paid sales) have no matching refund figure, so they show none.
         $refundFigures = app(\App\Services\Returns\RefundFigures::class);
-        $summaryRefunds = $this->paymentFilter === 'all'
-            ? ($from && $to ? $refundFigures->total($this->shopId, $from, $to) : (int) $refundFigures->approved($this->shopId)->sum('returns.refund_amount'))
-            : 0;
+        if ($this->paymentFilter === 'all') {
+            $summaryRefunds = $from && $to
+                ? $refundFigures->total($this->shopId, $from, $to)
+                : (int) $refundFigures->approved($this->shopId)->sum('returns.refund_amount');
+        } elseif ($from && $to && $this->paymentFilter !== 'voided') {
+            $key = $this->paymentFilter === 'credit' ? 'credit' : $this->paymentFilter;
+            $summaryRefunds = (int) ($refundFigures->byMethod($this->shopId, $from, $to)[$key] ?? 0);
+        } else {
+            $summaryRefunds = 0;
+        }
 
         // Which of the listed sales were refunded, fully or in part
         $saleRefunds = $refundFigures->forSales($sales->pluck('id')->all());

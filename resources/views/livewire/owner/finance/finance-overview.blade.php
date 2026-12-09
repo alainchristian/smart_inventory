@@ -419,7 +419,7 @@
             </div>
             <div class="ui-kpi-stat">
                 <span class="ui-kpi-stat-v">{{ number_format($totalRefunds) }}</span>
-                <span class="ui-kpi-stat-l">Refunds</span>
+                <span class="ui-kpi-stat-l">Refunds (all methods)</span>
             </div>
             <div class="ui-kpi-stat">
                 <span class="ui-kpi-stat-v">{{ number_format($totalRepayments) }}</span>
@@ -921,7 +921,7 @@
                     @if($fCashRef > 0)
                         <span class="fo-recon-op" style="color:var(--amber);">−</span>
                         <div class="fo-recon-item">
-                            <span class="fo-recon-label">Refunds</span>
+                            <span class="fo-recon-label">Cash refunds</span>
                             <span class="fo-recon-val" style="color:var(--amber);">{{ number_format($fCashRef) }}</span>
                         </div>
                     @endif

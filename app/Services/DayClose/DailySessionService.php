@@ -116,16 +116,15 @@ class DailySessionService
                 COUNT(DISTINCT sales.id) as transaction_count
             ")->first();
 
-        // Money paid back, by where it left from (no exchanges). "Reduce debt"
-        // and store credit hand no money over, so they're in neither figure.
-        $refunds = ReturnModel::where('shop_id', $shopId)
-            ->whereBetween('processed_at', $range)
-            ->whereNull('deleted_at')
-            ->where('is_exchange', false);
-        $cashRefunds = (int) (clone $refunds)->where('refund_method', 'cash')->sum('refund_amount');
-        $momoRefunds = (int) (clone $refunds)->where('refund_method', 'mobile_money')->sum('refund_amount');
-        $bankRefunds = (int) (clone $refunds)->whereIn('refund_method', ['card', 'bank_transfer'])->sum('refund_amount');
-        $cardRefunds = (int) (clone $refunds)->where('refund_method', 'card')->sum('refund_amount');
+        // Money paid back, by where it left from. One rule for every module (RefundFigures):
+        // approved, non-exchange refunds. "Reduce debt" hands no money over, so it is in
+        // neither channel (it is in total_refunds_credit / total_refunds).
+        $refundBy    = app(\App\Services\Returns\RefundFigures::class)->byMethod((int) $shopId, $range[0], $range[1]);
+        $cashRefunds = (int) $refundBy['cash'];
+        $momoRefunds = (int) $refundBy['mobile_money'];
+        $cardRefunds = (int) $refundBy['card'];
+        $bankRefunds = $cardRefunds + (int) $refundBy['bank_transfer'];
+        $creditRefunds = (int) $refundBy['credit'];
 
         // Expenses in this session
         // payment_method is a PG native enum — use ::text cast to avoid PDO binding type mismatch
@@ -199,6 +198,9 @@ class DailySessionService
             'total_refunds_momo'    => $momoRefunds,
             'total_refunds_bank'    => $bankRefunds,
             'total_refunds_card'    => $cardRefunds,
+            'total_refunds_credit'  => $creditRefunds,
+            // Every refund of the day, whatever the method (the figure "Refunds" means everywhere else)
+            'total_refunds'         => $cashRefunds + $momoRefunds + $bankRefunds + $creditRefunds,
             'total_expenses'        => $totalExpenses,
             'total_expenses_cash'   => $cashExpenses,
             'total_expenses_momo'   => $momoExpenses,
@@ -595,15 +597,9 @@ class DailySessionService
         // Refunds: returns processed in the business-day window (same basis as
         // computeLiveSummary()'s cash refunds). Exchanges are not money out, so
         // they are excluded from every refund figure, as in the live summary.
-        $refundsDetailed = DB::table('returns')
+        $refundsDetailed = app(\App\Services\Returns\RefundFigures::class)->approved($shopId)
             ->join('shops', 'returns.shop_id', '=', 'shops.id')
-            ->when($shopId !== null, fn ($q) => $q->where('returns.shop_id', $shopId))
             ->whereBetween('returns.processed_at', [$start, $end])
-            ->whereNull('returns.deleted_at')
-            ->where('returns.is_exchange', false)
-            // Only refunds that happened (approved): a held return moves nothing yet
-            ->whereNotNull('returns.effects_applied_at')
-            ->where('returns.refund_amount', '>', 0)
             ->orderBy('returns.processed_at')
             ->select(
                 'returns.processed_at as date',

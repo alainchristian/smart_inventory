@@ -75,9 +75,9 @@ class ReturnList extends Component
             $this->shopName = $shop->name ?? 'Unknown Shop';
         }
 
-        // Default date range to last 30 days
+        // Default date range: today, like every other money page (widen it with the filters)
         if (empty($this->dateFrom)) {
-            $this->dateFrom = business_today()->subDays(30)->format('Y-m-d');
+            $this->dateFrom = business_today()->format('Y-m-d');
         }
         if (empty($this->dateTo)) {
             $this->dateTo = business_today()->format('Y-m-d');
@@ -124,7 +124,7 @@ class ReturnList extends Component
         $this->statusFilter = 'all';
         $this->typeFilter = 'all';
         $this->shopFilter = 'all';
-        $this->dateFrom = business_today()->subDays(30)->format('Y-m-d');
+        $this->dateFrom = business_today()->format('Y-m-d');
         $this->dateTo = business_today()->format('Y-m-d');
         $this->search = '';
         $this->resetPage();
@@ -300,13 +300,18 @@ class ReturnList extends Component
 
         // Every card and footer figure in one pass over the filtered returns
         $pending = 'approved_at IS NULL AND approved_by IS NULL';
+        // A refund = one that really happened (same rule as RefundFigures): not an exchange, effects applied, money > 0.
+        // Held returns have refund_amount 0 until approved, so they are never in the money or the count.
+        $real = 'NOT is_exchange AND effects_applied_at IS NOT NULL AND refund_amount > 0';
         $c = (clone $baseQuery)->toBase()->selectRaw("
                 COUNT(*)                                                               AS total_returns,
                 COUNT(*) FILTER (WHERE approved_at IS NULL)                            AS pending_count,
                 COUNT(*) FILTER (WHERE {$pending})                                     AS pending_approval,
-                COALESCE(SUM(refund_amount) FILTER (WHERE NOT is_exchange), 0)         AS total_refunds,
-                COUNT(*) FILTER (WHERE NOT is_exchange)                                AS refund_count,
-                COALESCE(MAX(refund_amount) FILTER (WHERE NOT is_exchange), 0)         AS largest_refund,
+                COALESCE(SUM(refund_amount) FILTER (WHERE {$real}), 0)                 AS total_refunds,
+                COUNT(*) FILTER (WHERE {$real})                                        AS refund_count,
+                COALESCE(MAX(refund_amount) FILTER (WHERE {$real}), 0)                 AS largest_refund,
+                COALESCE(SUM(refund_amount) FILTER (WHERE {$real} AND refund_method = 'cash'), 0)           AS refunds_cash,
+                COALESCE(SUM(refund_amount) FILTER (WHERE {$real} AND refund_method = 'credit_balance'), 0) AS refunds_credit,
                 COUNT(*) FILTER (WHERE refund_method = 'credit_balance' AND NOT is_exchange) AS reduced_debt_count,
                 COUNT(*) FILTER (WHERE is_exchange)                                    AS exchange_count,
                 COUNT(*) FILTER (WHERE is_exchange AND {$pending})                     AS exchange_pending,
@@ -317,6 +322,7 @@ class ReturnList extends Component
         $stats = collect((array) $c)->except('oldest_pending_at')->map(fn ($v) => (int) $v)->all();
         $stats['approved_count']     = $stats['total_returns'] - $stats['pending_approval'];
         $stats['exchange_approved']  = $stats['exchange_count'] - $stats['exchange_pending'];
+        $stats['refunds_other']      = $stats['total_refunds'] - $stats['refunds_cash'] - $stats['refunds_credit'];
         $stats['avg_refund']         = $stats['refund_count'] > 0 ? intdiv($stats['total_refunds'], $stats['refund_count']) : 0;
         $stats['oldest_pending']     = $c->oldest_pending_at ? local_time($c->oldest_pending_at)->diffForHumans(short: true) : null;
         $stats['items_exchanged']    = (int) DB::table('return_items')

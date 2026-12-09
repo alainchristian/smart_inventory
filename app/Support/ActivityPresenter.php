@@ -84,7 +84,7 @@ class ActivityPresenter
 
             $log->entity_type === 'ReturnModel' && $log->action === 'processed'
                 => "{$who} processed return {$ref}"
-                    . (isset($new['refund_amount']) && ! ($new['is_exchange'] ?? false) ? ', refunding ' . $rwf($new['refund_amount'])
+                    . (isset($new['refund_amount']) && ! ($new['is_exchange'] ?? false) ? (! empty($d['held_for_owner']) ? ', asking to refund ' : ', refunding ') . $rwf($new['refund_amount'])
                         . (! empty($d['refund_method']) ? ' by ' . $this->humanize($d['refund_method']) : '') : ' (exchange)'),
             $log->entity_type === 'ReturnModel' && $log->action === 'approved'
                 => "{$who} approved return {$ref}" . (isset($d['refund_amount']) && ! ($d['is_exchange'] ?? false) ? ' (' . $rwf($d['refund_amount']) . ')' : ''),

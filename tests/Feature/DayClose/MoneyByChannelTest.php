@@ -56,7 +56,7 @@ class MoneyByChannelTest extends TestCase
     {
         DB::table('returns')->insert([
             'return_number' => 'R-' . uniqid(), 'shop_id' => $this->shopId, 'reason' => 'defective', 'refund_amount' => $amount,
-            'refund_method' => $method, 'is_exchange' => false, 'processed_by' => $this->manager->id, 'processed_at' => now(),
+            'refund_method' => $method, 'is_exchange' => false, 'processed_by' => $this->manager->id, 'processed_at' => now(), 'effects_applied_at' => now(), 'approved_at' => now(),
             'created_at' => now(), 'updated_at' => now(),
         ]);
     }

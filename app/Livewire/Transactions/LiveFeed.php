@@ -143,6 +143,7 @@ class LiveFeed extends Component
                 UNION ALL
                 SELECT id FROM returns
                     WHERE deleted_at IS NULL AND is_exchange = false
+                      AND effects_applied_at IS NOT NULL
                       AND refund_amount > 0 AND processed_at > ?
                 UNION ALL
                 SELECT id FROM owner_withdrawals WHERE deleted_at IS NULL AND recorded_at > ?
@@ -227,6 +228,7 @@ class LiveFeed extends Component
                 LEFT JOIN shops sh ON sh.id = r.shop_id
                 LEFT JOIN users u  ON u.id  = r.processed_by
                 WHERE r.deleted_at IS NULL AND r.is_exchange = false
+                  AND r.effects_applied_at IS NOT NULL
                   AND r.refund_amount > 0
                   AND r.processed_at BETWEEN ? AND ?
 
@@ -310,6 +312,8 @@ class LiveFeed extends Component
             $r['amount'] = (int) $r['amount'];
             if ($r['type'] === 'sale')             { $in += $r['amount']; $salesIn += $r['amount']; }
             elseif ($r['type'] === 'repayment')    { $in += $r['amount']; $repaymentIn += $r['amount']; }
+            // "Reduce debt" refunds move no money, so they are listed but never counted as money out
+            elseif ($r['type'] === 'return' && $r['method'] === 'credit_balance') { /* no money moved */ }
             elseif (in_array($r['type'], ['return', 'expense'])) { $out += $r['amount']; }
             elseif ($r['type'] === 'withdrawal')   { $withdrawal += $r['amount']; }
             elseif ($r['type'] === 'deposit')      { $deposit += $r['amount']; }

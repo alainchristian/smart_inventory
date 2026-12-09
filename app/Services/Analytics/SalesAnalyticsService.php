@@ -764,17 +764,18 @@ class SalesAnalyticsService
      */
     public function getReturnsImpact(string $dateFrom, string $dateTo, ?string $locationFilter = 'all'): array
     {
-        $cacheKey = "analytics_returns_impact_v2_{$dateFrom}_{$dateTo}_{$locationFilter}";
+        $cacheKey = "analytics_returns_impact_v3_{$dateFrom}_{$dateTo}_{$locationFilter}";
 
         return Cache::remember($cacheKey, $this->cacheTtl($dateTo), function () use ($dateFrom, $dateTo, $locationFilter) {
             [$from, $to] = $this->parseDateRange($dateFrom, $dateTo);
 
-            $returnQ = ReturnModel::whereBetween('processed_at', [$from, $to]);
+            // Only returns that took effect (held ones count once approved, rejected never)
+            $returnQ = ReturnModel::whereBetween('processed_at', [$from, $to])->whereNotNull('effects_applied_at');
             if ($locationFilter !== 'all' && str_starts_with($locationFilter, 'shop:')) {
                 $returnQ->where('shop_id', (int) explode(':', $locationFilter)[1]);
             }
 
-            $returnsCount    = $returnQ->count();
+            $returnsCount    = (clone $returnQ)->where(fn ($q) => $q->where('is_exchange', true)->orWhere('refund_amount', '>', 0))->count();
             $returnedRevenue = app(\App\Services\Returns\RefundFigures::class)->total(\App\Services\Returns\RefundFigures::shopFromFilter($locationFilter), $from, $to);
             $exchangeCount   = (clone $returnQ)->where('is_exchange', true)->count();
 
@@ -783,6 +784,7 @@ class SalesAnalyticsService
                 ->join('returns', 'return_items.return_id', '=', 'returns.id')
                 ->whereBetween('returns.processed_at', [$from, $to])
                 ->whereNull('returns.deleted_at')
+                ->whereNotNull('returns.effects_applied_at')
                 ->when($locationFilter !== 'all' && str_starts_with($locationFilter, 'shop:'), function ($q) use ($locationFilter) {
                     $q->where('returns.shop_id', (int) explode(':', $locationFilter)[1]);
                 })
@@ -794,6 +796,7 @@ class SalesAnalyticsService
                 ->join('products', 'return_items.product_id', '=', 'products.id')
                 ->whereBetween('returns.processed_at', [$from, $to])
                 ->whereNull('returns.deleted_at')
+                ->whereNotNull('returns.effects_applied_at')
                 ->when($locationFilter !== 'all' && str_starts_with($locationFilter, 'shop:'), function ($q) use ($locationFilter) {
                     $q->where('returns.shop_id', (int) explode(':', $locationFilter)[1]);
                 })

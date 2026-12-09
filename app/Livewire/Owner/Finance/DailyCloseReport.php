@@ -289,7 +289,7 @@ class DailyCloseReport extends Component
         }
 
         $outRows = [
-            ['Refunds paid out',   $dayRefunds,    'var(--amber)',  'Cash returned to customers'],
+            ['Cash refunds paid out',   $dayRefunds,    'var(--amber)',  'Cash only; MoMo, bank and reduce-debt refunds are in the Refunds figure above'],
             ['Expenses paid',      $dayExpenses,   'var(--red)',    'Operational costs'],
             ['Owner withdrawals',  $dayWithdrawals,'var(--accent)', 'Cash + MoMo taken by owner'],
             ['Deposited to bank',  $dayBanked,     'var(--accent)', 'Sent to bank during the day'],

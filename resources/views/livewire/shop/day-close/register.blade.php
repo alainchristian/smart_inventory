@@ -288,7 +288,7 @@
             <div class="ui-kpi-footer">
                 <div class="ui-kpi-stat"><span class="ui-kpi-stat-v">{{ number_format($s['total_expenses']) }}</span><span class="ui-kpi-stat-l">Expenses · {{ $s['expense_count'] }}</span></div>
                 <div class="ui-kpi-stat"><span class="ui-kpi-stat-v">{{ number_format($s['total_withdrawals']) }}</span><span class="ui-kpi-stat-l">Withdrawals · {{ $s['withdrawal_count'] }}</span></div>
-                <div class="ui-kpi-stat"><span class="ui-kpi-stat-v">{{ number_format($refunded) }}</span><span class="ui-kpi-stat-l">Refunds</span></div>
+                <div class="ui-kpi-stat"><span class="ui-kpi-stat-v">{{ number_format($refunded) }}</span><span class="ui-kpi-stat-l">Refunds paid</span></div>
             </div>
         </div>
     </div>

@@ -43,14 +43,16 @@ class LossAnalyticsService
      */
     public function getLossKpis(string $dateFrom, string $dateTo, ?string $locationFilter = 'all'): array
     {
-        $cacheKey = "analytics_loss_kpis_v2_{$dateFrom}_{$dateTo}_{$locationFilter}";
+        $cacheKey = "analytics_loss_kpis_v3_{$dateFrom}_{$dateTo}_{$locationFilter}";
 
         return Cache::remember($cacheKey, $this->cacheTtl($dateTo), function () use ($dateFrom, $dateTo, $locationFilter) {
             [$from, $to] = $this->parseDateRange($dateFrom, $dateTo);
 
             // Get returns data
+            // Only refunds that really happened (same rule as RefundFigures)
             $returnsQuery = ReturnModel::whereBetween('processed_at', [$from, $to])
-                ->where('is_exchange', false); // Only refunds
+                ->where('is_exchange', false)
+                ->whereNotNull('effects_applied_at')->where('refund_amount', '>', 0);
 
             $returnsQuery = $this->applyLocationFilter($returnsQuery, $locationFilter);
 
@@ -110,7 +112,7 @@ class LossAnalyticsService
      */
     public function getLossTrend(string $dateFrom, string $dateTo, ?string $locationFilter = 'all'): array
     {
-        $cacheKey = "analytics_loss_trend_{$dateFrom}_{$dateTo}_{$locationFilter}";
+        $cacheKey = "analytics_loss_trend_v3_{$dateFrom}_{$dateTo}_{$locationFilter}";
 
         return Cache::remember($cacheKey, $this->cacheTtl($dateTo), function () use ($dateFrom, $dateTo, $locationFilter) {
             [$from, $to] = $this->parseDateRange($dateFrom, $dateTo);
@@ -118,6 +120,7 @@ class LossAnalyticsService
             // Get daily refunds
             $refundsQuery = ReturnModel::whereBetween('processed_at', [$from, $to])
                 ->where('is_exchange', false)
+                ->whereNotNull('effects_applied_at')->where('refund_amount', '>', 0)
                 ->selectRaw($this->localDateSql('processed_at') . ' as date, SUM(refund_amount) as amount, COUNT(*) as count')
                 ->groupBy('date')
                 ->orderBy('date');
@@ -161,13 +164,14 @@ class LossAnalyticsService
      */
     public function getReturnReasonBreakdown(string $dateFrom, string $dateTo, ?string $locationFilter = 'all'): array
     {
-        $cacheKey = "analytics_return_reasons_{$dateFrom}_{$dateTo}_{$locationFilter}";
+        $cacheKey = "analytics_return_reasons_v3_{$dateFrom}_{$dateTo}_{$locationFilter}";
 
         return Cache::remember($cacheKey, $this->cacheTtl($dateTo), function () use ($dateFrom, $dateTo, $locationFilter) {
             [$from, $to] = $this->parseDateRange($dateFrom, $dateTo);
 
             $query = ReturnModel::whereBetween('processed_at', [$from, $to])
                 ->where('is_exchange', false)
+                ->whereNotNull('effects_applied_at')->where('refund_amount', '>', 0)
                 ->selectRaw('reason, COUNT(*) as count, SUM(refund_amount) as amount')
                 ->groupBy('reason')
                 ->orderByDesc('count');
@@ -217,22 +221,26 @@ class LossAnalyticsService
      */
     public function getProblemProducts(string $dateFrom, string $dateTo, ?string $locationFilter = 'all', int $limit = 20): array
     {
-        $cacheKey = "analytics_problem_products_{$dateFrom}_{$dateTo}_{$locationFilter}_{$limit}";
+        $cacheKey = "analytics_problem_products_v3_{$dateFrom}_{$dateTo}_{$locationFilter}_{$limit}";
 
         return Cache::remember($cacheKey, $this->cacheTtl($dateTo), function () use ($dateFrom, $dateTo, $locationFilter, $limit) {
             [$from, $to] = $this->parseDateRange($dateFrom, $dateTo);
 
-            // Get return items - Note: refund_amount is in returns table, not return_items
+            // Return lines of refunds that really happened (not held, rejected or exchanges),
+            // valued at what was refunded for the line (the same figure RefundFigures::byProduct uses)
             $returnItemsQuery = ReturnItem::join('returns', 'return_items.return_id', '=', 'returns.id')
                 ->join('products', 'return_items.product_id', '=', 'products.id')
                 ->whereBetween('returns.processed_at', [$from, $to])
+                ->whereNull('returns.deleted_at')
                 ->where('returns.is_exchange', false)
+                ->whereNotNull('returns.effects_applied_at')
+                ->where('returns.refund_amount', '>', 0)
                 ->selectRaw('
                     products.id,
                     products.name,
                     COUNT(DISTINCT returns.id) as return_count,
                     SUM(return_items.quantity_returned) as returned_quantity,
-                    SUM(return_items.unit_price * return_items.quantity_returned) as refund_amount
+                    SUM(COALESCE(return_items.refund_amount, return_items.unit_price * return_items.quantity_returned)) as refund_amount
                 ')
                 ->groupBy('products.id', 'products.name');
 
@@ -292,18 +300,20 @@ class LossAnalyticsService
      */
     public function getReturnsByLocation(string $dateFrom, string $dateTo): array
     {
-        $cacheKey = "analytics_returns_by_location_{$dateFrom}_{$dateTo}";
+        $cacheKey = "analytics_returns_by_location_v3_{$dateFrom}_{$dateTo}";
 
         return Cache::remember($cacheKey, $this->cacheTtl($dateTo), function () use ($dateFrom, $dateTo) {
             [$from, $to] = $this->parseDateRange($dateFrom, $dateTo);
 
+            // Returns that took effect (held ones are not counted until approved; rejected are soft-deleted)
             return ReturnModel::join('shops', 'returns.shop_id', '=', 'shops.id')
                 ->whereBetween('returns.processed_at', [$from, $to])
+                ->whereNotNull('returns.effects_applied_at')
                 ->selectRaw('
                     shops.id,
                     shops.name,
                     COUNT(returns.id) as returns_count,
-                    COUNT(CASE WHEN returns.is_exchange = false THEN 1 END) as refunds_count,
+                    COUNT(CASE WHEN returns.is_exchange = false AND returns.refund_amount > 0 THEN 1 END) as refunds_count,
                     SUM(CASE WHEN returns.is_exchange = false THEN returns.refund_amount ELSE 0 END) as refund_amount,
                     COUNT(CASE WHEN returns.is_exchange = true THEN 1 END) as exchanges_count
                 ')
