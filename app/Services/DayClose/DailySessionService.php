@@ -594,9 +594,8 @@ class DailySessionService
             )
             ->get();
 
-        // Refunds: returns processed in the business-day window (same basis as
-        // computeLiveSummary()'s cash refunds). Exchanges are not money out, so
-        // they are excluded from every refund figure, as in the live summary.
+        // Refunds: the shared rule (RefundFigures::approved(): approved, non-exchange, money > 0)
+        // in the business-day window, the same basis as computeLiveSummary().
         $refundsDetailed = app(\App\Services\Returns\RefundFigures::class)->approved($shopId)
             ->join('shops', 'returns.shop_id', '=', 'shops.id')
             ->whereBetween('returns.processed_at', [$start, $end])

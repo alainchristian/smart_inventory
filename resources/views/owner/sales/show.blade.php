@@ -7,9 +7,10 @@
     $groupedItems = $sale->groupedItems();
 
     // Approved refunds against this sale (held / rejected returns don't count)
-    $refundReturns = \App\Models\ReturnModel::where('sale_id', $sale->id)
-        ->where('is_exchange', false)->whereNotNull('effects_applied_at')->where('refund_amount', '>', 0)
-        ->orderBy('processed_at')->get(['id', 'return_number', 'processed_at', 'refund_amount', 'refund_method']);
+    $refundReturns = app(\App\Services\Returns\RefundFigures::class)->approved()
+        ->where('returns.sale_id', $sale->id)
+        ->orderBy('returns.processed_at')
+        ->get(['returns.id', 'returns.return_number', 'returns.processed_at', 'returns.refund_amount', 'returns.refund_method']);
     $refunded   = (int) $refundReturns->sum('refund_amount');
     $saleStatus = $isVoided ? 'Voided' : ($refunded > 0 ? ($refunded >= (int) $sale->total ? 'Returned' : 'Partly returned') : 'Completed');
 @endphp
