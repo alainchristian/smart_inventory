@@ -622,6 +622,7 @@ class DailySessionService
         $momoByCustomer   = $this->salesByCustomerForMethod($shopId, 'mobile_money', $start, $end);
         $cardByCustomer   = $this->salesByCustomerForMethod($shopId, 'card', $start, $end);
         $bankByCustomer   = $this->salesByCustomerForMethod($shopId, 'bank_transfer', $start, $end);
+        $paymentsByCustomer = $this->paymentsByCustomer($shopId, $start, $end);
         // Credit sales, itemized per customer (drives the "detailed credits" table —
         // new credit issued, i.e. "Amadeni")
         $creditsByCustomer = $this->salesByCustomerForMethod($shopId, 'credit', $start, $end);
@@ -723,6 +724,7 @@ class DailySessionService
             'credits_by_customer'      => $creditsByCustomer,
             'total_repayments'         => $totalRepayments,
             'repayments_by_customer'   => $repaymentsByCustomer,
+            'payments_by_customer'     => $paymentsByCustomer,
             'cash_by_customer'         => $cashByCustomer,
             'momo_by_customer'         => $momoByCustomer,
             'card_by_customer'         => $cardByCustomer,
@@ -785,6 +787,34 @@ class DailySessionService
      * Sales for one payment channel, grouped by customer — shared by every
      * "<channel> — by Customer" breakdown table on the shop daily report.
      */
+    /**
+     * Money received per customer, one column per channel in a single pass.
+     * sales_count is distinct sales, so a split-paid sale counts once.
+     * Credit is not money received; it has its own table.
+     */
+    private function paymentsByCustomer(?int $shopId, $start, $end)
+    {
+        return DB::table('sale_payments')
+            ->join('sales', 'sale_payments.sale_id', '=', 'sales.id')
+            ->when($shopId !== null, fn ($q) => $q->where('sales.shop_id', $shopId))
+            ->whereIn('sale_payments.payment_method', ['cash', 'mobile_money', 'card', 'bank_transfer'])
+            ->whereNull('sales.voided_at')
+            ->whereNull('sales.deleted_at')
+            ->whereBetween('sales.sale_date', [$start, $end])
+            ->groupBy(DB::raw("COALESCE(sales.customer_name, 'Unknown')"))
+            ->orderByDesc(DB::raw('SUM(sale_payments.amount)'))
+            ->select(
+                DB::raw("COALESCE(sales.customer_name, 'Unknown') as customer_name"),
+                DB::raw("SUM(CASE WHEN sale_payments.payment_method = 'cash' THEN sale_payments.amount ELSE 0 END) as cash"),
+                DB::raw("SUM(CASE WHEN sale_payments.payment_method = 'mobile_money' THEN sale_payments.amount ELSE 0 END) as momo"),
+                DB::raw("SUM(CASE WHEN sale_payments.payment_method = 'card' THEN sale_payments.amount ELSE 0 END) as card"),
+                DB::raw("SUM(CASE WHEN sale_payments.payment_method = 'bank_transfer' THEN sale_payments.amount ELSE 0 END) as bank"),
+                DB::raw('SUM(sale_payments.amount) as total'),
+                DB::raw('COUNT(DISTINCT sales.id) as sales_count')
+            )
+            ->get();
+    }
+
     private function salesByCustomerForMethod(?int $shopId, string $paymentMethod, $start, $end)
     {
         return DB::table('sale_payments')

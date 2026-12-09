@@ -133,12 +133,6 @@ tfoot td { padding:9px 14px; font-weight:700; border-top:2px solid var(--line); 
         ['label' => 'Other',         'amount' => $summary['total_sales_other']],
     ];
 
-    $paymentByCustomerTables = [
-        ['label' => 'Cash — by Customer',          'data' => $summary['cash_by_customer']],
-        ['label' => 'Mobile Money — by Customer',  'data' => $summary['momo_by_customer']],
-        ['label' => 'Card — by Customer',          'data' => $summary['card_by_customer']],
-        ['label' => 'Bank Transfer — by Customer', 'data' => $summary['bank_by_customer']],
-    ];
 
     $varianceColor = fn ($v) => $v < 0 ? 'var(--red)' : ($v > 0 ? 'var(--amber)' : 'var(--green)');
 @endphp
@@ -537,38 +531,44 @@ tfoot td { padding:9px 14px; font-weight:700; border-top:2px solid var(--line); 
     @endif
 
     @if($viewMode === 'transactions')
-    @foreach($paymentByCustomerTables as $table)
-        @if(count($table['data']) > 0)
-        <div class="cell">
-            <div class="cell-head"><span class="dot c-accent"></span><span class="cell-title">{{ $table['label'] }}</span></div>
-            <table>
-                <thead>
-                    <tr>
-                        <th>Customer</th>
-                        <th>Sales</th>
-                        <th>Amount (RWF)</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach($table['data'] as $row)
-                    <tr>
-                        <td>{{ $row->customer_name }}</td>
-                        <td style="text-align:right">{{ number_format($row->sales_count) }}</td>
-                        <td style="text-align:right">{{ number_format($row->amount) }}</td>
-                    </tr>
-                    @endforeach
-                </tbody>
-                <tfoot>
-                    <tr>
-                        <td>Total</td>
-                        <td style="text-align:right">{{ number_format(collect($table['data'])->sum('sales_count')) }}</td>
-                        <td style="text-align:right">{{ number_format(collect($table['data'])->sum('amount')) }}</td>
-                    </tr>
-                </tfoot>
-            </table>
-        </div>
-        @endif
-    @endforeach
+    @php
+        $pbc     = collect($summary['payments_by_customer']);
+        $pbcChan = collect(['cash' => 'Cash', 'momo' => 'Mobile Money', 'card' => 'Card', 'bank' => 'Bank Transfer'])
+            ->filter(fn ($label, $k) => $pbc->sum($k) > 0);
+    @endphp
+    @if($pbc->isNotEmpty())
+    <div class="cell">
+        <div class="cell-head"><span class="dot c-accent"></span><span class="cell-title">Payments — by Customer</span></div>
+        <table>
+            <thead>
+                <tr>
+                    <th>Customer</th>
+                    @foreach($pbcChan as $label)<th>{{ $label }}</th>@endforeach
+                    <th>Sales</th>
+                    <th>Total (RWF)</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach($pbc as $row)
+                <tr>
+                    <td>{{ $row->customer_name }}</td>
+                    @foreach($pbcChan as $k => $label)<td style="text-align:right">{{ (int) $row->$k === 0 ? '—' : number_format($row->$k) }}</td>@endforeach
+                    <td style="text-align:right">{{ number_format($row->sales_count) }}</td>
+                    <td style="text-align:right">{{ number_format($row->total) }}</td>
+                </tr>
+                @endforeach
+            </tbody>
+            <tfoot>
+                <tr>
+                    <td>Total</td>
+                    @foreach($pbcChan as $k => $label)<td style="text-align:right">{{ number_format($pbc->sum($k)) }}</td>@endforeach
+                    <td style="text-align:right">{{ number_format($pbc->sum('sales_count')) }}</td>
+                    <td style="text-align:right">{{ number_format($pbc->sum('total')) }}</td>
+                </tr>
+            </tfoot>
+        </table>
+    </div>
+    @endif
 
     @if(count($summary['credits_by_customer']) > 0)
     <div class="cell">

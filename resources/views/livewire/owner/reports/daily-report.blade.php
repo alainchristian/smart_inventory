@@ -197,15 +197,6 @@
         $channels[] = ['label' => 'Other', 'amount' => $summary['total_sales_other']];
     }
 
-    // One "<channel> — by Customer" table per payment method — each only
-    // renders when it has rows, so a disabled or unused channel simply
-    // doesn't appear on the report.
-    $paymentByCustomerTables = [
-        ['label' => 'Cash — by Customer',          'data' => $summary['cash_by_customer']],
-        ['label' => 'Mobile Money — by Customer',  'data' => $summary['momo_by_customer']],
-        ['label' => 'Card — by Customer',          'data' => $summary['card_by_customer']],
-        ['label' => 'Bank Transfer — by Customer', 'data' => $summary['bank_by_customer']],
-    ];
 @endphp
 
 <div class="odr-header">
@@ -988,43 +979,49 @@
 @endif
 
 @if($viewMode === 'transactions')
-{{-- Payment method breakdowns — one per channel, only when it has data --}}
-@foreach($paymentByCustomerTables as $table)
-    @if(count($table['data']) > 0)
-    <div class="odr-table-wrap">
-        <div style="padding:14px 20px;border-bottom:1px solid var(--border)">
-            <div style="font-size:13px;font-weight:700;color:var(--text)">{{ $table['label'] }}</div>
-        </div>
-        <div class="odr-table-scroll">
-        <table class="odr-table">
-            <thead>
-                <tr>
-                    <th>Customer</th>
-                    <th style="text-align:right">Sales</th>
-                    <th style="text-align:right">Amount</th>
-                </tr>
-            </thead>
-            <tbody>
-                @foreach($table['data'] as $row)
-                <tr>
-                    <td>{{ $row->customer_name }}</td>
-                    <td style="text-align:right;font-family:var(--mono)">{{ number_format($row->sales_count) }}</td>
-                    <td style="text-align:right;white-space:nowrap">
-                        <span style="font-family:var(--mono)">{{ number_format($row->amount) }} <span style="font-size:10px;color:var(--text-dim)">RWF</span></span>
-                    </td>
-                </tr>
-                @endforeach
-                <tr class="odr-total-row">
-                    <td>Total</td>
-                    <td style="text-align:right;font-family:var(--mono)">{{ number_format(collect($table['data'])->sum('sales_count')) }}</td>
-                    <td style="text-align:right;font-family:var(--mono)">{{ number_format(collect($table['data'])->sum('amount')) }} RWF</td>
-                </tr>
-            </tbody>
-        </table>
-        </div>
+{{-- Payments per customer: one table, a column per channel (only channels with money) --}}
+@php
+    $pbc      = collect($summary['payments_by_customer']);
+    $pbcChan  = collect(['cash' => 'Cash', 'momo' => 'Mobile Money', 'card' => 'Card', 'bank' => 'Bank Transfer'])
+        ->filter(fn ($label, $k) => $pbc->sum($k) > 0);
+@endphp
+@if($pbc->isNotEmpty())
+<div class="odr-table-wrap">
+    <div style="padding:14px 20px;border-bottom:1px solid var(--border)">
+        <div style="font-size:13px;font-weight:700;color:var(--text)">Payments — by Customer</div>
     </div>
-    @endif
-@endforeach
+    <div class="odr-table-scroll">
+    <table class="odr-table">
+        <thead>
+            <tr>
+                <th>Customer</th>
+                @foreach($pbcChan as $k => $label)<th style="text-align:right">{{ $label }}</th>@endforeach
+                <th style="text-align:right">Sales</th>
+                <th style="text-align:right">Total</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach($pbc as $row)
+            <tr>
+                <td>{{ $row->customer_name }}</td>
+                @foreach($pbcChan as $k => $label)
+                    <td style="text-align:right;font-family:var(--mono);{{ (int) $row->$k === 0 ? 'color:var(--text-dim)' : '' }}">{{ (int) $row->$k === 0 ? '—' : number_format($row->$k) }}</td>
+                @endforeach
+                <td style="text-align:right;font-family:var(--mono)">{{ number_format($row->sales_count) }}</td>
+                <td style="text-align:right;font-family:var(--mono);font-weight:600">{{ number_format($row->total) }} <span style="font-size:10px;color:var(--text-dim)">RWF</span></td>
+            </tr>
+            @endforeach
+            <tr class="odr-total-row">
+                <td>Total</td>
+                @foreach($pbcChan as $k => $label)<td style="text-align:right;font-family:var(--mono)">{{ number_format($pbc->sum($k)) }}</td>@endforeach
+                <td style="text-align:right;font-family:var(--mono)">{{ number_format($pbc->sum('sales_count')) }}</td>
+                <td style="text-align:right;font-family:var(--mono)">{{ number_format($pbc->sum('total')) }} RWF</td>
+            </tr>
+        </tbody>
+    </table>
+    </div>
+</div>
+@endif
 
 {{-- Detailed Credits (Amadeni — new credit issued) --}}
 @if(count($summary['credits_by_customer']) > 0)
