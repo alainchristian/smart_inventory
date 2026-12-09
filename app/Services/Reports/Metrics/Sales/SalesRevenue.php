@@ -22,7 +22,7 @@ class SalesRevenue extends Metric
     public function present(array $raw, ReportContext $ctx): MetricResult
     {
         $r = MetricResult::make()
-            ->headline((int) ($raw['total_revenue'] ?? 0), 'money', 'Revenue')
+            ->headline((int) ($raw['total_revenue'] ?? 0), 'money', 'Sales before refunds')
             ->stat('Sales', (int) ($raw['transactions_count'] ?? 0), 'count')
             ->stat('Average sale', (int) ($raw['avg_transaction_value'] ?? 0), 'money')
             ->stat('Discounts given', (int) ($raw['total_discount'] ?? 0), 'money')

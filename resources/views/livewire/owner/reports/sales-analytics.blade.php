@@ -367,7 +367,7 @@
                 </svg>
             </div>
             <div class="ui-kpi-body">
-                <div class="ui-kpi-label">Revenue</div>
+                <div class="ui-kpi-label">Sales (before refunds)</div>
                 <div class="ui-kpi-sub">{{ number_format($rev['transactions_count']) }} transactions</div>
             </div>
             @php $rg = $rev['growth_percentage'] @endphp

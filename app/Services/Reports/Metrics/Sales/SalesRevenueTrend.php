@@ -24,7 +24,7 @@ class SalesRevenueTrend extends Metric
         $total = array_sum(array_column($raw, 'revenue'));
 
         return MetricResult::make()
-            ->headline($total, 'money', 'Revenue')
+            ->headline($total, 'money', 'Sales before refunds')
             ->stat('Daily average', (int) round($total / max(count($raw), 1)), 'money')
             ->stat('Best day', (int) max(array_column($raw, 'revenue') ?: [0]), 'money')
             ->table([

@@ -127,7 +127,7 @@
                 <x-icon name="dollar-sign" size="16" />
             </div>
             <div class="ui-kpi-body">
-                <div class="ui-kpi-label">Total Revenue</div>
+                <div class="ui-kpi-label">Sales (before refunds)</div>
                 <div class="ui-kpi-sub">{{ number_format($this->totalTransactions) }} transactions</div>
             </div>
         </div>

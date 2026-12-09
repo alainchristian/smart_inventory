@@ -27,7 +27,7 @@ class SalesByShop extends Metric
     public function present(array $raw, ReportContext $ctx): MetricResult
     {
         $r = MetricResult::make()
-            ->headline(array_sum(array_column($raw, 'revenue')), 'money', 'Revenue')
+            ->headline(array_sum(array_column($raw, 'revenue')), 'money', 'Sales before refunds')
             ->table([
                 'shop_name'       => ['Shop', 'text'],
                 'transactions'    => ['Sales', 'count'],
