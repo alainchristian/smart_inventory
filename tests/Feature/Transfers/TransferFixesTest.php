@@ -167,7 +167,7 @@ class TransferFixesTest extends TestCase
     {
         $t = $this->shipped();
 
-        $html = $this->actingAs($this->whMgr)->get(route('warehouse.transfers.delivery-note', $t))->assertOk()->getContent();
+        $html = $this->actingAs($this->whMgr)->get(route('warehouse.transfers.delivery-note', [$t, 'paper' => 'a4']))->assertOk()->getContent();
 
         $this->assertStringContainsString(local_time($t->shipped_at)->format('d M Y, H:i'), $html);
         // One line per product with its boxes; no box codes or item counts.

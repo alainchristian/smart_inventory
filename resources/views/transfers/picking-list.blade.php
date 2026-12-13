@@ -104,6 +104,7 @@
 
     <div class="doc-footer">{{ config('tenant.name') }} · {{ $transfer->transfer_number }} · Printed {{ local_time(now())->format('d M Y, H:i') }}</div>
     <button class="print-btn no-print" onclick="window.print()">Print</button>
+    <div class="no-print" style="text-align:center;margin-top:8px;font-size:12px"><a href="{{ request()->fullUrlWithQuery(['paper' => '80']) }}">Print on the small receipt printer</a></div>
 </div>
 </body>
 </html>

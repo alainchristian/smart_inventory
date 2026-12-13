@@ -230,6 +230,7 @@
         <button class="print-btn" onclick="window.print()">
             Print / Save as PDF
         </button>
+        <div style="margin-top:8px;font-size:12px"><a href="{{ request()->fullUrlWithQuery(['paper' => '80']) }}">Print on the small receipt printer</a></div>
         <div style="margin-top:8px;font-size:11px;color:#7a81a0">Or use your browser's Print to save it as a PDF</div>
     </div>
 

@@ -178,10 +178,26 @@ class TransferDispatchTest extends TestCase
         $this->svc->dispatch($t, null, ['handed_to_name' => 'Jean Driver', 'transporter_instructions' => 'Handle with care',
             'handover_signature' => self::SIG, 'expected_arrival_at' => now()->addHours(2)]);
 
-        $this->get(route('warehouse.transfers.delivery-note', $t))->assertOk()
+        $this->get(route('warehouse.transfers.delivery-note', [$t, 'paper' => 'a4']))->assertOk()
             ->assertSee('Requested')->assertSee('Approved')->assertSee('Dispatched')->assertSee('Expected')
             ->assertSee('Handle with care')->assertSee('Jean Driver')
             ->assertSee('Alice Shopkeeper')->assertSee('0788 000 111')
             ->assertSee(self::SIG, false);
+    }
+
+    public function test_documents_print_on_the_80mm_receipt_printer_by_default(): void
+    {
+        $t = $this->ready();
+        $this->actingAs($this->whMgr);
+        $this->svc->dispatch($t, null, ['handed_to_name' => 'Jean Driver', 'transporter_instructions' => 'Handle with care',
+            'handover_signature' => self::SIG, 'expected_arrival_at' => now()->addHours(2)]);
+
+        $this->get(route('warehouse.transfers.delivery-note', $t))->assertOk()
+            ->assertSee('size:80mm auto', false)->assertSee('Delivery note')
+            ->assertSee('Handle with care')->assertSee('Jean Driver')->assertSee('Alice Shopkeeper')
+            ->assertSee(self::SIG, false);
+        $this->get(route('warehouse.transfers.picking-list', $t))->assertOk()->assertSee('size:80mm auto', false)->assertSee('Picking list');
+        // The full-page version is one query away.
+        $this->get(route('warehouse.transfers.delivery-note', [$t, 'paper' => 'a4']))->assertOk()->assertDontSee('size:80mm auto', false);
     }
 }
