@@ -25,6 +25,11 @@
 .tfd-card-sub { font-size:12px;color:var(--text-dim);margin-top:2px }
 .tfd-card-body { padding:16px 18px }
 .tfd-progress { padding:20px 18px 18px }
+.tfd-fold { width:100%;border:none;background:transparent;cursor:pointer;font-family:inherit;border-bottom:none }
+.tfd-fold:hover { background:var(--surface2) }
+.tfd-card:has(> .m-scroll[style*="display: block"]) > .tfd-fold, .tfd-fold[aria-expanded="true"] { border-bottom:1px solid var(--border) }
+.tfd-fold-hint { display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;color:var(--accent);flex-shrink:0 }
+.tfd-prog-small { display:none }
 
 .tfd-grid { display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;align-items:start }
 
@@ -76,7 +81,7 @@
 .tfd-x { width:32px;height:32px;display:inline-flex;align-items:center;justify-content:center;border:none;border-radius:8px;background:var(--surface2);color:var(--text-sub);cursor:pointer }
 .tfd-x:hover { background:var(--surface3) }
 
-@media (max-width:1100px) { .tfd-grid { grid-template-columns:1fr } }
+@media (max-width:1100px) { .tfd-grid { grid-template-columns:1fr } .tfd-prog-wide { display:none } .tfd-prog-small { display:block } }
 @media (max-width:640px) {
     .tfd-card-head, .tfd-card-body, .tfd-progress, .tfd-review-foot { padding-left:12px;padding-right:12px }
     .tfd-alert { padding:12px }
@@ -211,7 +216,7 @@
 @endif
 
 {{-- ═══ Progress ═════════════════════════════════════════════════════ --}}
-<div class="tfd-card">
+<div class="tfd-card tfd-prog-wide">
     <div class="tfd-progress"><x-transfers.timeline :transfer="$t" /></div>
 </div>
 
@@ -371,16 +376,25 @@
             @endif
         </div>
 
-        {{-- ═══ Boxes ════════════════════════════════════════════════ --}}
+        {{-- Smaller screens: progress sits right under the items --}}
+        <div class="tfd-card tfd-prog-small">
+            <div class="tfd-card-head"><h2 class="tfd-card-title">Progress</h2></div>
+            <div class="tfd-progress"><x-transfers.timeline :transfer="$t" /></div>
+        </div>
+
+        {{-- ═══ Boxes (hidden until opened) ═══════════════════════════ --}}
         @if($t->boxes->isNotEmpty())
-            <div class="tfd-card">
-                <div class="tfd-card-head">
-                    <div>
+            <div class="tfd-card" x-data="{ open: false }">
+                <button type="button" class="tfd-card-head tfd-fold" @click="open = !open" :aria-expanded="open">
+                    <div style="text-align:left">
                         <h2 class="tfd-card-title">Boxes</h2>
                         <div class="tfd-card-sub">{{ $t->boxes->count() }} {{ Str::plural('box', $t->boxes->count()) }} · {{ number_format($t->boxes->sum(fn ($tb) => $tb->box?->items_remaining ?? 0)) }} items</div>
                     </div>
-                </div>
-                <div class="m-scroll">
+                    <span class="tfd-fold-hint"><span x-text="open ? 'Hide' : 'Show'">Show</span>
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" :style="open ? 'transform:rotate(180deg)' : ''" style="transition:transform .18s"><path stroke-linecap="round" stroke-linejoin="round" d="M6 9l6 6 6-6"/></svg>
+                    </span>
+                </button>
+                <div class="m-scroll" x-show="open" x-cloak style="display:none">
                     <table class="tfd-table m-sticky-first" style="min-width:560px">
                         <thead><tr><th>Box</th><th>Product</th><th class="tfd-r">Items</th><th>State</th></tr></thead>
                         <tbody>
