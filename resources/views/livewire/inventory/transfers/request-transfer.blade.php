@@ -80,20 +80,25 @@
 .rf-total-v { font:800 17px var(--mono);color:var(--text);line-height:1.1 }
 .rf-total-l { font-size:11px;color:var(--text-dim);margin-top:2px }
 .rf-submit { width:100%;justify-content:center;padding:11px 16px;font-size:14px }
-.rf-submitbar { margin-top:4px }
+.rf-submitbar { padding:0 18px 16px }
 .rf-flash { font-size:12px;margin-top:10px;line-height:1.5 }
 .rf-basket-empty { padding:18px 0;text-align:center;font-size:13px;color:var(--text-dim) }
 
 /* Tablet and phone: the request becomes a bottom drawer, like the POS cart */
 @media (max-width:1000px) {
     .rf-layout { grid-template-columns:minmax(0,1fr) }
-    .rf-panel { position:fixed;left:0;right:0;bottom:0;height:88vh;z-index:301;background:var(--surface);border-radius:16px 16px 0 0;
-                box-shadow:0 -4px 32px rgba(26,31,54,.15);overflow-y:auto;overscroll-behavior:contain;
+    /* A column: title, the scrolling part, and Send pinned at the bottom (not "sticky" inside the
+       scroll, which floated mid-screen on short requests). Height follows the visible screen
+       (dvh / visualViewport), so browser bars and the keyboard never cover Send. */
+    .rf-panel { position:fixed;left:0;right:0;bottom:var(--rf-kb, 0px);height:88vh;height:calc(var(--rf-vvh, 100dvh) * .9);max-height:calc(100dvh - 12px);
+                z-index:301;background:var(--surface);border-radius:16px 16px 0 0;display:flex;flex-direction:column;overflow:hidden;
+                box-shadow:0 -4px 32px rgba(26,31,54,.15);
                 transform:translateY(100%);transition:transform .3s cubic-bezier(.4,0,.2,1);visibility:hidden }
     .rf-panel.open { transform:translateY(0);visibility:visible }
-    .rf-panel .rf-card { box-shadow:none;margin-bottom:0 }
-    /* Send stays in view while the request scrolls */
-    .rf-submitbar { position:sticky;bottom:0;z-index:2;margin:8px -18px 0;padding:10px 18px calc(10px + var(--m-safe-bottom, 0px));
+    .rf-panel .rf-card { box-shadow:none;margin-bottom:0;flex:1;min-height:0;display:flex;flex-direction:column }
+    .rf-panel .rf-card-head, .rf-handle { flex-shrink:0 }
+    .rf-panel .rf-card-body { flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch }
+    .rf-submitbar { flex-shrink:0;padding:10px 18px calc(10px + var(--m-safe-bottom, 0px));border-top:1px solid var(--border);
                     background:var(--surface);box-shadow:0 -6px 14px rgba(26,31,54,.08) }
     .rf-handle { display:block;width:36px;height:4px;background:var(--border);border-radius:2px;margin:10px auto 0 }
     .rf-close { display:flex;align-items:center;justify-content:center;width:32px;height:32px;border:none;border-radius:8px;background:var(--surface2);color:var(--text-sub);cursor:pointer }
@@ -107,7 +112,7 @@
 @media (max-width:640px) {
     .rf-card-head, .rf-card-body { padding-left:12px;padding-right:12px }
     .rf-basket { margin:0 -12px;padding:4px 12px }
-    .rf-submitbar { margin-left:-12px;margin-right:-12px;padding-left:12px;padding-right:12px }
+    .rf-submitbar { padding-left:12px;padding-right:12px }
     .rf-search-wrap { min-width:0;max-width:none;flex:1 1 100% }
     .rf-search, .rf-select, .rf-textarea { font-size:16px }
     .rf-table { min-width:0 }
@@ -151,6 +156,20 @@
           over(pid) { return this.qty(pid) > (this.meta(pid).avail || 0) },
           totalBoxes() { return this.$wire.items.reduce((s, i) => s + (parseInt(i.boxes_requested) || 0), 0) },
           totalItems() { return this.$wire.items.reduce((s, i) => s + (parseInt(i.boxes_requested) || 0) * (this.meta(i.product_id).ipb || 0), 0) },
+          // Keep the drawer inside what is really visible (browser bars, on-screen keyboard).
+          init() {
+              const vv = window.visualViewport; if (!vv) return;
+              const root = document.documentElement;
+              this._vv = () => {
+                  root.style.setProperty('--rf-vvh', vv.height + 'px');
+                  root.style.setProperty('--rf-kb', Math.max(0, innerHeight - vv.height - vv.offsetTop) + 'px');
+              };
+              vv.addEventListener('resize', this._vv); vv.addEventListener('scroll', this._vv); this._vv();
+          },
+          destroy() {
+              const vv = window.visualViewport; if (vv && this._vv) { vv.removeEventListener('resize', this._vv); vv.removeEventListener('scroll', this._vv); }
+              document.documentElement.style.removeProperty('--rf-vvh'); document.documentElement.style.removeProperty('--rf-kb');
+          },
           fmt(n) { return Number(n).toLocaleString('en-US') },
       }" @keydown.escape.window="drawer=false"
       @rf-line-focus.window="
@@ -334,8 +353,9 @@
                     <textarea id="rf-notes" wire:model="notes" class="rf-textarea" maxlength="1000" placeholder="e.g. For the weekend promotion"></textarea>
                 </div>
 
+            </div>
+            <div class="rf-submitbar">
                 @if(session('error'))<div class="rf-flash" style="color:var(--red);margin:0 0 10px">{{ session('error') }}</div>@endif
-                <div class="rf-submitbar">
                 <button type="submit" class="tf-btn tf-btn-primary rf-submit" wire:loading.attr="disabled" wire:target="submit"
                         @disabled(empty($items) || ! $fromWarehouseId || ! $toShopId)>
                     <span wire:loading.remove wire:target="submit">Send request</span>
@@ -344,7 +364,6 @@
                         Sending…
                     </span>
                 </button>
-                </div>
             </div>
         </div>
     </div>
