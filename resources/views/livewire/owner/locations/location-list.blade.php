@@ -405,7 +405,7 @@
                 </td>
             </tr>
             @else
-            <tr class="{{ !$row->is_active ? 'inactive' : '' }}">
+            <tr class="{{ !$row->is_active ? 'inactive' : '' }}" wire:click="openEdit({{ $row->id }})" style="cursor:pointer">
                 <td style="padding-left:14px">
                     <div class="lm-icon" style="background:var(--green-dim);color:var(--green)">
                         <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -454,7 +454,7 @@
                     </span>
                     @endif
                 </td>
-                <td style="text-align:right">
+                <td style="text-align:right" wire:click.stop>
                     <div style="display:flex;gap:6px;justify-content:flex-end">
                         <button wire:click="openEdit({{ $row->id }})" class="lm-action">Edit</button>
                         <button wire:click="confirmToggle({{ $row->id }})"
@@ -540,7 +540,7 @@
                 </td>
             </tr>
             @else
-            <tr class="{{ !$row->is_active ? 'inactive' : '' }}">
+            <tr class="{{ !$row->is_active ? 'inactive' : '' }}" wire:click="openEdit({{ $row->id }})" style="cursor:pointer">
                 <td style="padding-left:14px">
                     <div class="lm-icon" style="background:var(--accent-dim);color:var(--accent)">
                         <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -590,7 +590,7 @@
                     </span>
                     @endif
                 </td>
-                <td style="text-align:right">
+                <td style="text-align:right" wire:click.stop>
                     <div style="display:flex;gap:6px;justify-content:flex-end">
                         <button wire:click="openEdit({{ $row->id }})" class="lm-action">Edit</button>
                         <button wire:click="confirmToggle({{ $row->id }})"

@@ -226,7 +226,7 @@
                     </thead>
                     <tbody>
                         @foreach($customers as $customer)
-                            <tr wire:key="customer-{{ $customer->id }}">
+                            <tr wire:key="customer-{{ $customer->id }}" wire:click="openEdit({{ $customer->id }})" style="cursor:pointer">
                                 <td style="font-weight:600;color:var(--text)">{{ $customer->name }}</td>
                                 <td style="text-align:right;white-space:nowrap">
                                     @if($customer->outstanding_balance > 0)
@@ -242,7 +242,7 @@
                                 <td class="cu-hide-mob" style="color:var(--text-dim)">{{ $customer->email ?: '—' }}</td>
                                 <td class="cu-hide-mob" style="color:var(--text-dim)">{{ $customer->shop?->name ?? 'Unassigned' }}</td>
                                 <td class="cu-hide-mob" style="color:var(--text-dim)">{{ $customer->registeredBy?->name ?? '—' }}</td>
-                                <td style="text-align:right">
+                                <td style="text-align:right" wire:click.stop>
                                     <button wire:click="openEdit({{ $customer->id }})" class="cu-action">Edit</button>
                                 </td>
                             </tr>

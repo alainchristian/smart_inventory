@@ -14,6 +14,22 @@ import '@fontsource/dm-mono/500.css';
 import Sortable from 'sortablejs';
 window.Sortable = Sortable;
 
+
+// Clickable table rows: <tr data-href="/url"> opens that page when the row is
+// clicked (the row's own button / link keeps working). Ignores clicks on
+// controls and while text is being selected.
+document.addEventListener('click', (e) => {
+    const row = e.target.closest && e.target.closest('tr[data-href]');
+    if (!row || e.defaultPrevented || e.button !== 0) return;
+    if (e.target.closest('a, button, input, select, textarea, label, summary, [role="button"], [data-no-row]')) return;
+    if (window.getSelection && String(window.getSelection()).length) return;
+    const href = row.dataset.href;
+    if (!href) return;
+    if (e.ctrlKey || e.metaKey) { window.open(href, '_blank'); return; }
+    if (window.Livewire && typeof window.Livewire.navigate === 'function' && row.dataset.rowNav !== 'full') window.Livewire.navigate(href);
+    else window.location.href = href;
+});
+
 // Wait for Alpine (bundled with Livewire) to be available
 document.addEventListener('alpine:init', () => {
     // Get the Alpine instance from Livewire

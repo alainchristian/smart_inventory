@@ -208,7 +208,7 @@
                             </tr>
                             @continue
                         @endif
-                        <tr wire:key="row-{{ $r->id }}">
+                        <tr wire:key="row-{{ $r->id }}" data-href="{{ route('owner.reports.custom.view', $r->id) }}">
                             <td>
                                 <a href="{{ route('owner.reports.custom.view', $r->id) }}" class="rl-name" wire:navigate title="{{ $r->name }}">{{ $r->name }}</a>
                                 @if ($r->description) <div class="rl-desc" title="{{ $r->description }}">{{ $r->description }}</div> @endif

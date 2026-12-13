@@ -15,7 +15,15 @@
     $event = $t->lastEvent();
     $boxes = (int) $t->boxes_requested;
 @endphp
-<tr wire:key="tfl-{{ $waiting ? 'n' : 'r' }}-{{ $t->id }}">
+@php
+    // Same place the row's action button goes
+    $rowUrl = match (true) {
+        $role === 'warehouse' && $t->status === S::APPROVED => route('warehouse.transfers.pack', $t),
+        $role === 'shop' && in_array($t->status, [S::IN_TRANSIT, S::DELIVERED], true) => route('shop.transfers.receive', $t),
+        default => $showRoute,
+    };
+@endphp
+<tr wire:key="tfl-{{ $waiting ? 'n' : 'r' }}-{{ $t->id }}" data-href="{{ $rowUrl }}">
     <td>
         <a href="{{ $showRoute }}" wire:navigate class="tfl-num">{{ $t->transfer_number }}</a>
         <div class="tfl-sub m-hide">{{ $t->items_count }} {{ Str::plural('product', $t->items_count) }}</div>

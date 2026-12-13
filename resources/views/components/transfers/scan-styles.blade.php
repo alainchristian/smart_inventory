@@ -42,6 +42,8 @@
 .tfs-state { display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;padding:3px 8px;border-radius:6px;white-space:nowrap }
 .tfs-act { padding:4px 10px;border-radius:7px;border:1.5px solid var(--border);background:var(--surface);font:600 12px var(--font);
            color:var(--text-sub);cursor:pointer;white-space:nowrap;transition:all var(--tr) }
+tr.tfs-click { cursor:pointer }
+tr.tfs-click:hover > td { background:var(--surface2) }
 .tfs-act:hover { border-color:var(--accent);color:var(--accent) }
 .tfs-act.danger:hover { border-color:var(--red);color:var(--red) }
 .tfs-act.on { background:var(--red-dim);border-color:var(--red);color:var(--red) }

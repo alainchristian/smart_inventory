@@ -45,7 +45,8 @@
             <tbody>
                 @foreach($summary as $row)
                     @php $pct = $row['boxes_shipped'] > 0 ? min(100, round($row['boxes_received'] / $row['boxes_shipped'] * 100)) : 0; @endphp
-                    <tr class="{{ $row['complete'] ? 'done' : '' }}" wire:key="ship-{{ $row['product_id'] }}">
+                    <tr class="{{ $row['complete'] ? 'done' : 'tfs-click' }}" wire:key="ship-{{ $row['product_id'] }}"
+                        @if(! $row['complete']) wire:click="receiveProduct({{ $row['product_id'] }})" @endif>
                         <td><span class="tfs-prod">{{ $row['product_name'] }}</span></td>
                         <td class="tfs-r"><span class="tfs-n">{{ $row['boxes_received'] }}</span> <span class="tfs-mono">/ {{ $row['boxes_shipped'] }}</span></td>
                         <td style="width:30%"><div class="tfs-bar {{ $row['complete'] ? 'full' : '' }}"><span style="width:{{ $pct }}%"></span></div></td>
@@ -56,7 +57,7 @@
                                 <span style="display:inline-flex;align-items:center;gap:8px">
                                     <span class="tfs-state" style="background:var(--amber-dim);color:var(--amber)">{{ $row['boxes_shipped'] - $row['boxes_received'] }} to scan</span>
                                     {{-- No barcode needed: count boxes in from the list --}}
-                                    <button type="button" class="tfs-act" wire:click="receiveProduct({{ $row['product_id'] }})">Receive</button>
+                                    <button type="button" class="tfs-act" wire:click.stop="receiveProduct({{ $row['product_id'] }})">Receive</button>
                                 </span>
                             @endif
                         </td>

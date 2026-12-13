@@ -305,7 +305,7 @@
                                 ? $customer->last_repayment_at->lt($cutoff)
                                 : ($customer->last_credit_at && $customer->last_credit_at->lt($cutoff));
                         @endphp
-                        <tr wire:key="cust-{{ $customer->id }}">
+                        <tr wire:key="cust-{{ $customer->id }}" @if(auth()->user()->isShopManager()) wire:click="selectCustomer({{ $customer->id }})" style="cursor:pointer" @endif>
                             <td>
                                 <div class="cr-cust-main">
                                     {{ $customer->name }}
@@ -338,7 +338,7 @@
                             <td style="color:var(--text-dim);font-size:12px">
                                 {{ $customer->last_repayment_at?->diffForHumans() ?? __('Never') }}
                             </td>
-                            <td style="text-align:center">
+                            <td style="text-align:center" wire:click.stop>
                                 @if(auth()->user()->isShopManager())
                                     <button wire:click="selectCustomer({{ $customer->id }})" class="cr-action">
                                         {{ __('Record Payment') }}

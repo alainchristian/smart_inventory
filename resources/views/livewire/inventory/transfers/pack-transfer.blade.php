@@ -40,7 +40,8 @@
             <tbody>
                 @foreach($summary as $row)
                     @php $pct = $row['boxes_needed'] > 0 ? min(100, round($row['boxes_packed'] / $row['boxes_needed'] * 100)) : 0; @endphp
-                    <tr class="{{ $row['complete'] ? 'done' : '' }}" wire:key="need-{{ $row['product_id'] }}">
+                    <tr class="{{ $row['complete'] ? 'done' : 'tfs-click' }}" wire:key="need-{{ $row['product_id'] }}"
+                        @if(! $row['complete']) wire:click="packProduct({{ $row['product_id'] }})" @endif>
                         <td><span class="tfs-prod">{{ $row['product_name'] }}</span></td>
                         <td class="tfs-r"><span class="tfs-n">{{ $row['boxes_packed'] }}</span> <span class="tfs-mono">/ {{ $row['boxes_needed'] }}</span></td>
                         <td style="width:30%"><div class="tfs-bar {{ $row['complete'] ? 'full' : '' }}"><span style="width:{{ $pct }}%"></span></div></td>
@@ -51,7 +52,7 @@
                                 <span style="display:inline-flex;align-items:center;gap:8px">
                                     <span class="tfs-state" style="background:var(--amber-dim);color:var(--amber)">{{ $row['boxes_needed'] - $row['boxes_packed'] }} to go</span>
                                     {{-- No barcode needed: pack straight from the list --}}
-                                    <button type="button" class="tfs-act" wire:click="packProduct({{ $row['product_id'] }})">Pack</button>
+                                    <button type="button" class="tfs-act" wire:click.stop="packProduct({{ $row['product_id'] }})">Pack</button>
                                 </span>
                             @endif
                         </td>

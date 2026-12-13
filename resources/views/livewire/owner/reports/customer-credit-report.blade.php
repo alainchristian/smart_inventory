@@ -221,7 +221,7 @@
             </thead>
             <tbody>
                 @forelse($this->customers as $customer)
-                    <tr style="border-bottom:1px solid var(--border)">
+                    <tr style="border-bottom:1px solid var(--border);cursor:pointer" wire:click="showCustomerHistory({{ $customer->id }})">
                         <td data-label="Customer" style="padding:12px 16px;font-weight:600;color:var(--text)">{{ $customer->name }}</td>
                         <td data-label="Phone" style="padding:12px 16px;font-family:var(--mono);color:var(--text-sub);font-size:12px">{{ $customer->phone }}</td>
                         <td data-label="Shop" style="padding:12px 16px;color:var(--text)">{{ $customer->shop?->name ?? 'N/A' }}</td>
@@ -241,7 +241,7 @@
                                 <span style="color:var(--text-dim)">—</span>
                             @endif
                         </td>
-                        <td data-label="Actions" style="text-align:center;padding:12px 16px">
+                        <td data-label="Actions" style="text-align:center;padding:12px 16px" wire:click.stop>
                             <button wire:click="showCustomerHistory({{ $customer->id }})"
                                 style="padding:6px 12px;border-radius:6px;background:var(--primary);color:white;font-size:11px;font-weight:600;border:none;cursor:pointer;text-transform:uppercase;letter-spacing:0.5px">
                                 View History

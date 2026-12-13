@@ -734,7 +734,7 @@
             </thead>
             <tbody>
                 @forelse($recentTxns as $txn)
-                <tr>
+                <tr @if(($txn['kind'] ?? 'sale') !== 'refund') data-href="{{ route('owner.sales.show', $txn['id']) }}" @endif>
                     <td>
                         @if(($txn['kind'] ?? 'sale') === 'refund')
                         <span style="font-family:var(--mono);font-weight:700;color:var(--red);white-space:nowrap">{{ $txn['sale_number'] }}</span>

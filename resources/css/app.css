@@ -2884,3 +2884,8 @@ input.num-input[type="text"][inputmode] {
   font-variant-numeric: tabular-nums;
 }
 input.num-input.num-center[type="text"][inputmode] { text-align: center; }
+
+/* Clickable rows (tr[data-href], see app.js) */
+tr[data-href] { cursor:pointer }
+tr[data-href]:hover > td { background:var(--surface2) }
+tr[data-href]:active > td { background:var(--surface3) }

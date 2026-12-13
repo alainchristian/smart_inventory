@@ -80,6 +80,7 @@
 .rf-total-v { font:800 17px var(--mono);color:var(--text);line-height:1.1 }
 .rf-total-l { font-size:11px;color:var(--text-dim);margin-top:2px }
 .rf-submit { width:100%;justify-content:center;padding:11px 16px;font-size:14px }
+.rf-submitbar { margin-top:4px }
 .rf-flash { font-size:12px;margin-top:10px;line-height:1.5 }
 .rf-basket-empty { padding:18px 0;text-align:center;font-size:13px;color:var(--text-dim) }
 
@@ -91,6 +92,9 @@
                 transform:translateY(100%);transition:transform .3s cubic-bezier(.4,0,.2,1);visibility:hidden }
     .rf-panel.open { transform:translateY(0);visibility:visible }
     .rf-panel .rf-card { box-shadow:none;margin-bottom:0 }
+    /* Send stays in view while the request scrolls */
+    .rf-submitbar { position:sticky;bottom:0;z-index:2;margin:8px -18px 0;padding:10px 18px calc(10px + var(--m-safe-bottom, 0px));
+                    background:var(--surface);box-shadow:0 -6px 14px rgba(26,31,54,.08) }
     .rf-handle { display:block;width:36px;height:4px;background:var(--border);border-radius:2px;margin:10px auto 0 }
     .rf-close { display:flex;align-items:center;justify-content:center;width:32px;height:32px;border:none;border-radius:8px;background:var(--surface2);color:var(--text-sub);cursor:pointer }
     .rf-overlay { display:block;position:fixed;inset:0;z-index:300;background:rgba(26,31,54,.45);backdrop-filter:blur(3px) }
@@ -103,6 +107,7 @@
 @media (max-width:640px) {
     .rf-card-head, .rf-card-body { padding-left:12px;padding-right:12px }
     .rf-basket { margin:0 -12px;padding:4px 12px }
+    .rf-submitbar { margin-left:-12px;margin-right:-12px;padding-left:12px;padding-right:12px }
     .rf-search-wrap { min-width:0;max-width:none;flex:1 1 100% }
     .rf-search, .rf-select, .rf-textarea { font-size:16px }
     .rf-table { min-width:0 }
@@ -125,16 +130,29 @@
     $inBasket = collect($items)->pluck('product_id')->map(fn ($id) => (int) $id)->all();
     $productsById = $products->keyBy('id');
     $lineProduct = fn ($id) => $productsById[$id] ?? \App\Models\Product::find($id);
-    $totalBoxes = 0; $totalItems = 0;
+    $totalBoxes = 0; $totalItems = 0; $basketMeta = [];
     foreach ($items as $i) {
         $bx = (int) ($i['boxes_requested'] ?? 0);
+        $ipb = (int) ($lineProduct($i['product_id'])?->items_per_box ?? 0);
         $totalBoxes += $bx;
-        $totalItems += $bx * (int) ($lineProduct($i['product_id'])?->items_per_box ?? 0);
+        $totalItems += $bx * $ipb;
+        $basketMeta[$i['product_id']] = ['ipb' => $ipb, 'avail' => (int) ($stockLevels[$i['product_id']]['total_boxes'] ?? 0)];
     }
 @endphp
 
-<form wire:submit.prevent="submit" class="rf-layout"
-      x-data="{ drawer:false }" @keydown.escape.window="drawer=false"
+<form wire:submit.prevent="submit" class="rf-layout" data-meta="{{ json_encode($basketMeta) }}"
+      x-data="{
+          drawer:false,
+          meta(pid) { try { return JSON.parse(this.$root.dataset.meta || '{}')[pid] || {} } catch (e) { return {} } },
+          idx(pid) { return this.$wire.items.findIndex(i => i.product_id == pid) },
+          qty(pid) { const i = this.idx(pid); return i < 0 ? 0 : (parseInt(this.$wire.items[i].boxes_requested) || 0) },
+          // Steppers change the number here in the browser (no request per tap); the server gets it with Send.
+          step(pid, d) { const i = this.idx(pid); if (i >= 0) this.$wire.$set('items.' + i + '.boxes_requested', String(Math.max(1, this.qty(pid) + d)), false) },
+          over(pid) { return this.qty(pid) > (this.meta(pid).avail || 0) },
+          totalBoxes() { return this.$wire.items.reduce((s, i) => s + (parseInt(i.boxes_requested) || 0), 0) },
+          totalItems() { return this.$wire.items.reduce((s, i) => s + (parseInt(i.boxes_requested) || 0) * (this.meta(i.product_id).ipb || 0), 0) },
+          fmt(n) { return Number(n).toLocaleString('en-US') },
+      }" @keydown.escape.window="drawer=false"
       @rf-line-focus.window="
           if (innerWidth <= 1000) drawer = true;
           $nextTick(() => setTimeout(() => {
@@ -273,26 +291,24 @@
                             $p = $lineProduct($item['product_id']);
                             $boxes = (int) ($item['boxes_requested'] ?? 0);
                             $avail = $stockLevels[$item['product_id']]['total_boxes'] ?? 0;
-                            $over = $boxes > $avail && $boxes > 0;
+                            $pid = (int) $item['product_id'];
                         @endphp
                         @if($p)
-                            <div class="rf-line" id="rl-{{ $item['product_id'] }}" wire:key="rl-{{ $item['product_id'] }}">
+                            <div class="rf-line" id="rl-{{ $pid }}" wire:key="rl-{{ $pid }}">
                                 <div class="rf-line-top">
                                     <div class="rf-line-name" title="{{ $p->name }}">{{ $p->name }}</div>
-                                    <span class="rf-line-stock {{ $over ? 'over' : '' }}">{{ $avail }} in warehouse</span>
+                                    <span class="rf-line-stock" :class="{ over: over({{ $pid }}) }">{{ $avail }} in warehouse</span>
                                     <button type="button" class="rf-rm m-tap" wire:click="removeItem({{ $index }})" aria-label="Remove {{ $p->name }}">×</button>
                                 </div>
                                 <div class="rf-line-qty">
                                     <div class="rf-step">
-                                        <button type="button" wire:click="decrementItem({{ $index }})" aria-label="One box less">−</button>
-                                        <x-number-input class="rf-qty {{ $over ? 'over' : '' }}" align="center" wire:model.live.debounce.300ms="items.{{ $index }}.boxes_requested" aria-label="Boxes of {{ $p->name }}" />
-                                        <button type="button" wire:click="incrementItem({{ $index }})" aria-label="One box more">+</button>
+                                        <button type="button" @click="step({{ $pid }}, -1)" aria-label="One box less">−</button>
+                                        <x-number-input class="rf-qty" x-bind:class="{ over: over({{ $pid }}) }" align="center" wire:model="items.{{ $index }}.boxes_requested" aria-label="Boxes of {{ $p->name }}" />
+                                        <button type="button" @click="step({{ $pid }}, 1)" aria-label="One box more">+</button>
                                     </div>
-                                    <span class="rf-line-meta">{{ Str::plural('box', $boxes) }} · {{ number_format($boxes * (int) $p->items_per_box) }} items</span>
+                                    <span class="rf-line-meta"><span x-text="qty({{ $pid }}) === 1 ? '1 box' : qty({{ $pid }}) + ' boxes'">{{ Str::plural('box', $boxes) }}</span> · <span x-text="fmt(qty({{ $pid }}) * {{ (int) $p->items_per_box }})">{{ number_format($boxes * (int) $p->items_per_box) }}</span> items</span>
                                 </div>
-                                @if($over)
-                                    <div class="rf-warn">Only {{ $avail }} in the warehouse.</div>
-                                @endif
+                                <div class="rf-warn" x-show="over({{ $pid }})" x-cloak style="display:none">Only {{ $avail }} in the warehouse.</div>
                                 @error("items.{$index}.boxes_requested")<div class="rf-warn">{{ $message }}</div>@enderror
                             </div>
                         @endif
@@ -302,9 +318,9 @@
                 </div>
 
                 <div class="rf-totals">
-                    <div><div class="rf-total-v">{{ count($items) }}</div><div class="rf-total-l">Products</div></div>
-                    <div><div class="rf-total-v">{{ number_format($totalBoxes) }}</div><div class="rf-total-l">Boxes</div></div>
-                    <div><div class="rf-total-v">{{ number_format($totalItems) }}</div><div class="rf-total-l">Items</div></div>
+                    <div><div class="rf-total-v" x-text="$wire.items.length">{{ count($items) }}</div><div class="rf-total-l">Products</div></div>
+                    <div><div class="rf-total-v" x-text="fmt(totalBoxes())">{{ number_format($totalBoxes) }}</div><div class="rf-total-l">Boxes</div></div>
+                    <div><div class="rf-total-v" x-text="fmt(totalItems())">{{ number_format($totalItems) }}</div><div class="rf-total-l">Items</div></div>
                 </div>
 
                 <div class="rf-field">
@@ -318,6 +334,8 @@
                     <textarea id="rf-notes" wire:model="notes" class="rf-textarea" maxlength="1000" placeholder="e.g. For the weekend promotion"></textarea>
                 </div>
 
+                @if(session('error'))<div class="rf-flash" style="color:var(--red);margin:0 0 10px">{{ session('error') }}</div>@endif
+                <div class="rf-submitbar">
                 <button type="submit" class="tf-btn tf-btn-primary rf-submit" wire:loading.attr="disabled" wire:target="submit"
                         @disabled(empty($items) || ! $fromWarehouseId || ! $toShopId)>
                     <span wire:loading.remove wire:target="submit">Send request</span>
@@ -326,7 +344,7 @@
                         Sending…
                     </span>
                 </button>
-                @if(session('error'))<div class="rf-flash" style="color:var(--red)">{{ session('error') }}</div>@endif
+                </div>
             </div>
         </div>
     </div>
