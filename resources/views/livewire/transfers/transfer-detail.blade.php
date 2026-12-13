@@ -142,7 +142,7 @@
             <a href="{{ route($role . '.transfers.received-note', $t) }}" target="_blank" class="tf-btn tf-btn-ghost">Received note</a>
         @endif
         @if($noteUrl && $shipped)
-            <a href="{{ $noteUrl }}" target="_blank" class="tf-btn tf-btn-ghost">
+            <a href="{{ $noteUrl }}" target="_blank" class="tf-btn tf-btn-primary">
                 <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
                 Delivery note
             </a>
@@ -152,16 +152,6 @@
 
 {{-- ═══ Alerts (only when there's something to say) ══════════════════ --}}
 <div x-data x-on:transfer-dispatched.window="window.open($event.detail.url, '_blank')"></div>
-@if($justDispatched && $noteUrl)
-    <div class="tfd-alert" style="--tfd-tone:var(--green)">
-        <svg class="tfd-alert-icon" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
-        <div style="flex:1">
-            <div class="tfd-alert-title">Dispatched — give the delivery note to the driver</div>
-            <div class="tfd-alert-text">It lists every box, the instructions and where it goes. The shop scans the boxes in and signs on arrival.</div>
-        </div>
-        <a href="{{ $noteUrl }}" target="_blank" class="tf-btn tf-btn-primary" style="align-self:center">Print delivery note</a>
-    </div>
-@endif
 @if($status === S::READY && ! $canDispatch)
     <div class="tfd-alert" style="--tfd-tone:var(--accent)">
         <svg class="tfd-alert-icon" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/></svg>
