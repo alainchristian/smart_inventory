@@ -95,6 +95,11 @@ class ReceiveTransfer extends Component
             return;
         }
 
+        // --- The transfer code printed on the delivery note ---
+        if ($this->scanIsTransferCode($input)) {
+            return;
+        }
+
         $alreadyScannedBoxIds = array_keys($this->scannedBoxes);
 
         // --- Try as individual box_code first ---
@@ -143,6 +148,43 @@ class ReceiveTransfer extends Component
         session()->flash('scan_error', "Not found: {$input}");
         $this->dispatch('scan-error', message: "Not found: {$input}");
         $this->scanInput = '';
+    }
+
+    /**
+     * The barcode on the delivery note is the transfer number. Scanning it here
+     * checks the paper in hand belongs to THIS transfer (and says so when it
+     * belongs to another one), and records the arrival if it wasn't yet.
+     */
+    protected function scanIsTransferCode(string $input): bool
+    {
+        $code = strtoupper($input);
+        $service = app(TransferService::class);
+
+        if ($code === strtoupper($this->transfer->transfer_number)) {
+            $msg = "Delivery note {$this->transfer->transfer_number} matches this delivery.";
+            if ($service->can('arrive', $this->transfer)) {
+                $service->markAsDelivered($this->transfer);
+                $msg .= ' Marked as arrived — now scan the boxes.';
+            }
+            session()->flash('scan_success', $msg);
+            $this->dispatch('scan-success', message: $msg);
+            $this->scanInput = '';
+            return true;
+        }
+
+        // Another transfer's note: say so instead of "not found".
+        $other = \App\Models\Transfer::where('transfer_number', $code)->first();
+        if ($other) {
+            $msg = $other->to_shop_id === $this->transfer->to_shop_id
+                ? "That delivery note is for {$other->transfer_number}, not this transfer ({$this->transfer->transfer_number}). Open that transfer to receive it."
+                : "That delivery note is for another shop's transfer.";
+            session()->flash('scan_error', $msg);
+            $this->dispatch('scan-error', message: $msg);
+            $this->scanInput = '';
+            return true;
+        }
+
+        return false;
     }
 
     public function updatedPendingQty(): void

@@ -233,4 +233,24 @@ class TransferScanTest extends TestCase
             ->set('pendingQty', 3)->call('confirmScannedQuantity')
             ->assertCount('scannedBoxes', 3);
     }
+
+    public function test_scanning_the_delivery_note_code_checks_the_transfer_and_marks_it_arrived(): void
+    {
+        $t = $this->approved(1);
+        $this->svc->packBoxesByProductBarcode($t, $this->barcode, 1);
+        $this->svc->markAsShipped($t->fresh());
+        $t = $t->fresh();
+
+        Livewire::actingAs($this->shopMgr)->test(ReceiveTransfer::class, ['transfer' => $t])
+            ->set('scanInput', $t->transfer_number)->call('scanBox')
+            ->assertSet('showQuantityPanel', false);
+
+        $this->assertSame(\App\Enums\TransferStatus::DELIVERED, $t->fresh()->status);
+
+        // Another transfer's code is named, not "not found".
+        $other = $this->approved(1);
+        Livewire::actingAs($this->shopMgr)->test(ReceiveTransfer::class, ['transfer' => $t->fresh()])
+            ->set('scanInput', $other->transfer_number)->call('scanBox')
+            ->assertDispatched('scan-error', fn ($name, $params) => str_contains($params['message'] ?? '', 'is for ' . $other->transfer_number));
+    }
 }
