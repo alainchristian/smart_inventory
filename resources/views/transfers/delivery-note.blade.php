@@ -220,6 +220,11 @@
         </div>
     </div>
 
+    <div style="text-align:center;margin-top:18px">
+        <img src="{{ app(\App\Services\Inventory\BarcodeService::class)->generateBarcodeImage($transfer->transfer_number, 2, 44) }}" alt="" style="max-width:260px;height:auto">
+        <div style="font-family:monospace;font-size:12px;letter-spacing:2px;margin-top:3px">{{ $transfer->transfer_number }}</div>
+    </div>
+
     {{-- ── Footer ── --}}
     <div class="doc-footer">
         {{ config('tenant.name') }} · {{ $transfer->transfer_number }} · Printed {{ local_time(now())->format('d M Y, H:i') }}

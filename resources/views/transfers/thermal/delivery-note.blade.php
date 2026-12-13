@@ -51,6 +51,11 @@
     @endif
 
     <hr class="d">
+    <div class="center" style="margin:6px 0 2px">
+        <div style="font-size:11px;text-transform:uppercase;letter-spacing:.5px;margin-bottom:3px">Transfer code</div>
+        <img src="{{ app(\App\Services\Inventory\BarcodeService::class)->generateBarcodeImage($transfer->transfer_number, 1, 40) }}" alt="" style="max-width:100%;height:auto">
+        <div style="font-size:12px;letter-spacing:1.5px;margin-top:3px">{{ $transfer->transfer_number }}</div>
+    </div>
     <div class="sig"><div class="ln"></div><div class="lb">Dispatched by · {{ ($transfer->shippedBy ?? $transfer->packingDoneBy ?? $transfer->packedBy)?->name }}</div></div>
     <div class="sig"><div class="ln">@if ($transfer->handover_signature)<img src="{{ $transfer->handover_signature }}" alt="">@endif</div><div class="lb">Transporter · {{ $transfer->handed_to_name ?? $transfer->transporter?->name }}</div></div>
     <div class="sig"><div class="ln">@if ($transfer->receipt_signature)<img src="{{ $transfer->receipt_signature }}" alt="">@endif</div><div class="lb">Received by · {{ $transfer->received_by_name ?? $transfer->receivedBy?->name }}</div></div>

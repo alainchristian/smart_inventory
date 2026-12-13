@@ -193,7 +193,7 @@ class TransferDispatchTest extends TestCase
             'handover_signature' => self::SIG, 'expected_arrival_at' => now()->addHours(2)]);
 
         $this->get(route('warehouse.transfers.delivery-note', $t))->assertOk()
-            ->assertSee('size:80mm auto', false)->assertSee('Delivery note')
+            ->assertSee('size:80mm auto', false)->assertSee('Delivery note')->assertSee('data:image/png;base64', false)->assertSee('Transfer code')
             ->assertSee('Handle with care')->assertSee('Jean Driver')->assertSee('Alice Shopkeeper')
             ->assertSee(self::SIG, false);
         $this->get(route('warehouse.transfers.picking-list', $t))->assertOk()->assertSee('size:80mm auto', false)->assertSee('Picking list');
