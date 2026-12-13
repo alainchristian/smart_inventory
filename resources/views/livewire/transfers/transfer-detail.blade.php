@@ -117,8 +117,10 @@
                 {{ $role === 'shop' ? 'Withdraw request' : 'Cancel transfer' }}
             </button>
         @endif
+        @if(in_array($role, ['owner', 'warehouse'], true) && $status === S::APPROVED)
+            <a href="{{ route($role . '.transfers.picking-list', $t) }}" target="_blank" class="tf-btn tf-btn-primary" title="Small note for the operator who fetches the boxes">Print pick note</a>
+        @endif
         @if($role === 'warehouse' && $status === S::APPROVED)
-            <a href="{{ route('warehouse.transfers.picking-list', $t) }}" target="_blank" class="tf-btn tf-btn-ghost">Picking list</a>
             <a href="{{ route('warehouse.transfers.pack', $t) }}" wire:navigate class="tf-btn tf-btn-primary">{{ $t->packed_at ? 'Continue packing' : 'Pack transfer' }}</a>
         @elseif($canDispatch)
             @if($canReopen && $role === 'warehouse')

@@ -164,7 +164,7 @@ class TransferDispatchTest extends TestCase
     {
         $t = $this->ready();
 
-        $this->actingAs($this->whMgr)->get(route('warehouse.transfers.picking-list', $t))->assertOk()->assertSee('Picking list')->assertSee($this->barcode);
+        $this->actingAs($this->whMgr)->get(route('warehouse.transfers.picking-list', $t))->assertOk()->assertSee('Pick note')->assertSee('find these boxes')->assertSee($this->barcode);
         $this->actingAs($this->shopMgr)->get(route('shop.transfers.delivery-note', $t))->assertOk();
         $this->actingAs($this->otherShopMgr)->get(route('shop.transfers.delivery-note', $t))->assertForbidden();
         // Nothing received yet: no goods received note.
@@ -196,7 +196,7 @@ class TransferDispatchTest extends TestCase
             ->assertSee('size:80mm auto', false)->assertSee('Delivery note')->assertSee('data:image/png;base64', false)->assertSee('Transfer code')
             ->assertSee('Handle with care')->assertSee('Jean Driver')->assertSee('Alice Shopkeeper')
             ->assertSee(self::SIG, false);
-        $this->get(route('warehouse.transfers.picking-list', $t))->assertOk()->assertSee('size:80mm auto', false)->assertSee('Picking list');
+        $this->get(route('warehouse.transfers.picking-list', $t))->assertOk()->assertSee('size:80mm auto', false)->assertSee('Pick note');
         // The full-page version is one query away.
         $this->get(route('warehouse.transfers.delivery-note', [$t, 'paper' => 'a4']))->assertOk()->assertDontSee('size:80mm auto', false);
     }

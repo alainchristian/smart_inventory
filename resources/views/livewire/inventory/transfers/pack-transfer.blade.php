@@ -105,7 +105,7 @@
         <div><div class="tfs-stat-v">{{ $summary->where('complete', true)->count() }}<span style="font-size:12px;color:var(--text-dim)"> / {{ $summary->count() }}</span></div><div class="tfs-stat-l">Products done</div></div>
     </div>
     <div class="tfs-actionbar-go">
-        <a href="{{ route('warehouse.transfers.picking-list', $transfer) }}" target="_blank" class="tf-btn tf-btn-ghost">Picking list</a>
+        <a href="{{ route('warehouse.transfers.picking-list', $transfer) }}" target="_blank" class="tf-btn tf-btn-ghost">Print pick note</a>
         <button type="button" class="tf-btn tf-btn-primary" wire:click="openFinish" @disabled(empty($packedBoxes))>
             <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
             Packing done
