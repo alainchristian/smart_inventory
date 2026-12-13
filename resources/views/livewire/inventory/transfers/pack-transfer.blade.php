@@ -116,7 +116,13 @@
 {{-- ═══ Quantity prompt ════════════════════════════════════════════ --}}
 @if($showQuantityPanel)
     <div class="m-sheet-overlay" wire:click="closeQuantityPanel"></div>
-    <div class="m-sheet" role="dialog" aria-modal="true" aria-labelledby="tfs-qty-title" x-data x-on:keydown.escape.window="$wire.closeQuantityPanel()">
+    <div class="m-sheet" role="dialog" aria-modal="true" aria-labelledby="tfs-qty-title" x-on:keydown.escape.window="$wire.closeQuantityPanel()"
+         x-data="{
+             qty: 1, max: {{ (int) $pendingMaxQty }},
+             n() { return parseInt(this.qty) || 0 },
+             step(d) { this.qty = Math.min(this.max, Math.max(1, this.n() + d)) },
+             go() { const q = this.n(); if (q < 1) { this.qty = 1; return } $wire.confirmScannedQuantity(Math.min(q, this.max)) },
+         }">
         <div class="m-sheet-handle"></div>
         <div class="m-sheet-head">
             <h2 class="m-sheet-title" id="tfs-qty-title">{{ $pendingProductName }}</h2>
@@ -126,14 +132,23 @@
         </div>
         <div class="m-sheet-body">
             <p class="tfs-sheet-lead">How many boxes? {{ $pendingAlreadyAssigned }} packed so far, <strong style="color:var(--text)">{{ $pendingMaxQty }} still needed</strong>.</p>
-            <x-number-input wire:model.live="pendingQty" wire:keydown.enter="confirmScannedQuantity" max="{{ $pendingMaxQty }}"
-                            x-init="$nextTick(() => $el.select())" class="tfs-qty" align="center" aria-label="Boxes to pack" />
+            {{-- Typing and +/- stay in the browser; the number goes to the server once, on confirm --}}
+            <div class="tfs-qty-row">
+                <button type="button" class="tfs-qty-btn" @click="step(-1)" :disabled="n() <= 1" aria-label="One box less">−</button>
+                <x-number-input x-model.number="qty" max="{{ $pendingMaxQty }}" @keydown.enter.prevent="go()" @blur="if (n() < 1) qty = 1"
+                                x-init="$nextTick(() => $el.select())" class="tfs-qty" align="center" aria-label="Boxes to pack" />
+                <button type="button" class="tfs-qty-btn" @click="step(1)" :disabled="n() >= max" aria-label="One box more">+</button>
+            </div>
+            <div class="tfs-qty-hint">
+                <button type="button" class="tfs-qty-all" x-show="max > 1 && n() !== max" @click="qty = max" x-cloak style="display:none">All {{ $pendingMaxQty }} left</button>
+                <span x-show="n() >= max" x-cloak style="display:none">That is all {{ $pendingMaxQty }} left.</span>
+            </div>
             @error('pendingQty')<div class="tfs-err" style="text-align:center">{{ $message }}</div>@enderror
             <p class="tfs-sheet-lead" style="text-align:center;margin:12px 0 0"><kbd class="tfs-kbd">Enter</kbd> to pack · <kbd class="tfs-kbd">Esc</kbd> to cancel</p>
         </div>
         <div class="m-sheet-foot">
             <button type="button" class="tf-btn tf-btn-ghost" wire:click="closeQuantityPanel">Cancel</button>
-            <button type="button" class="tf-btn tf-btn-primary" wire:click="confirmScannedQuantity">Pack {{ (int) $pendingQty }} {{ Str::plural('box', (int) $pendingQty) }}</button>
+            <button type="button" class="tf-btn tf-btn-primary" @click="go()" :disabled="n() < 1">Pack <span x-text="n() || 1">1</span> <span x-text="n() === 1 || n() < 1 ? 'box' : 'boxes'">box</span></button>
         </div>
     </div>
 @endif

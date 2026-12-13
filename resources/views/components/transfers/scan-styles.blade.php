@@ -67,6 +67,16 @@ tr.tfs-click:hover > td { background:var(--surface2) }
 .tfs-qty { width:100%;padding:14px;border:1.5px solid var(--border);border-radius:12px;font:800 28px var(--mono);text-align:center;
            background:var(--surface);color:var(--text);outline:none;box-sizing:border-box }
 .tfs-qty:focus { border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-dim) }
+.tfs-qty-row { display:flex;align-items:stretch;gap:10px }
+.tfs-qty-row .tfs-qty { flex:1;min-width:0;width:auto }
+.tfs-qty-btn { width:56px;flex-shrink:0;border:1.5px solid var(--border);border-radius:12px;background:var(--surface);color:var(--text);
+               font:700 26px var(--font);line-height:1;cursor:pointer;touch-action:manipulation;transition:all var(--tr) }
+.tfs-qty-btn:hover:not(:disabled) { border-color:var(--accent);color:var(--accent) }
+.tfs-qty-btn:active:not(:disabled) { background:var(--accent-dim) }
+.tfs-qty-btn:disabled { opacity:.4;cursor:default }
+.tfs-qty-hint { text-align:center;font-size:12px;color:var(--text-dim);margin-top:8px }
+.tfs-qty-all { border:1.5px solid var(--border);background:var(--surface);color:var(--accent);border-radius:999px;padding:6px 14px;font:600 12px var(--font);cursor:pointer }
+.tfs-qty-all:hover { border-color:var(--accent) }
 .tfs-sheet-lead { font-size:13px;color:var(--text-sub);margin:0 0 14px;line-height:1.5 }
 .tfs-sum { display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px }
 .tfs-sum > div { padding:10px;border-radius:10px;box-shadow:0 0 0 1px var(--border);text-align:center }

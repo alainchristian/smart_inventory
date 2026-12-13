@@ -143,9 +143,10 @@ class PackTransfer extends Component
         $this->resetErrorBag();
     }
 
-    public function confirmScannedQuantity(): void
+    /** The sheet sends the number itself (typing and +/- never round-trip). */
+    public function confirmScannedQuantity(?int $quantity = null): void
     {
-        $qty = (int) $this->pendingQty;
+        $qty = $quantity ?? (int) $this->pendingQty;
 
         if ($qty < 1) {
             $this->addError('pendingQty', 'Quantity must be at least 1.');

@@ -109,6 +109,22 @@ class TransferScanTest extends TestCase
         $this->svc->unpackBox($t->fresh(), TransferBox::where('transfer_id', $t->id)->value('box_id'));
     }
 
+    public function test_the_typed_quantity_is_sent_with_confirm_and_checked_against_what_is_left(): void
+    {
+        $t = $this->approved(3);
+
+        Livewire::actingAs($this->whMgr)->test(PackTransfer::class, ['transfer' => $t])
+            ->set('scanInput', $this->barcode)->call('scanProduct')
+            ->call('confirmScannedQuantity', 99)          // more than the 3 still needed
+            ->assertHasErrors('pendingQty')
+            ->assertSet('showQuantityPanel', true)
+            ->call('confirmScannedQuantity', 0)
+            ->assertHasErrors('pendingQty')
+            ->call('confirmScannedQuantity', 3)           // typed in the sheet, no pendingQty round-trip
+            ->assertCount('packedBoxes', 3)
+            ->assertSet('showQuantityPanel', false);
+    }
+
     public function test_pack_screen_packs_removes_and_finishes_with_a_short_reason(): void
     {
         $t = $this->approved(3);
