@@ -461,6 +461,9 @@
                             <span class="rl-badge" style="{{ $return->is_exchange ? 'background:var(--violet-dim);color:var(--violet)' : 'background:var(--green-dim);color:var(--green)' }}">
                                 {{ $return->typeLabel() }}
                             </span>
+                            @if($return->is_wrong_item || $return->is_short)
+                                <div style="font-size:10px;color:var(--text-dim);margin-top:3px;white-space:nowrap">{{ $return->is_exchange ? 'goods given' : 'money back' }}</div>
+                            @endif
                             @if($return->awaitsWarehouse())
                                 <div style="font-size:10px;color:var(--amber);font-weight:600;margin-top:3px;white-space:nowrap">Waiting for the warehouse</div>
                             @elseif($return->fulfillment_status === 'fulfilled')
@@ -531,7 +534,7 @@
                                             <div class="rl-exp-hd">Returned Items</div>
                                             @foreach($return->items as $item)
                                                 <div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border);font-size:12px">
-                                                    <span style="color:var(--text-sub)">{{ $item->product->name ?? '—' }}@if($return->is_short) <span style="color:var(--text-dim)">missing from the box</span>@endif@if($return->is_wrong_item) <span style="color:var(--text-dim)">→ gets {{ $item->replacementProduct->name ?? '—' }}</span>@endif</span>
+                                                    <span style="color:var(--text-sub)">{{ $item->product->name ?? '—' }}@if($return->is_short) <span style="color:var(--text-dim)">missing from the box</span>@endif@if($return->is_wrong_item) <span style="color:var(--text-dim)">{{ $return->is_exchange ? '→ gets ' . ($item->replacementProduct->name ?? '—') : 'was in the box instead' }}</span>@endif</span>
                                                     <div style="text-align:right;flex-shrink:0">
                                                         <span style="color:var(--text);font-weight:600">×{{ $item->quantity_returned }}</span>
                                                         @if($item->quantity_damaged > 0)

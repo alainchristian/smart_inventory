@@ -3525,3 +3525,16 @@ Tests: `ReturnFlowTest` (wrong item section).
   Loss Analysis: refunds as usual; pieces given from stock are `short_loss`.
 - Migration `2026_12_16_000003` (adds the enum value outside a transaction).
 Tests: `ReturnFlowTest`.
+
+## Return wizard: two plain questions (2026-12-16, user)
+
+Replaces the old "Type" step that mixed causes and outcomes. Steps: 1 Sale ·
+2 **What happened** (`chooseProblem`: back | wrong_item | short) · 3 Items
+(quantities mean back / wrong / missing; the wrong product is chosen here) ·
+4 **What the customer gets** (`chooseRemedy`: money | goods, for every
+problem) · 5 Reason (auto for wrong / short) · 6 Check with a "What to do"
+list. Neither question is preselected; changing the problem clears the picks.
+`isExchange` / `isWrongItem` / `isShort` are locked and follow from them.
+**A wrong item can be refunded** (`is_wrong_item`, not exchange): the line is
+used up, the wrong pieces wait under Returned Items, nothing is handed over.
+Keep new return cases inside these two questions.

@@ -22,7 +22,7 @@ class ProcessReturn extends Component
     public $shopName;
 
     // Step tracking
-    // 1 sale · 2 products · 3 refund or exchange · 4 refund method / replacement · 5 customer & reason · 6 review
+    // 1 sale · 2 what happened · 3 items · 4 what the customer gets · 5 reason & customer · 6 check
     public $currentStep = 1;
     public const LAST_STEP = 6;
 
@@ -43,12 +43,20 @@ class ProcessReturn extends Component
     public $reason = 'customer_request';
     public $customerName = '';
     public $customerPhone = '';
+    /** Step 2, what happened: '' (not answered) | back | wrong_item | short. */
+    #[Locked]
+    public string $problem = '';
+    /** Step 4, what the customer gets: '' (not answered) | money | goods. */
+    #[Locked]
+    public string $remedy = '';
+    // The three below follow from the two answers above (chooseProblem / chooseRemedy)
+    #[Locked]
     public $isExchange = false;
-    /** The box held something else than what was bought (an exchange with no money). */
+    #[Locked]
     public bool $isWrongItem = false;
-    public string $actualSearch = '';
-    /** A box sold whole held fewer pieces: picks are the MISSING pieces; isExchange = give them, else refund. */
+    #[Locked]
     public bool $isShort = false;
+    public string $actualSearch = '';
     public $refundMethod = 'cash';
 
     // Exchange: where the replacement comes from (shop | warehouse) and, from the warehouse, how it reaches the customer
@@ -258,8 +266,8 @@ class ProcessReturn extends Component
             $this->customerName = $sale->customer_name ?? '';
             $this->customerPhone = $sale->customer_phone ?? '';
 
-            // Reset what comes back when changing sale
-            $this->picks = [];
+            // Start the questions again when the sale changes
+            $this->resetAnswers();
 
             // Move to step 2
             $this->currentStep = 2;
@@ -275,7 +283,7 @@ class ProcessReturn extends Component
         $this->saleSearchResults = [];
         $this->showSaleSearchDropdown = false;
         $this->showQuickSales = false;
-        $this->picks = [];
+        $this->resetAnswers();
         $this->saleAgeWarning = false;
         $this->existingReturnWarning = null;
         $this->currentStep = 1;
@@ -332,12 +340,14 @@ class ProcessReturn extends Component
                 'left_boxes'   => 0,
                 'left_value'   => 0,
                 'sold_value'   => 0,
+                'short_max'    => 0,
                 'lines'        => [],
             ];
             $g = &$groups[$key];
             $g['sold_pieces'] += $sold;
             $g['left_pieces'] += $left;
             $g['left_boxes']  += intdiv($left, $ipb);
+            $g['short_max']   += $si->is_full_box ? min($left, $ipb - 1) : 0;   // a short box still holds something
             $g['left_value']  += max(0, (int) $si->line_total - (int) $done['refunded']);
             $g['sold_value']  += (int) $si->line_total;
             $g['lines'][]      = [
@@ -389,6 +399,16 @@ class ProcessReturn extends Component
         if ($g['left_pieces'] <= 0) {
             $this->toast('error', "{$g['name']} on this sale has already been returned in full.");
             return false;
+        }
+
+        if ($this->isShort) {
+            if ($g['kind'] !== 'box') {
+                $this->toast('error', "{$g['name']} was not sold as a whole box, so it can't be short.");
+                return false;
+            }
+            $boxes   = 0;
+            $damaged = 0;
+            $pieces  = min((int) $pieces, $g['short_max']);
         }
 
         $c     = self::clampPick($g, (int) $boxes, (int) $pieces, (int) $damaged);
@@ -492,7 +512,8 @@ class ProcessReturn extends Component
                 $alloc[$l['id']] = ['box' => $b, 'loose' => 0, 'dmg' => 0];
             }
             foreach ($g['lines'] as $l) {
-                $t = min($loose, $l['left'] - $alloc[$l['id']]['box'] * $ipb);
+                $room = $l['left'] - $alloc[$l['id']]['box'] * $ipb;
+                $t = min($loose, $this->isShort ? min($room, $ipb - 1) : $room);
                 $loose -= $t;
                 $alloc[$l['id']]['loose'] = $t;
             }
@@ -590,12 +611,36 @@ class ProcessReturn extends Component
     {
         return match ($step) {
             1 => $this->linkedSaleId ? null : 'Choose the sale first.',
-            2 => count($this->picks) > 0 ? null : 'Choose at least one product that comes back.',
-            3 => $this->isShort ? $this->shortProblem() : null,
-            4 => $this->isExchange ? $this->replacementProblem() : $this->refundMethodProblem(),
+            2 => $this->problem !== '' ? null : 'Choose what happened.',
+            3 => $this->itemsProblem(),
+            4 => match ($this->remedy) {
+                'money' => $this->refundMethodProblem(),
+                'goods' => $this->replacementProblem(),
+                default => 'Choose what the customer gets: money or goods.',
+            },
             5 => in_array($this->reason, array_map(fn ($c) => $c->value, ReturnReason::cases()), true) ? null : 'Choose why it comes back.',
             default => null,
         };
+    }
+
+    protected function itemsProblem(): ?string
+    {
+        if (count($this->picks) === 0) {
+            return $this->isShort ? 'Choose the box and how many pieces are missing.' : 'Choose at least one product.';
+        }
+        if ($this->isShort) {
+            return $this->shortProblem();
+        }
+        if ($this->isWrongItem) {
+            $groups = $this->groupsFor($this->getLinkedSale());
+            foreach ($this->picks as $key => $pick) {
+                if (empty($pick['actual_product_id'])) {
+                    return 'Choose what was in the box instead of ' . ($groups[$key]['name'] ?? 'each product') . '.';
+                }
+            }
+        }
+
+        return null;
     }
 
     protected function refundMethodProblem(): ?string
@@ -621,25 +666,16 @@ class ProcessReturn extends Component
         return null;
     }
 
+    /** Step 4 when the customer gets goods. */
     protected function replacementProblem(): ?string
     {
         $groups = $this->groupsFor($this->getLinkedSale());
-        if ($this->isShort) {
-            if ($problem = $this->shortProblem()) {
-                return $problem;
-            }
-            return $this->replacementSource === 'warehouse' && $this->fulfillmentMethod === 'transporter' && $this->fulfillmentTransporterId === ''
-                ? 'Choose the transporter.' : null;
-        }
         foreach ($this->picks as $key => $pick) {
             if ($this->isWrongItem) {
-                if (empty($pick['actual_product_id'])) {
-                    return 'Choose what was in the box instead of ' . ($groups[$key]['name'] ?? 'each product') . '.';
-                }
                 if ($this->replacementSource === 'mixed_box' && ($pick['damaged'] ?? 0) > 0) {
                     return 'Damaged pieces can\'t go straight into a box: give the right ones from the shop or the warehouse.';
                 }
-            } elseif (empty($pick['replacement_product_id'])) {
+            } elseif (! $this->isShort && empty($pick['replacement_product_id'])) {
                 return 'Choose what the customer takes instead of ' . ($groups[$key]['name'] ?? 'each product') . '.';
             }
         }
@@ -663,38 +699,49 @@ class ProcessReturn extends Component
         $this->picks[$key]['replacement_product_id'] = $productId;
     }
 
-    /** Step 3: refund | exchange | wrong_item | short. */
-    public function chooseType(string $type): void
+    /** Step 2. A different answer changes what the quantities mean, so they start again. */
+    public function chooseProblem(string $problem): void
     {
-        $this->isExchange  = in_array($type, ['exchange', 'wrong_item', 'short'], true);
-        $this->isWrongItem = $type === 'wrong_item';
-        $this->isShort     = $type === 'short';
+        if (! in_array($problem, ['back', 'wrong_item', 'short'], true) || $problem === $this->problem) {
+            return;
+        }
+        if ($this->problem !== '') {
+            $this->resetAnswers();
+        }
+        $this->problem     = $problem;
+        $this->isWrongItem = $problem === 'wrong_item';
+        $this->isShort     = $problem === 'short';
+        $this->reason      = match ($problem) {
+            'wrong_item' => ReturnReason::WRONG_ITEM->value,
+            'short'      => ReturnReason::SHORT_BOX->value,
+            default      => ReturnReason::CUSTOMER_REQUEST->value,
+        };
+    }
 
-        if ($this->isWrongItem) {
-            $this->reason = ReturnReason::WRONG_ITEM->value;
-        } elseif ($this->isShort) {
-            $this->reason = ReturnReason::SHORT_BOX->value;
-        } else {
-            if ($this->reason === ReturnReason::SHORT_BOX->value) {
-                $this->reason = ReturnReason::CUSTOMER_REQUEST->value;
-            }
-            if ($this->replacementSource === 'mixed_box') {
-                $this->replacementSource = 'shop';
-            }
+    /** Step 4: the customer gets money back, or goods. Every problem allows both. */
+    public function chooseRemedy(string $remedy): void
+    {
+        if (! in_array($remedy, ['money', 'goods'], true)) {
+            return;
+        }
+        $this->remedy     = $remedy;
+        $this->isExchange = $remedy === 'goods';
+        if (! $this->isExchange && $this->replacementSource === 'mixed_box') {
+            $this->replacementSource = 'shop';
         }
     }
 
-    /** Short box: give the missing pieces, or pay them back. */
-    public function chooseShortRemedy(string $remedy): void
+    private function resetAnswers(): void
     {
-        if ($this->isShort) {
-            $this->isExchange = $remedy !== 'refund';
-        }
-    }
-
-    public function updatedIsExchange($value): void
-    {
-        $this->chooseType($value ? 'exchange' : 'refund');
+        $this->picks = [];
+        $this->photos = [];
+        $this->problem = '';
+        $this->remedy = '';
+        $this->isExchange = false;
+        $this->isWrongItem = false;
+        $this->isShort = false;
+        $this->replacementSource = 'shop';
+        $this->reason = ReturnReason::CUSTOMER_REQUEST->value;
     }
 
     /** Wrong item: the product that was really in the box. */
@@ -754,6 +801,10 @@ class ProcessReturn extends Component
     public function submitReturn()
     {
         $this->validate();
+        if ($this->problem === '' || $this->remedy === '') {
+            $this->goToStep(self::LAST_STEP);   // stops on the question not answered
+            return;
+        }
 
         $service = app(ReturnService::class);
 
@@ -823,7 +874,7 @@ class ProcessReturn extends Component
             return 'Above the approval limit of ' . number_format($settings->returnApprovalThreshold()) . ' RWF: the owner must approve before anything is refunded or restocked.';
         }
         $sale = $this->getLinkedSale();
-        if ($sale && ! $this->isExchange && $this->refundMethod !== 'credit_balance'
+        if ($sale && $this->remedy === 'money' && $this->refundMethod !== 'credit_balance'
             && ! in_array($this->refundMethod, app(ReturnService::class)->methodsUsedOnSale($sale), true)) {
             return 'This refund method is not how the customer paid: the owner must approve it.';
         }

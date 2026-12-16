@@ -83,8 +83,9 @@ class ReturnService
             ->join('returns', 'returns.id', '=', 'return_items.return_id')
             ->whereIn('return_items.original_sale_item_id', $ids)
             ->whereNull('returns.deleted_at')          // a rejected return is soft-deleted
-            ->where('returns.is_wrong_item', false)    // the customer still holds what they bought
-            ->whereRaw('NOT (returns.is_short AND returns.is_exchange)')   // made up with pieces: likewise
+            // Made up with goods (wrong item swapped, missing pieces given): the customer
+            // still holds what they bought. Refunded ones use the line up.
+            ->whereRaw('NOT (returns.is_exchange AND (returns.is_wrong_item OR returns.is_short))')
             ->groupBy('return_items.original_sale_item_id')
             ->selectRaw('return_items.original_sale_item_id as id,
                          SUM(return_items.quantity_returned) as pieces,
@@ -112,8 +113,8 @@ class ReturnService
             ->join('returns', 'returns.id', '=', 'return_items.return_id')
             ->whereIn('return_items.original_sale_item_id', collect($saleItemIds)->map(fn ($i) => (int) $i)->values()->all())
             ->whereNull('returns.deleted_at')
-            ->where(fn ($q) => $q->where('returns.is_wrong_item', true)
-                ->orWhere(fn ($w) => $w->where('returns.is_short', true)->where('returns.is_exchange', true)))
+            ->where('returns.is_exchange', true)
+            ->where(fn ($q) => $q->where('returns.is_wrong_item', true)->orWhere('returns.is_short', true))
             ->groupBy('return_items.original_sale_item_id')
             ->selectRaw('return_items.original_sale_item_id as id, SUM(return_items.quantity_returned) as pieces')
             ->pluck('pieces', 'id')->map(fn ($p) => (int) $p)->all();
@@ -133,7 +134,8 @@ class ReturnService
      *     actual_product_id (wrong item: what was really in the box)
      *   ]]
      *   is_wrong_item: the customer brings back pieces that are not what they
-     *     bought and gets the bought product, same quantity, no money.
+     *     bought. is_exchange true (default) = give the bought product, same
+     *     quantity, no money; false = refund those pieces.
      *     replacement_source may then also be 'mixed_box' (the right pieces were
      *     found inside another box here: the two are just swapped over, so
      *     stock does not change).
@@ -149,8 +151,8 @@ class ReturnService
             $shopId     = (int) $data['shop_id'];
             $isWrongItem = (bool) ($data['is_wrong_item'] ?? false);
             $isShort     = ! $isWrongItem && (bool) ($data['is_short'] ?? false);
-            $isExchange  = $isWrongItem || (bool) ($data['is_exchange'] ?? false);
-            $mixedBox    = ($isWrongItem || ($isShort && $isExchange)) && ($data['replacement_source'] ?? null) === 'mixed_box';
+            $isExchange  = (bool) ($data['is_exchange'] ?? $isWrongItem);
+            $mixedBox    = ($isWrongItem || $isShort) && $isExchange && ($data['replacement_source'] ?? null) === 'mixed_box';
             $settings   = app(SettingsService::class);
             $privileged = $processedBy->isOwner() || $processedBy->isAdmin();
 
@@ -251,7 +253,7 @@ class ReturnService
                     'quantity_returned'      => $l['pieces'],
                     'quantity_damaged'       => $l['damaged'],
                     'quantity_good'          => $isShort ? 0 : $l['pieces'] - $l['damaged'],   // short: nothing came back
-                    'unit_price'             => $isWrongItem ? (int) $l['returned']->selling_price
+                    'unit_price'             => $isWrongItem && $isExchange ? (int) $l['returned']->selling_price
                         : ($l['pieces'] > 0 ? (int) round($l['refund'] / $l['pieces']) : 0),
                     'refund_amount'          => $l['refund'],
                     'original_sale_item_id'  => $l['sale_item']->id,
@@ -583,7 +585,7 @@ class ReturnService
 
             // What the line really cost, shared out by pieces; the last pieces take the remainder
             $lineTotal = (int) $saleItem->line_total;
-            $refund    = $pieces === $sold - $done['pieces'] && ! $isWrongItem
+            $refund    = $pieces === $sold - $done['pieces'] && ! ($isWrongItem && $isExchange)
                 ? max(0, $lineTotal - $done['refunded'])
                 : (int) round($lineTotal * $pieces / $sold);
             $refund    = min($refund, max(0, $lineTotal - $done['refunded']));
@@ -603,10 +605,11 @@ class ReturnService
                 if ($mixedBox && $dmg > 0) {
                     throw new \DomainException('Damaged pieces can\'t go straight into a box. Give the right ones from the shop or the warehouse instead.');
                 }
-                // The customer gets what they paid for, in the same quantity: no value check
-                $replacement       = $product;
-                $replacementBoxes  = $mode === 'box' ? $qty : null;
-                $replacementPieces = $pieces;
+                if ($isExchange) {   // what they paid for, in the same quantity: no value check
+                    $replacement       = $product;
+                    $replacementBoxes  = $mode === 'box' ? $qty : null;
+                    $replacementPieces = $pieces;
+                }
             } elseif ($isShort) {
                 if ($isExchange) {                       // the missing pieces themselves
                     $replacement       = $product;
@@ -1084,7 +1087,7 @@ class ReturnService
         $owners = User::where('role', 'owner')->where('is_active', true)->get();
         $amount = $return->is_short
             ? ($return->is_exchange ? 'missing pieces from a short box' : 'a short-box refund of RWF ' . number_format((int) $return->requested_refund))
-            : ($return->is_wrong_item ? 'a wrong-item swap'
+            : ($return->is_wrong_item && $return->is_exchange ? 'a wrong-item swap'
             : ($return->is_exchange ? 'an exchange' : 'a refund of RWF ' . number_format((int) $return->requested_refund)));
 
         foreach ($owners as $owner) {

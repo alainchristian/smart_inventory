@@ -363,7 +363,7 @@ class SellUnitsTest extends TestCase
         $line = $sale->items()->first();
 
         $c = Livewire::actingAs($this->seller)->test(\App\Livewire\Shop\Returns\ProcessReturn::class)
-            ->call('selectSale', $sale->id)
+            ->call('selectSale', $sale->id)->call('chooseProblem', 'back')->call('nextStep')
             ->assertSee('1 Dozen (12 pieces)')
             // a whole box can't come back from a line that was a dozen
             ->call('savePick', $key = \App\Livewire\Shop\Returns\ProcessReturn::groupKey($line), 1, 12, 0, '')

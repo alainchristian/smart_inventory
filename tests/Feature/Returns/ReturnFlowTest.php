@@ -139,11 +139,11 @@ class ReturnFlowTest extends TestCase
         $line = $sale->items()->first();
 
         $c = Livewire::actingAs($this->seller)->test(ProcessReturn::class)
-            ->call('selectSale', $sale->id)->call('savePick', ProcessReturn::groupKey($line), 0, 12, 0, '')
+            ->call('selectSale', $sale->id)->call('chooseProblem', 'back')->call('savePick', ProcessReturn::groupKey($line), 0, 12, 0, '')
             ->set('picks.' . ProcessReturn::groupKey($line) . '.pieces', 999)
             ->set('picks.' . ProcessReturn::groupKey($line) . '.price', 99999999)
             ->set('refundMethod', 'cash')
-            ->call('submitReturn');
+            ->call('chooseRemedy', 'money')->call('submitReturn');
 
         $return = ReturnModel::where('sale_id', $sale->id)->firstOrFail();
         $this->assertSame(5000, $return->refund_amount, 'the refund is the real price of the dozen');
@@ -957,7 +957,7 @@ class ReturnFlowTest extends TestCase
     private function swapWrong(Sale $sale, int $pieces = 4, array $extra = [], array $line = []): ReturnModel
     {
         return $this->ret($sale, $line + ['qty' => $pieces, 'actual_product_id' => $this->cups->id],
-            $extra + ['is_wrong_item' => true, 'refund_method' => null]);
+            $extra + ['is_wrong_item' => true, 'is_exchange' => true, 'refund_method' => null]);
     }
 
     public function test_wrong_items_in_a_box_are_swapped_for_what_was_bought_with_no_money(): void
@@ -1033,15 +1033,18 @@ class ReturnFlowTest extends TestCase
         $key  = ProcessReturn::groupKey($line);
 
         Livewire::actingAs($this->seller)->test(ProcessReturn::class)
-            ->call('selectSale', $sale->id)->call('savePick', $key, 0, 4, 0, '')
-            ->call('goToStep', 3)->assertSee('Wrong item in the box')
-            ->call('chooseType', 'wrong_item')->assertSet('reason', 'wrong_item')
-            ->call('goToStep', 4)->assertSee('What came back')->assertSee('Found in a mixed box')
-            ->call('goToStep', 6)->assertSet('currentStep', 4)          // which product was it?
+            ->call('selectSale', $sale->id)->assertSee('What happened?')->assertSee('Wrong item in the box')
+            ->call('chooseProblem', 'wrong_item')->assertSet('reason', 'wrong_item')
+            ->call('nextStep')->assertSet('currentStep', 3)->assertSee('Which items are wrong?')
+            ->call('savePick', $key, 0, 4, 0, '')->assertSee('What was in the box instead?')
+            ->call('goToStep', 4)->assertSet('currentStep', 3)          // which product was it?
             ->call('chooseActual', $key, $this->plates->id)->assertSet("picks.$key.actual_product_id", null)
             ->set('actualSearch', 'Cup')
             ->call('chooseActual', $key, $this->cups->id)
-            ->call('goToStep', 6)->assertSet('currentStep', 6)->assertSee($this->cups->name)
+            ->call('goToStep', 6)->assertSet('currentStep', 4)          // money or goods?
+            ->assertSee('Money back')->assertSee('Give the right items')
+            ->call('chooseRemedy', 'goods')->assertSee('Found in a mixed box')
+            ->call('goToStep', 6)->assertSet('currentStep', 6)->assertSee($this->cups->name)->assertSee('What to do')
             ->call('submitReturn')->assertRedirect(route('shop.returns.index'));
 
         $this->assertTrue(ReturnModel::where('sale_id', $sale->id)->firstOrFail()->is_wrong_item);
@@ -1081,6 +1084,26 @@ class ReturnFlowTest extends TestCase
         $this->assertSame(1000, $loss['damaged_loss'], 'the exchanged half only');
         $this->assertSame(1000, $loss['total_refunds']);
         $this->assertSame(2000, $loss['total_loss']);
+    }
+
+    public function test_a_wrong_item_can_be_refunded_instead(): void
+    {
+        $sale = $this->boughtBoxOfPlates();
+        $this->box($this->plates, 24);
+
+        $r = $this->swapWrong($sale, 4, ['is_exchange' => false, 'refund_method' => 'cash'], []);
+        if ($r->isHeld()) {
+            app(ReturnService::class)->approveReturn($r, $this->owner);
+        }
+
+        $r->refresh();
+        $this->assertSame((int) round(11000 * 4 / 24), (int) $r->refund_amount);
+        $this->assertSame('Wrong item', $r->typeLabel());
+        $this->assertSame(24, $this->stock($this->plates), 'nothing was handed over');
+        $this->assertSame($this->cups->id, (int) $r->items()->first()->product_id, 'what came back');
+        $line = $sale->items()->firstOrFail();
+        $this->assertSame(4, app(ReturnService::class)->alreadyReturned([$line->id])[$line->id]['pieces'], 'paid back, so used up');
+        $this->assertSame(4, (int) $this->records($r)->sum('quantity_damaged'), 'the wrong pieces wait for a decision');
     }
 
     // ── Short box ───────────────────────────────────────────────────────
@@ -1143,13 +1166,14 @@ class ReturnFlowTest extends TestCase
         $key = ProcessReturn::groupKey($sale->items()->with('product')->firstOrFail());
 
         Livewire::actingAs($this->seller)->test(ProcessReturn::class)
-            ->call('selectSale', $sale->id)->call('savePick', $key, 0, 2, 0, '')
-            ->call('goToStep', 3)->assertSee('Box was short')
-            ->call('chooseType', 'short')->assertSet('reason', 'short_box')
-            ->call('goToStep', 4)->assertSee('Give the missing pieces')->assertSee('Found here')
-            ->call('chooseShortRemedy', 'refund')->assertSee('Refund them')
-            ->call('chooseShortRemedy', 'replace')
-            ->call('goToStep', 6)->assertSet('currentStep', 6)->assertSee('Missing from the box')
+            ->call('selectSale', $sale->id)->call('chooseProblem', 'short')->assertSet('reason', 'short_box')
+            ->call('nextStep')->assertSee('How many pieces are missing?')
+            ->call('savePick', $key, 1, 2, 2, 'x')                       // only the missing pieces count
+            ->assertSet("picks.$key.boxes", 0)->assertSet("picks.$key.pieces", 2)->assertSet("picks.$key.damaged", 0)
+            ->call('nextStep')->assertSee('Money back')->assertSee('Give the missing pieces')
+            ->call('chooseRemedy', 'money')->assertSee('How is the money paid back?')
+            ->call('chooseRemedy', 'goods')->assertSee('Found here')
+            ->call('goToStep', 6)->assertSet('currentStep', 6)->assertSee('Nothing comes back from the customer.')
             ->call('submitReturn')->assertRedirect(route('shop.returns.index'));
 
         $this->assertTrue(ReturnModel::where('sale_id', $sale->id)->firstOrFail()->is_short);
@@ -1186,7 +1210,8 @@ class ReturnFlowTest extends TestCase
         $line = $sale->items()->first();
 
         Livewire::actingAs($this->seller)->test(ProcessReturn::class)
-            ->call('selectSale', $sale->id)->call('savePick', ProcessReturn::groupKey($line), 0, 12, 0, '')->call('goToStep', 3)
+            ->call('selectSale', $sale->id)->call('chooseProblem', 'back')->call('savePick', ProcessReturn::groupKey($line), 0, 12, 0, '')
+            ->call('goToStep', 4)->call('chooseRemedy', 'money')
             ->assertSee('the owner must approve');
     }
 
@@ -1197,7 +1222,7 @@ class ReturnFlowTest extends TestCase
         $line = $sale->items()->first();
 
         Livewire::actingAs($this->seller)->test(ProcessReturn::class)
-            ->call('selectSale', $sale->id)->call('savePick', ProcessReturn::groupKey($line), 0, 1, 0, '')
+            ->call('selectSale', $sale->id)->call('chooseProblem', 'back')->call('nextStep')->call('savePick', ProcessReturn::groupKey($line), 0, 1, 0, '')
             ->assertSet('picks', [])->assertSee('already returned in full');
     }
 
@@ -1253,11 +1278,11 @@ class ReturnFlowTest extends TestCase
         $key  = ProcessReturn::groupKey($sale->items->first());
 
         Livewire::actingAs($this->seller)->test(ProcessReturn::class)
-            ->call('selectSale', $sale->id)
+            ->call('selectSale', $sale->id)->call('chooseProblem', 'back')
             ->call('savePick', $key, 1, 3, 2, 'Two plates cracked')
             ->assertSet("picks.$key.boxes", 1)->assertSet("picks.$key.pieces", 3)->assertSet("picks.$key.damaged", 2)
             ->set('refundMethod', 'cash')->set('reason', 'damaged')
-            ->call('submitReturn');
+            ->call('chooseRemedy', 'money')->call('submitReturn');
 
         $r = ReturnModel::where('sale_id', $sale->id)->firstOrFail();
         $this->assertSame(11000 + 1375, $r->refund_amount, 'one box + 3/24 of the other; damaged pieces are refunded in full');
@@ -1274,9 +1299,9 @@ class ReturnFlowTest extends TestCase
         $line = $sale->items->first();
 
         Livewire::actingAs($this->seller)->test(ProcessReturn::class)
-            ->call('selectSale', $sale->id)
+            ->call('selectSale', $sale->id)->call('chooseProblem', 'back')
             ->call('savePick', ProcessReturn::groupKey($line), 1, 0, 2, 'Broken in transport')
-            ->set('refundMethod', 'cash')->call('submitReturn');
+            ->set('refundMethod', 'cash')->call('chooseRemedy', 'money')->call('submitReturn');
 
         $r = ReturnModel::where('sale_id', $sale->id)->firstOrFail();
         $this->assertSame(11000, $r->refund_amount);
@@ -1307,12 +1332,15 @@ class ReturnFlowTest extends TestCase
         $c = Livewire::actingAs($this->seller)->test(ProcessReturn::class)
             ->call('goToStep', 6)->assertSet('currentStep', 1)
             ->call('selectSale', $sale->id)->assertSet('currentStep', 2)
-            ->call('goToStep', 6)->assertSet('currentStep', 2)          // nothing chosen yet
+            ->call('goToStep', 6)->assertSet('currentStep', 2)          // what happened?
+            ->call('chooseProblem', 'back')
+            ->call('goToStep', 6)->assertSet('currentStep', 3)          // nothing chosen yet
             ->call('savePick', $key, 0, 2, 0, '')
-            ->call('nextStep')->assertSet('currentStep', 3)
-            ->set('isExchange', true)->call('goToStep', 6)->assertSet('currentStep', 4);   // no replacement chosen
+            ->call('nextStep')->assertSet('currentStep', 4)
+            ->call('goToStep', 6)->assertSet('currentStep', 4)          // money or goods?
+            ->call('chooseRemedy', 'goods')->call('goToStep', 6)->assertSet('currentStep', 4);   // no replacement chosen
 
-        $c->set('isExchange', false)->call('goToStep', 6)->assertSet('currentStep', 6)
+        $c->call('chooseRemedy', 'money')->call('goToStep', 6)->assertSet('currentStep', 6)
             ->assertSee('Check and confirm')->call('previousStep')->assertSet('currentStep', 5);
     }
 
@@ -1326,8 +1354,8 @@ class ReturnFlowTest extends TestCase
         $key  = ProcessReturn::groupKey($sale->items()->first());
 
         $c = Livewire::actingAs($this->seller)->test(ProcessReturn::class)
-            ->call('selectSale', $sale->id)->call('savePick', $key, 0, 2, 0, '')
-            ->set('isExchange', true)->call('goToStep', 4)->assertSet('currentStep', 4);
+            ->call('selectSale', $sale->id)->call('chooseProblem', 'back')->call('savePick', $key, 0, 2, 0, '')
+            ->call('goToStep', 4)->assertSet('currentStep', 4)->call('chooseRemedy', 'goods');
 
         $cups = collect($c->instance()->replacementOptions)->firstWhere('id', $this->cups->id);
         $this->assertSame(2, $cups['sealed']);
@@ -1647,12 +1675,12 @@ class ReturnFlowTest extends TestCase
         $key  = ProcessReturn::groupKey($sale->items()->first());
 
         Livewire::actingAs($this->seller)->test(ProcessReturn::class)
-            ->call('selectSale', $sale->id)
+            ->call('selectSale', $sale->id)->call('chooseProblem', 'back')
             ->call('savePick', $key, 0, 4, 2, 'Cracked rims')
             ->set("photos.$key", [\Illuminate\Http\UploadedFile::fake()->image('a.jpg', 800, 600)])
             ->assertHasNoErrors()
             ->set('refundMethod', 'cash')->set('reason', 'damaged')
-            ->call('submitReturn');
+            ->call('chooseRemedy', 'money')->call('submitReturn');
 
         $r   = ReturnModel::where('sale_id', $sale->id)->latest('id')->firstOrFail();
         $rec = $this->records($r)->where('condition', 'damaged')->firstOrFail();
