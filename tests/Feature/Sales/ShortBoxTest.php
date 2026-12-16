@@ -180,11 +180,12 @@ class ShortBoxTest extends TestCase
         ]);
     }
 
-    public function test_clearance_is_owner_only_priced_per_piece_and_sold_down(): void
+    public function test_clearance_is_priced_per_piece_and_sold_down(): void
     {
         $dg = $this->damaged(10);
         $svc = app(\App\Services\Sales\ClearanceService::class);
-        try { $svc->offer($dg, 200, 10, $this->seller); $this->fail('owner only'); } catch (\DomainException $e) { $this->assertStringContainsString('owner', $e->getMessage()); }
+        $elsewhere = $this->seller->replicate()->forceFill(['location_id' => $this->shopId + 100000]);
+        try { $svc->offer($dg, 200, 10, $elsewhere); $this->fail('another shop'); } catch (\DomainException $e) { $this->assertStringContainsString('owner', $e->getMessage()); }
         try { $svc->offer($dg, 600, 10, $this->owner); $this->fail('above normal'); } catch (\DomainException $e) { $this->assertStringContainsString('higher', $e->getMessage()); }
         $svc->offer($dg, 200, 8, $this->owner);
 

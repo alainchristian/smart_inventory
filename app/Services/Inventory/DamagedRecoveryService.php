@@ -47,9 +47,14 @@ class DamagedRecoveryService
 
             // Returned pieces go back the way the return would have put them (the box
             // they were sold from first); other records into their own / a new box.
-            $box = $record->return_item_id
-                ? app(\App\Services\Returns\ReturnService::class)->restockReturnedGoods($record, $pieces, $by)
-                : $this->putBack($record, $pieces, $by);
+            // Pieces that never left the boxes (older records) are simply kept
+            $stillThere = min($pieces, (int) $record->pieces_in_stock);
+            $toPutBack  = $pieces - $stillThere;
+            $box = match (true) {
+                $toPutBack === 0       => null,
+                (bool) $record->return_item_id => app(\App\Services\Returns\ReturnService::class)->restockReturnedGoods($record, $toPutBack, $by),
+                default                => $this->putBack($record, $toPutBack, $by),
+            };
 
             // What is no longer lost, in proportion (the last pieces take the rounding)
             $lossBack = $pieces === $damaged
@@ -62,7 +67,8 @@ class DamagedRecoveryService
                 'estimated_loss'   => (int) $record->estimated_loss - $lossBack,
                 'pieces_recovered' => (int) $record->pieces_recovered + $pieces,
                 'loss_recovered'   => (int) $record->loss_recovered + $lossBack,
-                'recovered_box_id' => $box->id,
+                'recovered_box_id' => $box?->id ?? $record->recovered_box_id,
+                'pieces_in_stock'  => (int) $record->pieces_in_stock - $stillThere,
                 'recovered_by'     => $by->id,
                 'recovered_at'     => now(),
             ] + ($allBack ? [
@@ -83,7 +89,7 @@ class DamagedRecoveryService
                 'new_values'        => ['quantity_damaged' => $damaged - $pieces, 'pieces_recovered' => $pieces, 'loss_recovered' => $lossBack],
                 'details'           => [
                     'product'  => $record->product->name,
-                    'box_code' => $box->box_code,
+                    'box_code' => $box?->box_code,
                     'note'     => $note ?: null,
                 ] + ($record->location_type->value === 'shop'
                     ? ['shop_id' => (int) $record->location_id]

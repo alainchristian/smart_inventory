@@ -108,12 +108,20 @@ class DamagedRecoveryTest extends TestCase
         $this->assertSame(1, Box::where('product_id', $this->shoes->id)->count());
     }
 
+    private function otherShopManager(): User
+    {
+        $id = DB::table('shops')->insertGetId(['name' => 'Other ' . uniqid(), 'code' => 'O' . substr(uniqid(), -7), 'created_at' => now(), 'updated_at' => now()]);
+
+        return User::forceCreate(['name' => 'Other seller', 'email' => 'os' . uniqid() . '@example.test', 'password' => 'x', 'is_active' => true,
+            'must_change_password' => false, 'role' => 'shop_manager', 'location_type' => 'shop', 'location_id' => $id]);
+    }
+
     public function test_rules(): void
     {
         $svc = app(DamagedRecoveryService::class);
 
         foreach ([
-            [$this->record(4), 2, $this->seller, 'owner'],
+            [$this->record(4), 2, $this->otherShopManager(), 'owner'],
             [$this->record(4), 5, $this->owner, 'between 1 and 4'],
             [$this->record(4, null, 'transfer_lost'), 1, $this->owner, 'lost'],
         ] as [$dg, $n, $who, $msg]) {
@@ -131,7 +139,7 @@ class DamagedRecoveryTest extends TestCase
         $svc->recover($decided, 1, $this->owner);
     }
 
-    public function test_page_recovers_for_the_owner_and_managers_cannot_decide(): void
+    public function test_page_recovers_and_another_shop_cannot_decide(): void
     {
         $dg = $this->record(5);
 
@@ -141,7 +149,7 @@ class DamagedRecoveryTest extends TestCase
             ->call('saveDisposition')->assertHasNoErrors()->assertSet('showDispositionModal', false);
         $this->assertSame(1, (int) $dg->fresh()->quantity_damaged);
 
-        Livewire::actingAs($this->seller)->test(DamagedGoodsList::class)
-            ->call('openDispositionModal', $dg->id)->assertForbidden();
+        Livewire::actingAs($this->otherShopManager())->test(DamagedGoodsList::class)
+            ->call('openRecordForm')->call('openDispositionModal', $dg->id)->assertForbidden();
     }
 }

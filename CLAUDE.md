@@ -3538,3 +3538,29 @@ list. Neither question is preselected; changing the problem clears the picks.
 **A wrong item can be refunded** (`is_wrong_item`, not exchange): the line is
 used up, the wrong pieces wait under Returned Items, nothing is handed over.
 Keep new return cases inside these two questions.
+
+## Damage leaves stock and counts in profit (2026-12-17, user)
+
+User: damage was recorded but went no further. Found: a hand-recorded record
+never touched the boxes (still sellable; "Some pieces are fine" added them a
+second time), profit reports ignored the loss, and "Return to supplier" from
+the Damaged page opened no claim.
+- **Recording takes the pieces out** (`DamagedStock::takeOut`, opened boxes
+  first, movement `damage`), same transaction; quantity is capped at stock.
+  Owners get a "Damage Recorded" alert when someone else records.
+- `damaged_goods.pieces_in_stock` (migration `2026_12_17_000001`): pieces of
+  an OLD waiting record still in the boxes. `DamagedStock::settle()` takes them
+  out when decided (service, clearance, split); recover keeps them instead of
+  adding. Already-decided old records were not changed.
+- The Damaged page's other outcomes go through `DamagedDecisionService::decide`
+  (claims, repair dates).
+- **Shop managers decide every record held at their shop** (user, 2026-12-17):
+  `DamageDecisions::MANAGER_DECISIONS` only; owners are alerted. Warehouse
+  managers still see "Waiting for the owner".
+- **`StockLossFigures::total()` (at cost)** is taken off operating profit in
+  the Income Statement and Net Operating Result (`stock_losses`). Returned
+  goods count only where the refund didn't already carry the cost; short boxes
+  made up count. Finance Overview's per-day table is unchanged.
+- Returns wizard says **Refund** / **Exchange**. The wrong-item product list
+  shows only what this shop has stocked or sold.
+Tests: `tests/Feature/Inventory/DamageStockAndLossTest.php`.

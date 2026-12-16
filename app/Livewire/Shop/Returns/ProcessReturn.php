@@ -748,7 +748,7 @@ class ProcessReturn extends Component
     public function chooseActual(string $key, int $productId): void
     {
         $g = $this->groupsFor($this->getLinkedSale())[$key] ?? null;
-        $product = \App\Models\Product::find($productId);
+        $product = $this->shopProducts()->find($productId);
         if (! isset($this->picks[$key]) || ! $g || ! $product) {
             return;
         }
@@ -767,11 +767,23 @@ class ProcessReturn extends Component
         $search = trim($this->actualSearch);
         $term   = '%' . addcslashes($search, '\\%_') . '%';
 
-        return \App\Models\Product::query()
+        return $this->shopProducts()
             ->when($search !== '', fn ($q) => $q->where(
                 fn ($w) => $w->where('name', 'ilike', $term)->orWhere('sku', 'ilike', $term)->orWhere('barcode', 'ilike', $term)
             ))
             ->orderBy('name')->limit(30)->get(['id', 'name', 'sku']);
+    }
+
+    /** This shop's own products: what it has had in stock or has sold. */
+    private function shopProducts()
+    {
+        $shopId = (int) $this->shopId;
+
+        return \App\Models\Product::query()->where(fn ($q) => $q
+            ->whereIn('products.id', \App\Models\Box::query()->where('location_type', 'shop')
+                ->where('location_id', $shopId)->select('product_id'))
+            ->orWhereIn('products.id', \App\Models\SaleItem::query()->join('sales', 'sales.id', '=', 'sale_items.sale_id')
+                ->where('sales.shop_id', $shopId)->select('sale_items.product_id')));
     }
 
     // --- Step 3: Confirm and Submit ---

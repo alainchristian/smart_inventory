@@ -83,6 +83,7 @@ class DamagedDecisionService
                         'sent_to_warehouse'  => ['stock_return_id' => $this->sendToWarehouse($target, $n, $by)->id],
                         default              => [],
                     };
+                    app(DamagedStock::class)->settle($target, $n, $by);
                     $target->forceFill([
                         'disposition'            => DispositionType::from($outcome),
                         'disposition_decided_by' => $by->id,
@@ -248,17 +249,20 @@ class DamagedDecisionService
 
         $child = $record->replicate([
             'damage_reference', 'pieces_recovered', 'loss_recovered', 'recovered_box_id', 'recovered_by', 'recovered_at',
-            'clearance_price', 'clearance_qty_left',
+            'clearance_price', 'clearance_qty_left', 'pieces_in_stock',
         ]);
+        $counted = min($pieces, (int) $record->pieces_in_stock);
         $child->forceFill([
             'damage_reference' => mb_substr($record->damage_reference, 0, 44) . '-' . $n,
             'quantity_damaged' => $pieces,
             'estimated_loss'   => $share,
             'split_from_id'    => $record->id,
             'box_id'           => null,
+            'pieces_in_stock'  => $counted,
         ])->save();
 
         $record->forceFill([
+            'pieces_in_stock'  => (int) $record->pieces_in_stock - $counted,
             'quantity_damaged' => $total - $pieces,
             'estimated_loss'   => (int) $record->estimated_loss - $share,
         ])->save();

@@ -297,13 +297,14 @@ class ReturnFlowTest extends TestCase
         } catch (\DomainException) {
         }
 
-        // damage recorded by hand (not a return) stays the owner's call
+        // damage recorded by hand is that shop's call too
         $manual = \App\Models\DamagedGood::create([
             'damage_reference' => 'DG-T-' . uniqid(), 'source_type' => 'manual', 'product_id' => $this->plates->id, 'quantity_damaged' => 1,
             'location_type' => 'shop', 'location_id' => $this->shopId, 'disposition' => 'pending', 'damage_description' => 'x',
             'estimated_loss' => 500, 'recorded_by' => $this->owner->id, 'recorded_at' => now(),
         ]);
-        $this->assertFalse($d->canDecide($this->seller, $manual));
+        $this->assertTrue($d->canDecide($this->seller, $manual));
+        $this->assertFalse($d->canDecide($other, $manual));
     }
 
     // ── Stock always finds a home ───────────────────────────────────────
@@ -1027,6 +1028,8 @@ class ReturnFlowTest extends TestCase
 
     public function test_the_wizard_records_a_wrong_item_swap(): void
     {
+        $this->box($this->cups, 24);   // a product this shop has
+        $elsewhere = $this->product('Cupboard', uniqid());   // never at this shop
         $sale = $this->boughtBoxOfPlates();
         $this->box($this->plates, 24);
         $line = $sale->items()->with('product')->firstOrFail();
@@ -1039,10 +1042,10 @@ class ReturnFlowTest extends TestCase
             ->call('savePick', $key, 0, 4, 0, '')->assertSee('What was in the box instead?')
             ->call('goToStep', 4)->assertSet('currentStep', 3)          // which product was it?
             ->call('chooseActual', $key, $this->plates->id)->assertSet("picks.$key.actual_product_id", null)
-            ->set('actualSearch', 'Cup')
+            ->set('actualSearch', 'Cup')->assertSee($this->cups->name)->assertDontSee($elsewhere->name)
             ->call('chooseActual', $key, $this->cups->id)
             ->call('goToStep', 6)->assertSet('currentStep', 4)          // money or goods?
-            ->assertSee('Money back')->assertSee('Give the right items')
+            ->assertSee('Refund')->assertSee('Exchange')
             ->call('chooseRemedy', 'goods')->assertSee('Found in a mixed box')
             ->call('goToStep', 6)->assertSet('currentStep', 6)->assertSee($this->cups->name)->assertSee('What to do')
             ->call('submitReturn')->assertRedirect(route('shop.returns.index'));
@@ -1170,7 +1173,7 @@ class ReturnFlowTest extends TestCase
             ->call('nextStep')->assertSee('How many pieces are missing?')
             ->call('savePick', $key, 1, 2, 2, 'x')                       // only the missing pieces count
             ->assertSet("picks.$key.boxes", 0)->assertSet("picks.$key.pieces", 2)->assertSet("picks.$key.damaged", 0)
-            ->call('nextStep')->assertSee('Money back')->assertSee('Give the missing pieces')
+            ->call('nextStep')->assertSee('Refund')->assertSee('Exchange')
             ->call('chooseRemedy', 'money')->assertSee('How is the money paid back?')
             ->call('chooseRemedy', 'goods')->assertSee('Found here')
             ->call('goToStep', 6)->assertSet('currentStep', 6)->assertSee('Nothing comes back from the customer.')

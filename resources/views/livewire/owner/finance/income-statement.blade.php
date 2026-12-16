@@ -197,7 +197,7 @@
         $s = $statement + [
             'gross_revenue' => 0, 'total_returns' => 0, 'net_revenue' => 0,
             'total_cost' => 0, 'gross_profit' => 0, 'gross_margin_pct' => 0,
-            'expenses_by_category' => [], 'total_expenses' => 0,
+            'expenses_by_category' => [], 'total_expenses' => 0, 'stock_losses' => 0, 'prev_stock_losses' => 0,
             'operating_profit' => 0, 'operating_margin_pct' => 0,
             'total_withdrawals' => 0, 'net_result' => 0, 'net_margin_pct' => 0,
             'transaction_count' => 0, 'return_count' => 0,
@@ -205,7 +205,7 @@
             'prev_total_cost' => 0, 'prev_gross_profit' => 0, 'prev_total_expenses' => 0,
             'prev_operating_profit' => 0, 'prev_total_withdrawals' => 0, 'prev_net_result' => 0,
         ];
-        $hasData = $s['gross_revenue'] > 0 || $s['total_expenses'] > 0;
+        $hasData = $s['gross_revenue'] > 0 || $s['total_expenses'] > 0 || $s['stock_losses'] > 0;
         $maxRev  = max($s['net_revenue'], 1);
     @endphp
 
@@ -420,6 +420,19 @@
                         <span class="is-prev">
                             @if ($s['prev_total_expenses'] > 0)({{ number_format($s['prev_total_expenses']) }})@else 0 @endif
                         </span>
+                    </td>
+                </tr>
+
+                {{-- ── STOCK LOSSES ── --}}
+                <tr><td colspan="4" class="is-section-hd">Stock Losses</td></tr>
+                <tr class="is-row-body">
+                    <td class="is-row-label is-row-indent">Damaged, lost and written off (at cost)</td>
+                    <td class="is-col-bar"></td>
+                    <td class="is-col-num">
+                        <span class="is-mono" style="color:{{ $s['stock_losses'] > 0 ? 'var(--red)' : 'var(--text-dim)' }};">@if ($s['stock_losses'] > 0)({{ number_format($s['stock_losses']) }})@else 0 @endif</span>
+                    </td>
+                    <td class="is-col-prev">
+                        <span class="is-prev">@if ($s['prev_stock_losses'] > 0)({{ number_format($s['prev_stock_losses']) }})@else 0 @endif</span>
                     </td>
                 </tr>
 

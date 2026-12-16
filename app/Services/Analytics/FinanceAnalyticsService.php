@@ -402,7 +402,7 @@ class FinanceAnalyticsService
         string $dateTo,
         ?string $locationFilter = 'all'
     ): array {
-        $cacheKey = "analytics_finance_income_statement_v2_{$dateFrom}_{$dateTo}_{$locationFilter}";
+        $cacheKey = "analytics_finance_income_statement_v3_{$dateFrom}_{$dateTo}_{$locationFilter}";
 
         return Cache::remember($cacheKey, $this->cacheTtl($dateTo), function ()
             use ($dateFrom, $dateTo, $locationFilter) {
@@ -463,7 +463,8 @@ class FinanceAnalyticsService
             // Goods that went back into stock give their cost back
             $totalCost          = (int) ($salesData->total_cost ?? 0) - $costBack;
             $grossProfit        = $netRevenue - $totalCost;
-            $operatingProfit    = $grossProfit - $totalExpenses;
+            $stockLosses        = app(\App\Services\Inventory\StockLossFigures::class)->total($shopId, ...$currentRange);
+            $operatingProfit    = $grossProfit - $totalExpenses - $stockLosses;
             $netResult          = $operatingProfit - $totalWithdrawals;
 
             $grossMarginPct     = $netRevenue > 0 ? round(($grossProfit / $netRevenue) * 100, 1) : 0;
@@ -504,7 +505,8 @@ class FinanceAnalyticsService
             $prevCost      = (int) ($prevSales->total_cost ?? 0) - $prevCostBack;
             $prevNet       = $prevGross - $prevReturns;
             $prevGrossProfit    = $prevNet - $prevCost;
-            $prevOperating      = $prevGrossProfit - $prevExpenses;
+            $prevStockLosses    = app(\App\Services\Inventory\StockLossFigures::class)->total($shopId, ...$prevRange);
+            $prevOperating      = $prevGrossProfit - $prevExpenses - $prevStockLosses;
             $prevNetResult      = $prevOperating - $prevWithdrawals;
 
             return [
@@ -524,6 +526,7 @@ class FinanceAnalyticsService
                         ? round(($r->total / $totalExpenses) * 100, 1) : 0,
                 ])->toArray(),
                 'total_expenses'       => $totalExpenses,
+                'stock_losses'         => $stockLosses,
                 'operating_profit'     => $operatingProfit,
                 'operating_margin_pct' => $operatingMarginPct,
                 'total_withdrawals'    => $totalWithdrawals,
@@ -536,6 +539,7 @@ class FinanceAnalyticsService
                 'prev_total_cost'      => $prevCost,
                 'prev_gross_profit'    => $prevGrossProfit,
                 'prev_total_expenses'  => $prevExpenses,
+                'prev_stock_losses'    => $prevStockLosses,
                 'prev_operating_profit' => $prevOperating,
                 'prev_total_withdrawals' => $prevWithdrawals,
                 'prev_net_result'      => $prevNetResult,
@@ -564,7 +568,7 @@ class FinanceAnalyticsService
         string $dateTo,
         ?string $locationFilter = 'all'
     ): array {
-        $cacheKey = "analytics_finance_net_result_v2_{$dateFrom}_{$dateTo}_{$locationFilter}";
+        $cacheKey = "analytics_finance_net_result_v3_{$dateFrom}_{$dateTo}_{$locationFilter}";
 
         return Cache::remember($cacheKey, $this->cacheTtl($dateTo), function ()
             use ($dateFrom, $dateTo, $locationFilter) {
@@ -606,7 +610,8 @@ class FinanceAnalyticsService
             $revenue      = (int) ($salesData->revenue ?? 0) - $refunds;
             $totalCost    = (int) ($salesData->total_cost ?? 0) - $costBack;
             $grossProfit  = $revenue - $totalCost;
-            $netResult    = $grossProfit - $totalExpenses;
+            $stockLosses  = app(\App\Services\Inventory\StockLossFigures::class)->total($shopId, ...$range);
+            $netResult    = $grossProfit - $totalExpenses - $stockLosses;
             $grossMargin  = $revenue > 0 ? round(($grossProfit / $revenue) * 100, 1) : 0;
             $netMargin    = $revenue > 0 ? round(($netResult / $revenue) * 100, 1) : 0;
 
@@ -636,7 +641,8 @@ class FinanceAnalyticsService
                 $prevExpQ->where('daily_sessions.shop_id', $shopId);
             }
             $prevExpenses = (int) $prevExpQ->sum('expenses.amount');
-            $prevNet      = $prevGross - $prevExpenses;
+            $prevNet      = $prevGross - $prevExpenses
+                - app(\App\Services\Inventory\StockLossFigures::class)->total($shopId, ...$prevRange);
 
             return [
                 'revenue'          => $revenue,
@@ -645,6 +651,7 @@ class FinanceAnalyticsService
                 'gross_margin_pct' => $grossMargin,
                 'refunds'          => $refunds,
                 'total_expenses'   => $totalExpenses,
+                'stock_losses'     => $stockLosses,
                 'net_result'       => $netResult,
                 'net_margin_pct'   => $netMargin,
                 'previous_net'     => $prevNet,

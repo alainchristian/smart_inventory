@@ -43,6 +43,7 @@ class ClearanceService
             }
 
             $old = $dg->disposition?->value;
+            app(\App\Services\Inventory\DamagedStock::class)->settle($dg, $qty, $by);
             $dg->forceFill([
                 'disposition'            => DispositionType::DISCOUNT_SALE,
                 'disposition_decided_by' => $by->id,

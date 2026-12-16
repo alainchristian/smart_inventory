@@ -11,14 +11,15 @@ use App\Models\User;
 /**
  * Who decides what happens to a Damaged Goods record, and telling the owner.
  *
- * The owner (or admin) decides every record. Returned pieces (source "return",
- * good or damaged) can also be decided by the manager of the shop that holds them:
- * back in stock, sell as is at a lower price (clearance, final sale), or dismiss
- * (write off). The owner is alerted whenever a manager decides.
+ * The owner (or admin) decides every record. The manager of the shop that holds
+ * the pieces (damaged, lost or returned) can decide them too: back in stock, sell
+ * as is at a lower price (clearance, final sale), send good returned pieces to the
+ * warehouse, or dismiss (write off). Repair, supplier claims and disposal stay
+ * with the owner. The owner is alerted whenever a manager decides.
  */
 class DamageDecisions
 {
-    /** Decisions a shop manager may take on returned pieces. */
+    /** Decisions a shop manager may take at their own shop. */
     public const MANAGER_DECISIONS = ['recover', 'sent_to_warehouse', 'discount_sale', 'write_off'];
 
     public function canDecide(User $user, DamagedGood $record): bool
@@ -30,11 +31,10 @@ class DamageDecisions
         return $this->managerDecides($user, $record);
     }
 
-    /** The shop manager deciding returned pieces held at their own shop. */
+    /** The shop manager deciding pieces held at their own shop. */
     public function managerDecides(User $user, DamagedGood $record): bool
     {
         return $user->isShopManager()
-            && $record->isReturned()
             && $record->location_type?->value === 'shop'
             && (int) $record->location_id === (int) $user->location_id;
     }
@@ -43,7 +43,7 @@ class DamageDecisions
     public function assertCanDecide(User $user, DamagedGood $record, ?string $decision = null): void
     {
         if (! $this->canDecide($user, $record)) {
-            throw new \DomainException('Only the owner can decide this. The shop decides only goods returned at its own shop.');
+            throw new \DomainException('Only the owner can decide this. A shop decides only what is held at its own shop.');
         }
         if ($decision !== null && ! ($user->isOwner() || $user->isAdmin()) && ! in_array($decision, self::MANAGER_DECISIONS, true)) {
             throw new \DomainException('Only the owner can choose that.');
@@ -61,7 +61,7 @@ class DamageDecisions
 
         foreach (User::where('role', 'owner')->where('is_active', true)->get() as $owner) {
             Alert::create([
-                'title'        => 'Returned Goods Decided',
+                'title'        => $record->isReturned() ? 'Returned Goods Decided' : 'Damaged Goods Decided',
                 'message'      => "{$by->name}" . ($shop ? " ({$shop})" : '') . " decided {$record->damage_reference}, "
                     . ($record->product?->name ?? 'a product') . ": {$what}.",
                 'severity'     => AlertSeverity::INFO,

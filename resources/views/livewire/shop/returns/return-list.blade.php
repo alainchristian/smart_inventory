@@ -462,7 +462,7 @@
                                 {{ $return->typeLabel() }}
                             </span>
                             @if($return->is_wrong_item || $return->is_short)
-                                <div style="font-size:10px;color:var(--text-dim);margin-top:3px;white-space:nowrap">{{ $return->is_exchange ? 'goods given' : 'money back' }}</div>
+                                <div style="font-size:10px;color:var(--text-dim);margin-top:3px;white-space:nowrap">{{ $return->is_exchange ? 'exchange' : 'refund' }}</div>
                             @endif
                             @if($return->awaitsWarehouse())
                                 <div style="font-size:10px;color:var(--amber);font-weight:600;margin-top:3px;white-space:nowrap">Waiting for the warehouse</div>

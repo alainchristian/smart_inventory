@@ -35,6 +35,7 @@ class FinanceNetOperating extends Metric
                 ['line' => 'Cost of goods sold', 'amount' => -(int) ($raw['total_cost'] ?? 0)],
                 ['line' => 'Gross profit', 'amount' => (int) ($raw['gross_profit'] ?? 0)],
                 ['line' => 'Operating expenses', 'amount' => -(int) ($raw['total_expenses'] ?? 0)],
+                ['line' => 'Stock losses (at cost)', 'amount' => -(int) ($raw['stock_losses'] ?? 0)],
                 ['line' => 'Net result', 'amount' => (int) ($raw['net_result'] ?? 0)],
             ]);
     }

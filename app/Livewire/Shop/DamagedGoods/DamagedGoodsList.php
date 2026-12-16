@@ -140,7 +140,7 @@ class DamagedGoodsList extends Component
 
     // ── Disposition modal ────────────────────────────────────────────────────────
 
-    /** The owner decides every record; a shop manager decides goods returned at their shop. */
+    /** The owner decides every record; a shop manager decides what is held at their shop. */
     public function canDecide(DamagedGood $record): bool
     {
         $u = auth()->user();
@@ -235,33 +235,18 @@ class DamagedGoodsList extends Component
                 return;
             }
 
-            $this->selectedDamagedGood->update([
-                'disposition'              => DispositionType::from($this->dispositionDecision),
-                'disposition_decided_by'   => $user->id,
-                'disposition_decided_at'   => now(),
-                'disposition_notes'        => $this->dispositionNotes,
-            ]);
-
-            app(\App\Services\Inventory\DamageDecisions::class)->notifyOwners($this->selectedDamagedGood, $user,
-                $this->dispositionDecision === 'write_off' ? 'dismissed (written off)' : DispositionType::from($this->dispositionDecision)->label());
-
-            ActivityLog::create([
-                'user_id'           => $user->id,
-                'user_name'         => $user->name,
-                'action'            => 'disposition_decided',
-                'entity_type'       => 'DamagedGood',
-                'entity_id'         => $this->selectedDamagedGood->id,
-                'entity_identifier' => $this->selectedDamagedGood->damage_reference,
-                'old_values'        => ['disposition' => DispositionType::PENDING->value],
-                'new_values'        => ['disposition' => $this->dispositionDecision, 'notes' => $this->dispositionNotes],
-                'ip_address'        => request()->ip(),
-                'user_agent'        => request()->header('User-Agent'),
-            ]);
-
-            $this->dispatch('notification', ['type' => 'success', 'message' => $this->dispositionDecision === 'write_off' ? 'Dismissed: written off.' : 'Decision saved.']);
+            app(\App\Services\Inventory\DamagedDecisionService::class)->decide($this->selectedDamagedGood,
+                [$this->dispositionDecision => (int) $this->selectedDamagedGood->quantity_damaged], $user,
+                note: $this->dispositionNotes ?: null);
+            $this->dispatch('notification', ['type' => 'success', 'message' => match ($this->dispositionDecision) {
+                'write_off'          => 'Written off.',
+                'return_to_supplier' => 'Back to the supplier. Settle the claim under Follow up.',
+                'repair'             => 'Sent for repair. Record it back under Follow up.',
+                default              => 'Decision saved.',
+            }]);
             $this->closeDispositionModal();
         } catch (\Exception $e) {
-            session()->flash('error', 'Failed: ' . $e->getMessage());
+            $this->dispatch('notification', ['type' => 'error', 'message' => 'Not saved: ' . $e->getMessage()]);
         }
     }
 
@@ -306,7 +291,7 @@ class DamagedGoodsList extends Component
     }
 
     /** Products that are in stock at that place (sealed or opened boxes), with how many pieces. */
-    protected function productsInStock(string $term = '', int $limit = 40)
+    protected function productsInStock(string $term = '', int $limit = 40, ?int $only = null)
     {
         $place = $this->recordPlace();
         if (! $place) {
@@ -315,6 +300,7 @@ class DamagedGoodsList extends Component
         $stock = \App\Models\Box::query()
             ->where('location_type', $place[0])->where('location_id', $place[1])
             ->whereIn('status', ['full', 'partial'])->where('items_remaining', '>', 0)
+            ->when($only, fn ($q) => $q->where('product_id', $only))
             ->groupBy('product_id')->selectRaw('product_id, SUM(items_remaining) AS pieces')
             ->pluck('pieces', 'product_id');
 
@@ -390,8 +376,14 @@ class DamagedGoodsList extends Component
 
         $this->validate($rules, ['recordLocationId.required' => 'Choose where it happened.', 'recordLocationId.regex' => 'Choose where it happened.']);
 
-        if (! $this->productsInStock()->contains('id', $this->recordProductId)) {
+        $here = $this->productsInStock(only: (int) $this->recordProductId)->first();
+        if (! $here) {
             $this->addError('recordProductId', 'This product is not in stock here. Pick one from the list.');
+
+            return;
+        }
+        if ((int) $this->recordQuantity > $here['pieces']) {
+            $this->addError('recordQuantity', "Only {$here['pieces']} are in stock here.");
 
             return;
         }
@@ -401,17 +393,27 @@ class DamagedGoodsList extends Component
 
             [$locType, $locId] = $this->recordPlace();
 
-            // Recorded per product: joins this place's waiting record for the product, if any
-            $record = app(\App\Services\Inventory\DamagedGoodsLedger::class)->add(
-                Product::findOrFail($this->recordProductId), $locType, (int) $locId,
-                (int) $this->recordQuantity, $this->recordEstimate, $user, [
-                    'source_type' => 'manual',
-                    'cause'       => $this->recordCause,
-                    'condition'   => 'damaged',
-                    'description' => trim($this->recordDescription) !== '' ? $this->recordDescription : null,
-                ]
-            );
+            // Recorded per product (joins this place's waiting record, if any), and the
+            // pieces leave stock at once: damaged goods can't be sold
+            $record = \Illuminate\Support\Facades\DB::transaction(function () use ($user, $locType, $locId) {
+                $record = app(\App\Services\Inventory\DamagedGoodsLedger::class)->add(
+                    Product::findOrFail($this->recordProductId), $locType, (int) $locId,
+                    (int) $this->recordQuantity, $this->recordEstimate, $user, [
+                        'source_type' => 'manual',
+                        'cause'       => $this->recordCause,
+                        'condition'   => 'damaged',
+                        'description' => trim($this->recordDescription) !== '' ? $this->recordDescription : null,
+                    ]
+                );
+                $taken = app(\App\Services\Inventory\DamagedStock::class)->takeOut($record, (int) $this->recordQuantity, $user);
+                if ($taken < (int) $this->recordQuantity) {
+                    throw new \DomainException('The stock here just changed. Check the quantity and try again.');
+                }
+
+                return $record;
+            });
             $ref = $record->damage_reference;
+            $this->tellOwners($record, $user, (int) $this->recordQuantity);
 
             ActivityLog::create([
                 'user_id'           => $user->id,
@@ -432,10 +434,32 @@ class DamagedGoodsList extends Component
                 'user_agent'  => request()->header('User-Agent'),
             ]);
 
-            session()->flash('success', "Damage record {$ref} created.");
+            $this->dispatch('notification', ['type' => 'success', 'message' => "Damage recorded ({$ref}). The pieces are out of stock."]);
             $this->closeRecordForm();
         } catch (\Exception $e) {
-            session()->flash('error', 'Failed to record: ' . $e->getMessage());
+            $this->dispatch('notification', ['type' => 'error', 'message' => 'Not recorded: ' . $e->getMessage()]);
+        }
+    }
+
+    /** The owner decides what happens next, so they are told when someone else records damage. */
+    protected function tellOwners(DamagedGood $record, \App\Models\User $by, int $pieces): void
+    {
+        if ($by->isOwner() || $by->isAdmin()) {
+            return;
+        }
+        $record->loadMissing('product');
+        foreach (\App\Models\User::where('role', 'owner')->where('is_active', true)->get() as $owner) {
+            \App\Models\Alert::create([
+                'title'        => 'Damage Recorded',
+                'message'      => "{$by->name} ({$this->locationName}) recorded {$pieces} × " . ($record->product?->name ?? 'a product')
+                    . " as {$record->causeLabel()} ({$record->damage_reference}). They are waiting for a decision.",
+                'severity'     => \App\Enums\AlertSeverity::WARNING,
+                'entity_type'  => 'damaged_good',
+                'entity_id'    => $record->id,
+                'user_id'      => $owner->id,
+                'action_url'   => route('owner.damaged-goods.index'),
+                'action_label' => 'Decide',
+            ]);
         }
     }
 

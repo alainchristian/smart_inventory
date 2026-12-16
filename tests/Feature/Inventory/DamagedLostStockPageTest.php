@@ -188,6 +188,6 @@ class DamagedLostStockPageTest extends TestCase
 
         // the owner picks the warehouse from the same list
         Livewire::actingAs($this->owner)->test(DamagedGoodsList::class)->call('openRecordForm')
-            ->set('recordLocationId', "warehouse:$wh")->call('searchRecordProduct')->assertSee('10 in stock');
+            ->set('recordLocationId', "warehouse:$wh")->call('searchRecordProduct')->assertSee('8 in stock');
     }
 }

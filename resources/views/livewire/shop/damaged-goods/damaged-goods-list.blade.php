@@ -557,6 +557,8 @@
                                             style="padding:5px 10px;border-radius:7px;font-size:11px;font-weight:700;border:none;background:var(--amber);color:#fff;cursor:pointer;font-family:var(--font);white-space:nowrap">
                                         Decide
                                     </button>
+                                @elseif($dg->isPending())
+                                    <span style="font-size:11px;font-weight:600;color:var(--text-dim);white-space:nowrap">Waiting for the owner</span>
                                 @endif
                             </div>
                         </td>
@@ -684,7 +686,7 @@
             <div class="dg-modal-hd">
                 <div>
                     <div class="dg-modal-ttl">Record Damage</div>
-                    <div style="font-size:12px;color:var(--text-dim);margin-top:2px">Stock damaged or lost in the shop or warehouse (not from a return)</div>
+                    <div style="font-size:12px;color:var(--text-dim);margin-top:2px">Not from a return. The pieces come out of stock at once.</div>
                 </div>
                 <button type="button" wire:click="closeRecordForm" class="dg-close-btn">
                     <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>

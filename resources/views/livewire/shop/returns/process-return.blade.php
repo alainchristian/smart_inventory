@@ -326,8 +326,8 @@
         $reasonLabel = \App\Enums\ReturnReason::tryFrom($reason)?->label() ?? $reason;
         // Plain words for the two questions: what happened, and what the customer gets
         $problemLabel = ['back' => 'Goods come back', 'wrong_item' => 'Wrong item', 'short' => 'Box was short'][$problem] ?? null;
-        $goodsLabel   = $isShort ? 'Give the missing pieces' : ($isWrongItem ? 'Give the right items' : 'Another product');
-        $getsLabel    = $remedy === 'money' ? 'Money back' : ($remedy === 'goods' ? $goodsLabel : null);
+        $goodsLabel   = 'Exchange';
+        $getsLabel    = $remedy === 'money' ? 'Refund' : ($remedy === 'goods' ? $goodsLabel : null);
         $itemsWord    = $isShort ? 'missing' : ($isWrongItem ? 'wrong' : 'back');
         // Until step 4 is answered nothing is a refund or an exchange yet: show what the goods are worth
         $undecided    = $remedy === '';
@@ -349,7 +349,7 @@
                 'short'      => ['How many pieces are missing?', 'Tap the box they bought and enter the number of missing pieces.'],
                 default      => ['What is coming back?', 'Tap a product, then set how many and their condition.'],
             },
-            4 => ['What does the customer get?', 'Money back, or goods.'],
+            4 => ['What does the customer get?', 'A refund, or an exchange.'],
             5 => ['Reason and customer', 'Kept with the return. Contact details are optional.'],
             6 => ['Check and confirm', 'Nothing is saved until you confirm.'],
         ];
@@ -765,7 +765,7 @@
                     <button type="button" class="pr-choice big {{ $remedy === 'money' ? 'on' : '' }}" wire:click="chooseRemedy('money')">
                         <span class="pr-c-ico" style="background:var(--green-dim);color:var(--green)">{!! $svg('cash', 20) !!}</span>
                         <span class="pr-c-body">
-                            <span class="pr-c-ttl">Money back</span>
+                            <span class="pr-c-ttl">Refund</span>
                             <span class="pr-c-sub">About {{ number_format($worth) }} RWF {{ $isShort ? 'for the missing pieces' : ($isWrongItem ? 'for the pieces they did not get' : 'for what they bring back') }}.</span>
                         </span>
                         <span class="pr-check">{!! $svg('tick', 12, 3) !!}</span>
@@ -782,7 +782,7 @@
                 @if($remedy === 'money')
                     <div class="pr-sec">How is the money paid back?</div>
                 @elseif($remedy === 'goods' && $problem === 'back')
-                    <div class="pr-hint" style="margin-bottom:16px">Different price? Choose "Money back" instead, then sell the new product at the till.</div>
+                    <div class="pr-hint" style="margin-bottom:16px">Different price? Choose "Refund" instead, then sell the new product at the till.</div>
                 @endif
             @endif
 
@@ -1071,7 +1071,7 @@
                 </div>
 
                 <div class="pr-rv">
-                    <div class="pr-rv-head"><span class="pr-rv-ttl">{{ $isExchange ? 'Hand-over' : 'Money back' }}</span><button type="button" class="pr-link" wire:click="goToStep(4)">Edit</button></div>
+                    <div class="pr-rv-head"><span class="pr-rv-ttl">{{ $isExchange ? 'Hand-over' : 'Refund' }}</span><button type="button" class="pr-link" wire:click="goToStep(4)">Edit</button></div>
                     @if($isExchange)
                         <div class="pr-rv-line"><span>Given from</span><b>{{ $replacementSource === 'mixed_box' ? ($isShort ? 'Found here' : 'A mixed box here') : ($replacementSource === 'warehouse' && $this->shopWarehouse ? $this->shopWarehouse->name : 'This shop') }}</b></div>
                         @if($replacementSource === 'warehouse' && $this->shopWarehouse)
@@ -1101,7 +1101,7 @@
         <div class="pr-side">
             <div class="pr-sc">
                 <div class="pr-sc-top">
-                    <div class="pr-sc-lbl">{{ $undecided ? 'Worth about' : ($isExchange ? 'Customer gets goods' : 'Money back (estimate)') }}</div>
+                    <div class="pr-sc-lbl">{{ $undecided ? 'Worth about' : ($isExchange ? 'Customer gets goods' : 'Refund (estimate)') }}</div>
                     <div class="pr-sc-big" style="color:{{ $isExchange ? 'var(--violet)' : ($undecided || $sumRefund <= 0 ? 'var(--text-dim)' : 'var(--green)') }}">
                         @if($isExchange){{ number_format($sumPieces) }} <small>pieces</small>@else{{ number_format($sumRefund) }} <small>RWF</small>@endif
                     </div>
