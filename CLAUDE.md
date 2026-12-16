@@ -3562,5 +3562,6 @@ the Damaged page opened no claim.
   goods count only where the refund didn't already carry the cost; short boxes
   made up count. Finance Overview's per-day table is unchanged.
 - Returns wizard says **Refund** / **Exchange**. The wrong-item product list
-  shows only what this shop has stocked or sold.
+  shows the shop's own products only: categories it sells, in stock now; a
+  search also finds ones it has sold out of (`shopProducts()`).
 Tests: `tests/Feature/Inventory/DamageStockAndLossTest.php`.

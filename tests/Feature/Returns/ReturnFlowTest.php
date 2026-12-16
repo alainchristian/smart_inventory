@@ -307,6 +307,36 @@ class ReturnFlowTest extends TestCase
         $this->assertFalse($d->canDecide($other, $manual));
     }
 
+    public function test_the_wrong_item_list_holds_only_this_shops_own_products(): void
+    {
+        $sale = $this->sellDozen();
+        $soldOut = $this->product('Ladle', uniqid());
+        $this->box($soldOut, 24);
+        DB::table('boxes')->where('product_id', $soldOut->id)->update(['items_remaining' => 0, 'status' => 'empty']);
+        $never = $this->product('Kettle', uniqid());
+        $this->box($this->cups, 24);
+        $otherCategory = DB::table('categories')->insertGetId(['name' => 'Other ' . uniqid(), 'code' => 'OC' . substr(uniqid(), -7), 'created_at' => now(), 'updated_at' => now()]);
+        $notSold = $this->product('Boot', uniqid());
+        $notSold->update(['category_id' => $otherCategory]);
+        $this->box($notSold, 24);
+        DB::table('shops')->where('id', $this->shopId)->update(['sells_all_categories' => false]);
+        DB::table('shop_categories')->insert(['shop_id' => $this->shopId, 'category_id' => $this->cat]);
+
+        $c = Livewire::actingAs($this->seller)->test(ProcessReturn::class)->call('selectSale', $sale->id);
+        $names = fn () => $c->instance()->actualResults->pluck('name')->all();
+
+        $listed = $names();
+        $this->assertContains($this->cups->name, $listed);
+        $this->assertNotContains($soldOut->name, $listed);     // only when searched for
+        $this->assertNotContains($never->name, $listed);
+        $this->assertNotContains($notSold->name, $listed);     // a category this shop doesn't sell
+
+        $c->set('actualSearch', 'Ladle');
+        $this->assertContains($soldOut->name, $names());
+        $c->set('actualSearch', 'Boot');
+        $this->assertSame([], $names());
+    }
+
     // ── Stock always finds a home ───────────────────────────────────────
 
     public function test_returned_pieces_go_back_into_the_box_they_came_from(): void

@@ -767,23 +767,37 @@ class ProcessReturn extends Component
         $search = trim($this->actualSearch);
         $term   = '%' . addcslashes($search, '\\%_') . '%';
 
-        return $this->shopProducts()
+        // The list is what the shop holds now; typing also finds what it has sold out of
+        return $this->shopProducts(includeSoldOut: $search !== '')
             ->when($search !== '', fn ($q) => $q->where(
                 fn ($w) => $w->where('name', 'ilike', $term)->orWhere('sku', 'ilike', $term)->orWhere('barcode', 'ilike', $term)
             ))
             ->orderBy('name')->limit(30)->get(['id', 'name', 'sku']);
     }
 
-    /** This shop's own products: what it has had in stock or has sold. */
-    private function shopProducts()
+    /**
+     * This shop's own products: in the categories it sells, and in stock here.
+     * With sold out ones: also those it has had or sold before.
+     */
+    private function shopProducts(bool $includeSoldOut = true)
     {
-        $shopId = (int) $this->shopId;
+        $shopId     = (int) $this->shopId;
+        $categories = Shop::find($shopId)?->sellableCategoryIds();
+        $boxes      = fn () => \App\Models\Box::query()->where('location_type', 'shop')->where('location_id', $shopId);
 
-        return \App\Models\Product::query()->where(fn ($q) => $q
-            ->whereIn('products.id', \App\Models\Box::query()->where('location_type', 'shop')
-                ->where('location_id', $shopId)->select('product_id'))
-            ->orWhereIn('products.id', \App\Models\SaleItem::query()->join('sales', 'sales.id', '=', 'sale_items.sale_id')
-                ->where('sales.shop_id', $shopId)->select('sale_items.product_id')));
+        return \App\Models\Product::query()
+            ->when($categories !== null, fn ($q) => $q->whereIn('category_id', $categories))
+            ->where(function ($q) use ($boxes, $shopId, $includeSoldOut) {
+                if (! $includeSoldOut) {
+                    $q->whereIn('products.id', $boxes()->whereIn('status', ['full', 'partial'])
+                        ->where('items_remaining', '>', 0)->select('product_id'));
+
+                    return;
+                }
+                $q->whereIn('products.id', $boxes()->select('product_id'))
+                    ->orWhereIn('products.id', \App\Models\SaleItem::query()->join('sales', 'sales.id', '=', 'sale_items.sale_id')
+                        ->where('sales.shop_id', $shopId)->select('sale_items.product_id'));
+            });
     }
 
     // --- Step 3: Confirm and Submit ---
