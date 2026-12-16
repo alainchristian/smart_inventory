@@ -81,44 +81,67 @@ class ClearanceService
             ->filter(fn ($d) => $d->product?->is_active)->values();
     }
 
-    /** One clearance line inside a sale being built. Price comes from the record. Returns the line total. */
+    /**
+     * One clearance line inside a sale being built. The till shows one line per
+     * product and price, so the quantity is drawn from every record on clearance
+     * for that product at that price, oldest first; each keeps its own sale row.
+     * Price comes from the record. Returns the line total.
+     */
     public function sellInSale(Sale $sale, int $damagedGoodId, int $qty, int $shopId): int
     {
-        $dg = DamagedGood::with('product')->whereKey($damagedGoodId)->lockForUpdate()->first();
+        $anchor = DamagedGood::with('product')->find($damagedGoodId);
 
-        if (! $dg || (int) $dg->location_id !== $shopId || $dg->location_type?->value !== 'shop'
-            || $dg->disposition !== DispositionType::DISCOUNT_SALE || (int) $dg->clearance_qty_left < 1) {
+        if (! $anchor || (int) $anchor->location_id !== $shopId || $anchor->location_type?->value !== 'shop'
+            || $anchor->disposition !== DispositionType::DISCOUNT_SALE || $anchor->clearance_price === null) {
             throw new \DomainException('That clearance item is no longer on sale. Remove it from the cart.');
         }
-        if ($qty < 1 || $qty > (int) $dg->clearance_qty_left) {
-            throw new \DomainException("Only {$dg->clearance_qty_left} of {$dg->product->name} left on clearance.");
+
+        $price = (int) $anchor->clearance_price;
+        $records = DamagedGood::where('location_type', 'shop')->where('location_id', $shopId)
+            ->where('product_id', $anchor->product_id)->where('clearance_price', $price)
+            ->where('disposition', DispositionType::DISCOUNT_SALE)->where('clearance_qty_left', '>', 0)
+            ->orderBy('recorded_at')->orderBy('id')->lockForUpdate()->get();
+
+        $available = (int) $records->sum('clearance_qty_left');
+        if ($available < 1) {
+            throw new \DomainException('That clearance item is no longer on sale. Remove it from the cart.');
+        }
+        if ($qty < 1 || $qty > $available) {
+            throw new \DomainException("Only {$available} of {$anchor->product->name} left on clearance.");
         }
 
-        $price = (int) $dg->clearance_price;
-        $total = $price * $qty;
+        $need = $qty;
+        foreach ($records as $dg) {
+            if ($need < 1) {
+                break;
+            }
+            $take = min($need, (int) $dg->clearance_qty_left);
+            $need -= $take;
+            $total = $price * $take;
 
-        $sale->items()->create([
-            'product_id'          => $dg->product_id,
-            'box_id'              => null,
-            'damaged_good_id'     => $dg->id,
-            'quantity_sold'       => $qty,
-            'is_full_box'         => false,
-            'special_kind'        => self::KIND,
-            'original_unit_price' => (int) $dg->product->selling_price,
-            'actual_unit_price'   => $price,
-            'line_total'          => $total,
-            'price_was_modified'  => false,
-        ]);
+            $sale->items()->create([
+                'product_id'          => $dg->product_id,
+                'box_id'              => null,
+                'damaged_good_id'     => $dg->id,
+                'quantity_sold'       => $take,
+                'is_full_box'         => false,
+                'special_kind'        => self::KIND,
+                'original_unit_price' => (int) $anchor->product->selling_price,
+                'actual_unit_price'   => $price,
+                'line_total'          => $total,
+                'price_was_modified'  => false,
+            ]);
 
-        $dg->forceFill(['clearance_qty_left' => (int) $dg->clearance_qty_left - $qty])->save();
+            $dg->forceFill(['clearance_qty_left' => (int) $dg->clearance_qty_left - $take])->save();
 
-        AuditLogger::log([
-            'action' => 'damaged_clearance_sold', 'module' => 'sales', 'entity_type' => 'DamagedGood',
-            'entity_id' => $dg->id, 'entity_identifier' => $dg->damage_reference,
-            'new_values' => ['sale_number' => $sale->sale_number, 'quantity' => $qty, 'total' => $total],
-            'details' => ['shop_id' => $shopId, 'product' => $dg->product->name],
-        ]);
+            AuditLogger::log([
+                'action' => 'damaged_clearance_sold', 'module' => 'sales', 'entity_type' => 'DamagedGood',
+                'entity_id' => $dg->id, 'entity_identifier' => $dg->damage_reference,
+                'new_values' => ['sale_number' => $sale->sale_number, 'quantity' => $take, 'total' => $total],
+                'details' => ['shop_id' => $shopId, 'product' => $anchor->product->name],
+            ]);
+        }
 
-        return $total;
+        return $price * $qty;
     }
 }

@@ -260,4 +260,34 @@ class ShortBoxTest extends TestCase
         $pos->call('openClearance', $dg->id)->call('removeClearance');
         $this->assertCount(0, $pos->get('cart'));
     }
+
+    public function test_clearance_of_one_product_at_one_price_is_one_line_and_draws_from_every_record(): void
+    {
+        $svc = app(\App\Services\Sales\ClearanceService::class);
+        [$a, $b, $c] = [$this->damaged(3), $this->damaged(4), $this->damaged(2)];
+        $svc->offer($a, 200, 3, $this->owner);
+        $svc->offer($b, 200, 4, $this->owner);
+        $svc->offer($c, 150, 2, $this->owner);   // another price stays its own line
+
+        $pos = Livewire::actingAs($this->seller)->test(\App\Livewire\Shop\Sales\UnifiedPos::class);
+        $rows = collect($pos->get('clearance'))->keyBy('price');
+        $this->assertCount(2, $rows);
+        $this->assertSame(7, $rows[200]['left']);
+        $this->assertSame(2, $rows[150]['left']);
+
+        // Any of the grouped records opens the one line
+        $pos->call('openClearance', $b->id)->assertSet('clearanceId', $a->id)
+            ->set('clearanceQty', 5)->call('confirmClearance')->assertHasNoErrors();
+        $this->assertCount(1, $pos->get('cart'));
+
+        $sale = $this->sellClear($a->id, 5, 1000);
+        $this->assertSame(1000, (int) $sale->total);
+        $this->assertSame(0, (int) $a->fresh()->clearance_qty_left);
+        $this->assertSame(2, (int) $b->fresh()->clearance_qty_left);
+        $this->assertSame(2, (int) $c->fresh()->clearance_qty_left);
+
+        // The first record is used up: a line still pointing at it sells from the rest
+        $this->sellClear($a->id, 2, 400);
+        $this->assertSame(0, (int) $b->fresh()->clearance_qty_left);
+    }
 }

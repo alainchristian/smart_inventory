@@ -574,7 +574,7 @@
         <div class="upos-sb-list" x-show="open" x-cloak style="margin-top:10px">
             <div class="upos-sb-sub" style="margin-bottom:2px">{{ __('Damaged pieces sold at a reduced price set by the owner. Final sale, no returns.') }}</div>
             @foreach($clearance as $c)
-            @php $inCart = (int) (collect($cart)->firstWhere('damaged_good_id', $c['id'])['qty'] ?? 0); @endphp
+            @php $inCart = (int) collect($cart)->whereIn('damaged_good_id', $c['ids'])->sum('qty'); @endphp
             <div class="upos-sb-item" wire:key="clr-{{ $c['id'] }}">
                 <div style="flex:1;min-width:0">
                     <div class="upos-sb-name">{{ $c['name'] }}</div>
@@ -906,7 +906,7 @@
 {{-- ── Clearance sale modal: how many damaged pieces, at the owner's price ───── --}}
 @php $clm = $clearanceId ? collect($clearance)->firstWhere('id', $clearanceId) : null; @endphp
 @if($clm)
-@php $clmInCart = collect($cart)->contains('damaged_good_id', $clm['id']); @endphp
+@php $clmInCart = collect($cart)->whereIn('damaged_good_id', $clm['ids'])->isNotEmpty(); @endphp
 <div class="upos-overlay" wire:key="clr-modal-{{ $clm['id'] }}">
     <div class="upos-modal-card upos-sm-card" @click.stop>
         <div class="upos-sm-head">

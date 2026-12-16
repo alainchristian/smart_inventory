@@ -3568,3 +3568,6 @@ Tests: `tests/Feature/Inventory/DamageStockAndLossTest.php`.
 - An opened box also lists under Loose boxes when the product's "Sell single
   pieces" is off (`LooseBoxService::sellsFromItsBox`), not only when box-only:
   otherwise its last pieces could only go out in packs.
+- **The till shows one clearance line per product and price** (user rule);
+  `ClearanceService::sellInSale` draws across those records, oldest first, one
+  sale row each. Different prices stay separate lines.

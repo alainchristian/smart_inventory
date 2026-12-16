@@ -454,32 +454,52 @@ class UnifiedPos extends Component
 
         $this->clearance = app(\App\Services\Sales\ClearanceService::class)->offeredForShop((int) $this->shopId)
             ->filter(fn ($d) => ! $shop || $shop->sellsProduct($d->product))
-            ->map(fn ($d) => [
-                'id'            => $d->id,
-                'product_id'    => $d->product_id,
-                'name'          => $d->product->name,
-                'sku'           => $d->product->sku,
-                'category'      => $d->product->category?->name ?? '',
-                'left'          => (int) $d->clearance_qty_left,
-                'price'         => (int) $d->clearance_price,
-                'normal_price'  => (int) $d->product->selling_price,
-                'items_per_box' => (int) $d->product->items_per_box,
-                'note'          => $d->damage_description,
-            ])->values()->all();
+            // One line per product and price; only different prices stay apart
+            ->groupBy(fn ($d) => $d->product_id . '@' . (int) $d->clearance_price)
+            ->map(function ($records) {
+                $d = $records->first();   // the oldest: its id stands for the line
+
+                return [
+                    'id'            => $d->id,
+                    'ids'           => $records->pluck('id')->all(),
+                    'product_id'    => $d->product_id,
+                    'name'          => $d->product->name,
+                    'sku'           => $d->product->sku,
+                    'category'      => $d->product->category?->name ?? '',
+                    'left'          => (int) $records->sum('clearance_qty_left'),
+                    'price'         => (int) $d->clearance_price,
+                    'normal_price'  => (int) $d->product->selling_price,
+                    'items_per_box' => (int) $d->product->items_per_box,
+                    'note'          => $records->pluck('damage_description')
+                        ->reject(fn ($n) => ! $n || $n === 'No description given')->unique()->implode(', '),
+                ];
+            })->values()->all();
+    }
+
+    /** The till line holding this clearance record. */
+    private function clearanceRow(int $id): ?array
+    {
+        return collect($this->clearance)->first(fn ($r) => in_array($id, $r['ids'], true));
+    }
+
+    /** Where that line sits in the cart, or false. */
+    private function clearanceCartIndex(array $row): int|false
+    {
+        return collect($this->cart)->search(fn ($i) => in_array($i['damaged_good_id'] ?? null, $row['ids'], true));
     }
 
     /** Open the clearance sale modal (like a loose box): how many pieces, at the owner's price. */
     public function openClearance(int $id): void
     {
-        $row = collect($this->clearance)->firstWhere('id', $id);
+        $row = $this->clearanceRow($id);
         if (! $row) {
             $this->dispatch('notification', ['type' => 'error', 'message' => __('That clearance item is no longer on sale.')]);
             $this->loadClearance();
             return;
         }
-        $line = collect($this->cart)->firstWhere('damaged_good_id', $id);
-        $this->clearanceId  = $id;
-        $this->clearanceQty = $line ? (int) $line['qty'] : 1;
+        $index = $this->clearanceCartIndex($row);
+        $this->clearanceId  = $row['id'];
+        $this->clearanceQty = $index === false ? 1 : (int) $this->cart[$index]['qty'];
         $this->resetErrorBag('clearanceQty');
     }
 
@@ -499,7 +519,8 @@ class UnifiedPos extends Component
             $this->addError('clearanceQty', __('Choose at least one piece.'));
             return;
         }
-        $index = collect($this->cart)->search(fn ($i) => ($i['damaged_good_id'] ?? null) === $this->clearanceId);
+        $row   = $this->clearanceRow($this->clearanceId);
+        $index = $row ? $this->clearanceCartIndex($row) : false;
         if ($this->setClearanceQty($this->clearanceId, $qty)) {
             $this->dispatch('notification', ['type' => 'success', 'message' => $index === false ? __('Added to cart') : __('Cart item updated')]);
             $this->closeClearance();
@@ -508,7 +529,8 @@ class UnifiedPos extends Component
 
     public function removeClearance(): void
     {
-        $index = collect($this->cart)->search(fn ($i) => ($i['damaged_good_id'] ?? null) === $this->clearanceId);
+        $row   = $this->clearanceId ? $this->clearanceRow($this->clearanceId) : null;
+        $index = $row ? $this->clearanceCartIndex($row) : false;
         if ($index !== false) {
             array_splice($this->cart, $index, 1);
             $this->calculateCartTotal();
@@ -519,20 +541,21 @@ class UnifiedPos extends Component
     /** More damaged pieces on clearance into the cart (kept for quick adds). */
     public function addClearance(int $id, int $qty = 1): void
     {
-        $line = collect($this->cart)->firstWhere('damaged_good_id', $id);
-        $this->setClearanceQty($id, ($line ? (int) $line['qty'] : 0) + $qty);
+        $row   = $this->clearanceRow($id);
+        $index = $row ? $this->clearanceCartIndex($row) : false;
+        $this->setClearanceQty($id, ($index === false ? 0 : (int) $this->cart[$index]['qty']) + $qty);
     }
 
-    /** Put exactly $newQty pieces of this clearance record in the cart (one line per record). */
+    /** Put exactly $newQty pieces of this clearance line in the cart. */
     private function setClearanceQty(int $id, int $newQty): bool
     {
-        $row = collect($this->clearance)->firstWhere('id', $id);
+        $row = $this->clearanceRow($id);
         if (! $row) {
             $this->dispatch('notification', ['type' => 'error', 'message' => __('That clearance item is no longer on sale.')]);
             $this->loadClearance();
             return false;
         }
-        $index = collect($this->cart)->search(fn ($i) => ($i['damaged_good_id'] ?? null) === $id);
+        $index = $this->clearanceCartIndex($row);
         if ($newQty > $row['left']) {
             $this->addError('clearanceQty', __('Only :n left on clearance.', ['n' => $row['left']]));
             $this->dispatch('notification', ['type' => 'error', 'message' => __('Only :n left on clearance.', ['n' => $row['left']])]);
@@ -541,7 +564,7 @@ class UnifiedPos extends Component
         $line = [
             'product_id' => $row['product_id'], 'product_name' => $row['name'], 'sku' => $row['sku'] ?? '', 'category' => $row['category'] ?? '',
             'source' => 'shop', 'source_id' => $this->shopId, 'source_name' => $this->shopName,
-            'mode' => \App\Services\Sales\ClearanceService::MODE, 'damaged_good_id' => $id,
+            'mode' => \App\Services\Sales\ClearanceService::MODE, 'damaged_good_id' => $row['id'],
             'unit_size' => 1, 'unit_name' => __('Damaged — clearance'), 'items_per_box' => $row['items_per_box'],
             'qty' => $newQty, 'price' => $row['price'], 'line_total' => $row['price'] * $newQty,
             'price_modified' => false, 'price_modification_reason' => null,
