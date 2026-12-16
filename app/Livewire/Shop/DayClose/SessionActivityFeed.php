@@ -122,6 +122,8 @@ class SessionActivityFeed extends Component
                     'type'      => 'return',
                     'time'      => $ret->processed_at,
                     'label'     => 'Return' . match (true) {
+                        (bool) $ret->is_short => ' (short box)',
+                        (bool) $ret->is_wrong_item => ' (wrong item)',
                         (bool) $ret->is_exchange => ' (exchange)',
                         $ret->refund_method === 'credit_balance' => ' (taken off debt)',
                         default => '',

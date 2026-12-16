@@ -26,6 +26,8 @@ class ReturnModel extends Model
         'requested_refund',
         'refund_method',
         'is_exchange',
+        'is_wrong_item',
+        'is_short',
         'processed_by',
         'processed_at',
         'requested_at',
@@ -57,6 +59,8 @@ class ReturnModel extends Model
         'refund_amount' => 'integer',
         'requested_refund' => 'integer',
         'is_exchange' => 'boolean',
+        'is_wrong_item' => 'boolean',
+        'is_short' => 'boolean',
         'processed_at' => 'datetime',
         'approved_at' => 'datetime',
         'requested_at' => 'datetime',
@@ -104,6 +108,17 @@ class ReturnModel extends Model
     public function fulfillmentConfirmedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'fulfillment_confirmed_by');
+    }
+
+    /** A wrong-item swap is an exchange too: no money moves. */
+    public function typeLabel(): string
+    {
+        return match (true) {
+            (bool) $this->is_short      => 'Short box',
+            (bool) $this->is_wrong_item => 'Wrong item',
+            (bool) $this->is_exchange   => 'Exchange',
+            default                     => 'Refund',
+        };
     }
 
     /** The replacement waits for the warehouse to hand it over. */

@@ -210,6 +210,9 @@
                 <span class="ui-kpi-stat-l">Refund Share</span>
             </div>
         </div>
+        @if(($kpis['short_loss'] ?? 0) > 0)
+        <div style="padding:8px 16px 0;font-size:12px;color:var(--text-sub);font-weight:600">Includes {{ number_format($kpis['short_loss']) }} RWF of pieces given out for short boxes</div>
+        @endif
         @if(($kpis['recovered'] ?? 0) > 0)
         <div style="padding:8px 16px 14px;font-size:12px;color:var(--green);font-weight:600">Recovered: {{ number_format($kpis['recovered']) }} RWF from damaged clearance sales</div>
         @endif

@@ -43,7 +43,7 @@ class LossAnalyticsService
      */
     public function getLossKpis(string $dateFrom, string $dateTo, ?string $locationFilter = 'all'): array
     {
-        $cacheKey = "analytics_loss_kpis_v3_{$dateFrom}_{$dateTo}_{$locationFilter}";
+        $cacheKey = "analytics_loss_kpis_v4_{$dateFrom}_{$dateTo}_{$locationFilter}";
 
         return Cache::remember($cacheKey, $this->cacheTtl($dateTo), function () use ($dateFrom, $dateTo, $locationFilter) {
             [$from, $to] = $this->parseDateRange($dateFrom, $dateTo);
@@ -59,13 +59,12 @@ class LossAnalyticsService
             $totalRefunds = $returnsQuery->sum('refund_amount');
             $returnsCount = $returnsQuery->count();
 
-            // Damaged goods NOT from returns — return-sourced damage is already captured
-            // by refund_amount, counting it again would double the loss figure.
-            $damagedQuery = DamagedGood::whereBetween('recorded_at', [$from, $to])
-                ->where('source_type', '!=', 'return');
+            // Damaged goods that are a loss of their own: refunded returns are already in
+            // refund_amount, exchanged goods that were thrown away are not (countsAsLoss)
+            $damagedQuery = DamagedGood::whereBetween('recorded_at', [$from, $to])->countsAsLoss();
             $damagedQuery = $this->applyLocationFilterForDamaged($damagedQuery, $locationFilter);
 
-            $damagedAgg   = $damagedQuery->selectRaw('COALESCE(SUM(estimated_loss), 0) as total_loss, COUNT(*) as total_count')->first();
+            $damagedAgg   = $damagedQuery->selectRaw('COALESCE(SUM(' . DamagedGood::LOSS_VALUE_SQL . '), 0) as total_loss, COUNT(*) as total_count')->first();
             $damagedLoss  = (int) ($damagedAgg->total_loss  ?? 0);
             $damagedCount = (int) ($damagedAgg->total_count ?? 0);
 
@@ -77,17 +76,39 @@ class LossAnalyticsService
             $totalSales = $salesQuery->count();
             $returnRate = $totalSales > 0 ? ($returnsCount / $totalSales) * 100 : 0;
 
+            // Missing pieces made up from stock for a short box: nothing came back for them
+            $shortLoss = (int) $this->shortBoxesMadeUp($from, $to, $locationFilter)->sum('return_items.refund_amount');
+
             return [
+                'short_loss' => $shortLoss,
                 'total_refunds' => (int) $totalRefunds,
                 'return_rate' => round($returnRate, 2),
                 'returns_count' => $returnsCount,
                 'damaged_loss' => (int) $damagedLoss,
                 'damaged_count' => $damagedCount,
-                'total_loss' => (int) ($totalRefunds + $damagedLoss),
+                'total_loss' => (int) ($totalRefunds + $damagedLoss + $shortLoss),
                 // Money got back by selling damaged pieces on clearance (loss already counted above)
                 'recovered' => $this->clearanceRecovered($from, $to, $locationFilter),
             ];
         });
+    }
+
+    /** Lines of short boxes where the missing pieces were given out of stock (refunded ones are in refunds). */
+    private function shortBoxesMadeUp($from, $to, ?string $locationFilter)
+    {
+        $q = ReturnItem::join('returns', 'return_items.return_id', '=', 'returns.id')
+            ->whereBetween('returns.processed_at', [$from, $to])
+            ->whereNull('returns.deleted_at')->whereNotNull('returns.effects_applied_at')
+            ->where('returns.is_short', true)->where('returns.is_exchange', true)
+            ->whereRaw("COALESCE(returns.replacement_source, 'shop') <> 'mixed_box'");
+
+        if ($locationFilter && str_starts_with($locationFilter, 'shop:')) {
+            $q->where('returns.shop_id', (int) explode(':', $locationFilter)[1]);
+        } elseif ($locationFilter && str_starts_with($locationFilter, 'warehouse:')) {
+            $q->whereRaw('1 = 0');   // returns are taken at shops
+        }
+
+        return $q;
     }
 
     private function clearanceRecovered($from, $to, ?string $locationFilter): int
@@ -112,7 +133,7 @@ class LossAnalyticsService
      */
     public function getLossTrend(string $dateFrom, string $dateTo, ?string $locationFilter = 'all'): array
     {
-        $cacheKey = "analytics_loss_trend_v3_{$dateFrom}_{$dateTo}_{$locationFilter}";
+        $cacheKey = "analytics_loss_trend_v4_{$dateFrom}_{$dateTo}_{$locationFilter}";
 
         return Cache::remember($cacheKey, $this->cacheTtl($dateTo), function () use ($dateFrom, $dateTo, $locationFilter) {
             [$from, $to] = $this->parseDateRange($dateFrom, $dateTo);
@@ -128,15 +149,18 @@ class LossAnalyticsService
             $refundsQuery = $this->applyLocationFilter($refundsQuery, $locationFilter);
             $refunds = $refundsQuery->get()->keyBy('date');
 
-            // Exclude return-sourced damaged goods — already captured by refund_amount above
-            $damagedQuery = DamagedGood::whereBetween('recorded_at', [$from, $to])
-                ->where('source_type', '!=', 'return')
-                ->selectRaw($this->localDateSql('recorded_at') . ' as date, SUM(estimated_loss) as amount, COUNT(*) as count')
+            // Refunded returns are in the refunds above; see DamagedGood::countsAsLoss
+            $damagedQuery = DamagedGood::whereBetween('recorded_at', [$from, $to])->countsAsLoss()
+                ->selectRaw($this->localDateSql('recorded_at') . ' as date, SUM(' . DamagedGood::LOSS_VALUE_SQL . ') as amount, COUNT(*) as count')
                 ->groupBy('date')
                 ->orderBy('date');
 
             $damagedQuery = $this->applyLocationFilterForDamaged($damagedQuery, $locationFilter);
             $damaged = $damagedQuery->get()->keyBy('date');
+
+            $shorts = $this->shortBoxesMadeUp($from, $to, $locationFilter)
+                ->selectRaw($this->localDateSql('returns.processed_at') . ' as date, SUM(return_items.refund_amount) as amount')
+                ->groupBy('date')->pluck('amount', 'date');
 
             // Merge and fill gaps
             $startDate = Carbon::parse($dateFrom);
@@ -151,7 +175,7 @@ class LossAnalyticsService
                     'refunds_count' => $refunds[$dateStr]->count ?? 0,
                     'damaged_loss' => (int) ($damaged[$dateStr]->amount ?? 0),
                     'damaged_count' => $damaged[$dateStr]->count ?? 0,
-                    'total_loss' => (int) (($refunds[$dateStr]->amount ?? 0) + ($damaged[$dateStr]->amount ?? 0)),
+                    'total_loss' => (int) (($refunds[$dateStr]->amount ?? 0) + ($damaged[$dateStr]->amount ?? 0) + ($shorts[$dateStr] ?? 0)),
                 ];
             }
 
@@ -221,7 +245,7 @@ class LossAnalyticsService
      */
     public function getProblemProducts(string $dateFrom, string $dateTo, ?string $locationFilter = 'all', int $limit = 20): array
     {
-        $cacheKey = "analytics_problem_products_v3_{$dateFrom}_{$dateTo}_{$locationFilter}_{$limit}";
+        $cacheKey = "analytics_problem_products_v4_{$dateFrom}_{$dateTo}_{$locationFilter}_{$limit}";
 
         return Cache::remember($cacheKey, $this->cacheTtl($dateTo), function () use ($dateFrom, $dateTo, $locationFilter, $limit) {
             [$from, $to] = $this->parseDateRange($dateFrom, $dateTo);
@@ -251,40 +275,46 @@ class LossAnalyticsService
 
             $returns = $returnItemsQuery->get()->keyBy('id');
 
-            // Exclude return-sourced damaged goods from loss totals
+            // Refunded returns are counted above; see DamagedGood::countsAsLoss
             $damagedQuery = DamagedGood::join('products', 'damaged_goods.product_id', '=', 'products.id')
                 ->whereBetween('damaged_goods.recorded_at', [$from, $to])
-                ->where('damaged_goods.source_type', '!=', 'return')
+                ->countsAsLoss()
                 ->selectRaw('
                     products.id,
                     products.name,
                     COUNT(*) as damage_count,
                     SUM(damaged_goods.quantity_damaged) as damaged_quantity,
-                    SUM(damaged_goods.estimated_loss) as estimated_loss
+                    SUM(' . DamagedGood::LOSS_VALUE_SQL . ') as estimated_loss
                 ')
                 ->groupBy('products.id', 'products.name');
 
             $damagedQuery = $this->applyLocationFilterForDamaged($damagedQuery, $locationFilter);
             $damaged = $damagedQuery->get()->keyBy('id');
 
+            $shorts = $this->shortBoxesMadeUp($from, $to, $locationFilter)
+                ->join('products', 'return_items.product_id', '=', 'products.id')
+                ->selectRaw('products.id, products.name, SUM(return_items.refund_amount) as amount')
+                ->groupBy('products.id', 'products.name')->get()->keyBy('id');
+
             // Merge results
-            $allProductIds = array_unique(array_merge($returns->keys()->toArray(), $damaged->keys()->toArray()));
+            $allProductIds = array_unique(array_merge($returns->keys()->toArray(), $damaged->keys()->toArray(), $shorts->keys()->toArray()));
             $result = [];
 
             foreach ($allProductIds as $productId) {
                 $returnData = $returns[$productId] ?? null;
                 $damagedData = $damaged[$productId] ?? null;
+                $short = (int) ($shorts[$productId]->amount ?? 0);
 
                 $result[] = [
                     'product_id' => $productId,
-                    'product_name' => $returnData->name ?? $damagedData->name,
+                    'product_name' => $returnData->name ?? $damagedData->name ?? $shorts[$productId]->name,
                     'return_count' => $returnData->return_count ?? 0,
                     'returned_quantity' => $returnData->returned_quantity ?? 0,
                     'refund_amount' => (int) ($returnData->refund_amount ?? 0),
                     'damage_count' => $damagedData->damage_count ?? 0,
                     'damaged_quantity' => $damagedData->damaged_quantity ?? 0,
-                    'damage_loss' => (int) ($damagedData->estimated_loss ?? 0),
-                    'total_loss' => (int) (($returnData->refund_amount ?? 0) + ($damagedData->estimated_loss ?? 0)),
+                    'damage_loss' => (int) ($damagedData->estimated_loss ?? 0) + $short,
+                    'total_loss' => (int) (($returnData->refund_amount ?? 0) + ($damagedData->estimated_loss ?? 0)) + $short,
                 ];
             }
 

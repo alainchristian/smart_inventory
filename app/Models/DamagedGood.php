@@ -194,6 +194,33 @@ class DamagedGood extends Model
                     ->where('location_id', $locationId);
     }
 
+    // ── What counts as a loss in the loss reports ──
+    //
+    // Damage from anywhere else always counts. Returned goods don't when the
+    // customer was refunded (the refund IS the loss). When they were EXCHANGED,
+    // good products left the shop for them and no refund shows it, so the pieces
+    // count once they are written off, disposed of, sold as is or sent back to
+    // the supplier, or were damaged to begin with. A record can hold refunded and
+    // exchanged pieces together: it counts the exchanged share, by value.
+
+    private const LOST_SQL = "((damaged_goods.condition = 'damaged' AND damaged_goods.disposition <> 'restocked')
+        OR damaged_goods.disposition IN ('write_off', 'dispose', 'discount_sale', 'return_to_supplier'))";
+
+    private const EXCHANGE_SOURCES_SQL = "FROM damaged_good_sources s JOIN returns r ON r.id = s.source_id AND s.source_type = 'return'
+        WHERE s.damaged_good_id = COALESCE(damaged_goods.split_from_id, damaged_goods.id)";
+
+    /** Value of one record that the loss reports count. */
+    public const LOSS_VALUE_SQL = "(CASE WHEN damaged_goods.source_type <> 'return' THEN damaged_goods.estimated_loss
+        ELSE ROUND(damaged_goods.estimated_loss * COALESCE((SELECT SUM(s.value) FILTER (WHERE r.is_exchange)::numeric / NULLIF(SUM(s.value), 0) "
+        . self::EXCHANGE_SOURCES_SQL . "), 0)) END)";
+
+    /** Records that belong in a loss figure at all. */
+    public function scopeCountsAsLoss($query)
+    {
+        return $query->where(fn ($q) => $q->where('damaged_goods.source_type', '!=', 'return')
+            ->orWhereRaw(self::LOST_SQL . ' AND EXISTS (SELECT 1 ' . self::EXCHANGE_SOURCES_SQL . ' AND r.is_exchange)'));
+    }
+
     public function scopePendingDisposition($query)
     {
         return $query->where('disposition', DispositionType::PENDING);

@@ -459,7 +459,7 @@
 
                         <td>
                             <span class="rl-badge" style="{{ $return->is_exchange ? 'background:var(--violet-dim);color:var(--violet)' : 'background:var(--green-dim);color:var(--green)' }}">
-                                {{ $return->is_exchange ? 'Exchange' : 'Refund' }}
+                                {{ $return->typeLabel() }}
                             </span>
                             @if($return->awaitsWarehouse())
                                 <div style="font-size:10px;color:var(--amber);font-weight:600;margin-top:3px;white-space:nowrap">Waiting for the warehouse</div>
@@ -531,7 +531,7 @@
                                             <div class="rl-exp-hd">Returned Items</div>
                                             @foreach($return->items as $item)
                                                 <div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border);font-size:12px">
-                                                    <span style="color:var(--text-sub)">{{ $item->product->name ?? '—' }}</span>
+                                                    <span style="color:var(--text-sub)">{{ $item->product->name ?? '—' }}@if($return->is_short) <span style="color:var(--text-dim)">missing from the box</span>@endif@if($return->is_wrong_item) <span style="color:var(--text-dim)">→ gets {{ $item->replacementProduct->name ?? '—' }}</span>@endif</span>
                                                     <div style="text-align:right;flex-shrink:0">
                                                         <span style="color:var(--text);font-weight:600">×{{ $item->quantity_returned }}</span>
                                                         @if($item->quantity_damaged > 0)
@@ -562,6 +562,9 @@
                                                             {{ ucfirst(str_replace('_', ' ', $return->refund_method ?? '—')) }}
                                                         </span>
                                                     </div>
+                                                @endif
+                                                @if($return->replacement_source === 'mixed_box')
+                                                    <div>Swapped: <span style="color:var(--text);font-weight:600">between boxes here, stock unchanged</span></div>
                                                 @endif
                                                 @if($return->replacement_source === 'warehouse')
                                                     <div>Replacement:
@@ -731,7 +734,7 @@
                 <h4>Returned from this sale</h4>
                 @foreach($saleReturns as $sr)
                     <div class="rl-sv-row" style="flex-direction:column;gap:2px">
-                        <span><strong style="color:var(--text)">{{ $sr->return_number }}</strong> · {{ $sr->is_exchange ? 'Exchange' : 'Refund' }}
+                        <span><strong style="color:var(--text)">{{ $sr->return_number }}</strong> · {{ $sr->typeLabel() }}
                             @if(! $sr->is_exchange && $sr->effects_applied_at) · {{ number_format($sr->refund_amount) }} RWF @elseif($sr->isHeld()) · waiting for approval @endif</span>
                         <span style="color:var(--text-dim)">
                             @foreach($sr->items as $it){{ $loop->first ? '' : ', ' }}{{ $it->product->name ?? '—' }} ×{{ $it->quantity_returned }}@endforeach

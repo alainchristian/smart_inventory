@@ -13,7 +13,7 @@
             {{ $ret->return_number }}
         </div>
         <div class="fq-sub">
-            Exchange · <span style="color:var(--{{ $exTone === 'dim' ? 'text-dim' : $exTone }});font-weight:{{ $exTone === 'dim' ? 500 : 700 }}">{{ $exLabel }} waiting</span>
+            {{ $ret->typeLabel() }} · <span style="color:var(--{{ $exTone === 'dim' ? 'text-dim' : $exTone }});font-weight:{{ $exTone === 'dim' ? 500 : 700 }}">{{ $exLabel }} waiting</span>
         </div>
     </div>
 

@@ -3460,3 +3460,68 @@ customer, Returned Items = what to do with the goods). It never lists
   same sheet and services as Returned Items (`DamagedDecisionService::backFromRepair`
   / `settleClaim`, claims owner only). Pending rows show how long they have waited.
 Tests: `tests/Feature/Inventory/DamagedLostStockPageTest.php`.
+
+---
+
+## Every shop has its own customers (2026-12-16, user)
+
+Replaces "one customer per phone, seen by every shop". Credit was already
+tracked per shop; now the customer record itself belongs to a shop.
+- **One account per phone number per shop** (`unique (shop_id, phone)`). The
+  same person at two shops is two accounts. Phones are saved as `07XXXXXXXX`
+  (`Customer::normalisePhone`, applied by the model).
+- **Every checkout lookup is scoped:** `Customer::forShop($shopId)` /
+  `Customer::search($q, $shopId)`. A null shop matches nobody. **New customer
+  lookups on a shop screen must use it.** `SaleService` refuses another shop's
+  customer (`assertCustomerOfShop`).
+- A shop manager is never told about debt at another shop; the credit limit is
+  per shop account (so one person can borrow up to the limit at each shop).
+- Owner → Customers: shop is required, shop filter, "Same phone at other shops"
+  in the drawer. A customer with sales or credit can't be moved to another shop.
+- **Unassigned** (`shop_id` null: no shop and no history) is owner-only. Old
+  Credit entered for that phone places them at the lending shop.
+- Old Credit: matched within the lending shop; a phone known elsewhere opens a
+  new account there (name copied if blank).
+- Migration `2026_12_16_000001` splits shared customers, moving sales, held
+  sales, repayments, write-offs, old credit and balances to the account of the
+  shop they happened at (activity log entries stay on the original).
+  **Not reversible: back up production before deploying.**
+Tests: `tests/Feature/Credit/CustomersPerShopTest.php`.
+
+## Wrong item in the box (2026-12-16, user)
+
+A customer bought a box of HS-15, found 4 pairs of HS-16 in it, and wants
+4 HS-15, not money. Third choice on return step 3 (`chooseType('wrong_item')`).
+- Stored as an exchange with `returns.is_wrong_item` (so: no money, never a
+  refund anywhere, same approval rules, warehouse hand-over works).
+  `return_items.product_id` = what physically came back (HS-16);
+  `replacement_product_id` = what was bought (the sale line's product).
+- Same quantity, no value check. The HS-16 pieces wait under Returned Items
+  like any return ("Back in stock" fills HS-16's opened boxes).
+- Source: shop, warehouse, or **mixed box** (`replacement_source =
+  'mixed_box'`: the right pieces were found inside another box; they are just
+  swapped over, so no stock moves and nothing waits). Not for damaged pieces.
+- The sale is unchanged: swaps don't count in `alreadyReturned()` (the
+  customer still holds what they bought); `alreadySwapped()` stops swapping
+  the same pieces twice. `ReturnModel::typeLabel()` names the three types.
+- Migration `2026_12_16_000002` (runs on deploy).
+Tests: `ReturnFlowTest` (wrong item section).
+
+## Short box, and exchanged goods as a loss (2026-12-16, user)
+
+- **Exchange loss gap:** Loss Analysis skipped every returned item (the refund
+  is the loss), so exchanged goods later thrown away showed nowhere. Now
+  `DamagedGood::countsAsLoss()` + `LOSS_VALUE_SQL` count a return record's
+  EXCHANGED share (by value, from `damaged_good_sources`) once written off,
+  disposed, sold as is, sent to the supplier, or if damaged. **New loss figures
+  must use these, not `source_type != 'return'`.**
+- **Short box** (`returns.is_short`, reason `short_box`, step 3 "Box was short";
+  the picks are the MISSING pieces): a box sold whole only. Give the pieces
+  (is_exchange, shop / warehouse / "Found here" = `mixed_box`, no stock change)
+  or refund them. Nothing comes back, so no Returned Items record and no cost
+  back. No special owner approval (user decision): the normal return rules
+  apply (approval limit, `allow_seller_returns`, refund method). A refunded short
+  counts in `alreadyReturned()`; a made-up one only in `alreadySwapped()`.
+  Loss Analysis: refunds as usual; pieces given from stock are `short_loss`.
+- Migration `2026_12_16_000003` (adds the enum value outside a transaction).
+Tests: `ReturnFlowTest`.

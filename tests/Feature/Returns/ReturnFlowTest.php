@@ -944,6 +944,217 @@ class ReturnFlowTest extends TestCase
         $this->assertSame(12, (int) Box::find($whSealed)->items_remaining);
     }
 
+    // ── Wrong item in the box ───────────────────────────────────────────
+
+    /** A box of 24 plates was bought; 4 of the pieces turned out to be cups. */
+    private function boughtBoxOfPlates(): Sale
+    {
+        $this->box($this->plates, 24);
+
+        return $this->sell(['qty' => 1, 'mode' => 'box', 'price' => 11000]);
+    }
+
+    private function swapWrong(Sale $sale, int $pieces = 4, array $extra = [], array $line = []): ReturnModel
+    {
+        return $this->ret($sale, $line + ['qty' => $pieces, 'actual_product_id' => $this->cups->id],
+            $extra + ['is_wrong_item' => true, 'refund_method' => null]);
+    }
+
+    public function test_wrong_items_in_a_box_are_swapped_for_what_was_bought_with_no_money(): void
+    {
+        $sale = $this->boughtBoxOfPlates();
+        $this->box($this->plates, 24);                       // the right ones come from here
+        $this->box($this->cups, 20);                         // the cups' own box, 4 short
+
+        $r = $this->swapWrong($sale);
+
+        $this->assertTrue($r->is_wrong_item);
+        $this->assertSame('wrong_item', $r->reason->value);
+        $this->assertSame(0, $r->refund_amount);
+        $this->assertSame(20, $this->stock($this->plates), '4 right plates left with the customer');
+        $item = $r->items()->firstOrFail();
+        $this->assertSame($this->cups->id, $item->product_id, 'what physically came back');
+        $this->assertSame($this->plates->id, $item->replacement_product_id);
+
+        $this->backInStock($r);
+        $this->assertSame(24, $this->stock($this->cups), 'the cups go back into their own opened box');
+
+        // The customer still holds the full box, so all of it can still be returned
+        $line = $sale->items()->firstOrFail();
+        $this->assertSame(0, app(ReturnService::class)->alreadyReturned([$line->id])[$line->id]['pieces']);
+        $full = $this->ret($sale, ['mode' => 'box', 'qty' => 1]);
+        $this->assertSame(11000, $full->refund_amount);
+    }
+
+    public function test_pieces_swapped_out_of_a_mixed_box_leave_stock_alone(): void
+    {
+        $sale = $this->boughtBoxOfPlates();
+        $this->box($this->cups, 24);
+
+        $r = $this->swapWrong($sale, 4, ['replacement_source' => 'mixed_box']);
+
+        $this->assertSame(0, $this->stock($this->plates));
+        $this->assertSame(24, $this->stock($this->cups));
+        $this->assertSame(0, $this->records($r)->count(), 'nothing waits under Returned Items');
+    }
+
+    public function test_the_same_pieces_cannot_be_swapped_twice_and_it_must_be_another_product(): void
+    {
+        $sale = $this->boughtBoxOfPlates();
+        $this->swapWrong($sale, 20, ['replacement_source' => 'mixed_box']);
+
+        foreach ([[5, []], [1, ['actual_product_id' => $this->plates->id]]] as [$qty, $line]) {
+            try {
+                $this->swapWrong($sale, $qty, ['replacement_source' => 'mixed_box'], $line);
+                $this->fail('should have been refused');
+            } catch (\DomainException $e) {
+                $this->assertNotSame('', $e->getMessage());
+            }
+        }
+        $this->assertSame(1, ReturnModel::where('sale_id', $sale->id)->count());
+    }
+
+    public function test_a_wrong_item_swap_can_come_from_the_warehouse(): void
+    {
+        $sale = $this->boughtBoxOfPlates();
+        $this->warehouseBox($this->plates, 24);
+
+        $r = $this->swapWrong($sale, 4, ['replacement_source' => 'warehouse', 'fulfillment_method' => 'pickup']);
+
+        $this->assertSame('pending', $r->fulfillment_status);
+        $this->assertSame(20, $this->warehouseStock($this->plates));
+    }
+
+    public function test_the_wizard_records_a_wrong_item_swap(): void
+    {
+        $sale = $this->boughtBoxOfPlates();
+        $this->box($this->plates, 24);
+        $line = $sale->items()->with('product')->firstOrFail();
+        $key  = ProcessReturn::groupKey($line);
+
+        Livewire::actingAs($this->seller)->test(ProcessReturn::class)
+            ->call('selectSale', $sale->id)->call('savePick', $key, 0, 4, 0, '')
+            ->call('goToStep', 3)->assertSee('Wrong item in the box')
+            ->call('chooseType', 'wrong_item')->assertSet('reason', 'wrong_item')
+            ->call('goToStep', 4)->assertSee('What came back')->assertSee('Found in a mixed box')
+            ->call('goToStep', 6)->assertSet('currentStep', 4)          // which product was it?
+            ->call('chooseActual', $key, $this->plates->id)->assertSet("picks.$key.actual_product_id", null)
+            ->set('actualSearch', 'Cup')
+            ->call('chooseActual', $key, $this->cups->id)
+            ->call('goToStep', 6)->assertSet('currentStep', 6)->assertSee($this->cups->name)
+            ->call('submitReturn')->assertRedirect(route('shop.returns.index'));
+
+        $this->assertTrue(ReturnModel::where('sale_id', $sale->id)->firstOrFail()->is_wrong_item);
+        $this->assertSame(20, $this->stock($this->plates));
+
+        Livewire::actingAs($this->seller)->test(ReturnList::class)->assertSee('Wrong item');
+    }
+
+    // ── Exchanged goods that are thrown away are a loss ─────────────────
+
+    private function lossNow(): array
+    {
+        \Illuminate\Support\Facades\Cache::flush();
+        $day = business_today()->toDateString();
+
+        return app(\App\Services\Analytics\LossAnalyticsService::class)->getLossKpis($day, $day, "shop:{$this->shopId}");
+    }
+
+    private function dismiss(ReturnModel $r): void
+    {
+        $rec = $this->goodRecord($r);
+        app(\App\Services\Inventory\DamagedDecisionService::class)->decide($rec, ['write_off' => (int) $rec->quantity_damaged], $this->owner);
+    }
+
+    public function test_dismissing_exchanged_goods_counts_as_a_loss_and_refunded_ones_do_not(): void
+    {
+        $this->box($this->plates, 24);
+        $this->box($this->cups, 24);
+        $sale = $this->sell(['qty' => 4, 'price' => 500]);
+        $exchange = $this->ret($sale, ['qty' => 2, 'replacement_product_id' => $this->cups->id], ['is_exchange' => true, 'refund_method' => null]);
+        $this->assertSame(0, $this->lossNow()['damaged_loss'], 'good pieces still waiting are not lost');
+
+        $refund = $this->ret($sale, ['qty' => 2]);                  // same waiting record: 1,000 refunded
+        $this->dismiss($exchange);
+
+        $loss = $this->lossNow();
+        $this->assertSame(1000, $loss['damaged_loss'], 'the exchanged half only');
+        $this->assertSame(1000, $loss['total_refunds']);
+        $this->assertSame(2000, $loss['total_loss']);
+    }
+
+    // ── Short box ───────────────────────────────────────────────────────
+
+    private function short(Sale $sale, int $pieces = 2, array $extra = [], ?User $by = null): ReturnModel
+    {
+        return $this->ret($sale, ['qty' => $pieces], $extra + ['is_short' => true, 'is_exchange' => true, 'refund_method' => null], $by);
+    }
+
+    public function test_a_shop_manager_gives_the_missing_pieces_of_a_short_box(): void
+    {
+        $sale = $this->boughtBoxOfPlates();
+        $this->box($this->plates, 24);
+
+        $r = $this->short($sale);
+        $this->assertNotNull($r->approved_at, 'no owner approval needed');
+        $this->assertSame(22, $this->stock($this->plates));
+        $this->assertSame(0, $this->records($r)->count(), 'nothing came back');
+        $this->assertSame(0, (int) $r->refund_amount);
+        $this->assertSame('Short box', $r->typeLabel());
+        $this->assertGreaterThan(0, $this->lossNow()['short_loss']);
+        $line = $sale->items()->firstOrFail();
+        $this->assertSame(0, app(ReturnService::class)->alreadyReturned([$line->id])[$line->id]['pieces'], 'they hold the full box now');
+    }
+
+    public function test_a_short_box_can_be_refunded_and_those_pieces_cannot_be_returned_too(): void
+    {
+        $sale = $this->boughtBoxOfPlates();
+
+        $r = $this->short($sale, 2, ['is_exchange' => false, 'refund_method' => 'cash'], $this->owner);
+
+        $this->assertSame((int) round(11000 * 2 / 24), (int) $r->refund_amount);
+        $this->assertSame(0, $this->stock($this->plates));
+        $line = $sale->items()->firstOrFail();
+        $this->assertSame(2, app(ReturnService::class)->alreadyReturned([$line->id])[$line->id]['pieces']);
+        $this->assertSame(0, $this->records($r)->count());
+    }
+
+    public function test_pieces_found_here_leave_stock_alone_and_bad_short_claims_are_refused(): void
+    {
+        $sale = $this->boughtBoxOfPlates();
+
+        $this->short($sale, 20, ['replacement_source' => 'mixed_box'], $this->owner);
+        $this->assertSame(0, $this->lossNow()['short_loss']);
+
+        foreach ([5, 24] as $pieces) {      // only 4 are left to claim; a whole box is not "short"
+            try {
+                $this->short($sale, $pieces, ['replacement_source' => 'mixed_box'], $this->owner);
+                $this->fail('should have been refused');
+            } catch (\DomainException $e) {
+                $this->assertNotSame('', $e->getMessage());
+            }
+        }
+    }
+
+    public function test_the_wizard_records_a_short_box(): void
+    {
+        $sale = $this->boughtBoxOfPlates();
+        $this->box($this->plates, 24);
+        $key = ProcessReturn::groupKey($sale->items()->with('product')->firstOrFail());
+
+        Livewire::actingAs($this->seller)->test(ProcessReturn::class)
+            ->call('selectSale', $sale->id)->call('savePick', $key, 0, 2, 0, '')
+            ->call('goToStep', 3)->assertSee('Box was short')
+            ->call('chooseType', 'short')->assertSet('reason', 'short_box')
+            ->call('goToStep', 4)->assertSee('Give the missing pieces')->assertSee('Found here')
+            ->call('chooseShortRemedy', 'refund')->assertSee('Refund them')
+            ->call('chooseShortRemedy', 'replace')
+            ->call('goToStep', 6)->assertSet('currentStep', 6)->assertSee('Missing from the box')
+            ->call('submitReturn')->assertRedirect(route('shop.returns.index'));
+
+        $this->assertTrue(ReturnModel::where('sale_id', $sale->id)->firstOrFail()->is_short);
+    }
+
     // ── Screens, audit ──────────────────────────────────────────────────
 
     public function test_the_owner_sees_and_rejects_held_returns_in_the_list(): void

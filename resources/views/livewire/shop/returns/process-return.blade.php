@@ -323,24 +323,29 @@
             : ($this->refundMethodOptions[$refundMethod]['label'] ?? ucwords(str_replace('_', ' ', $refundMethod)));
         $methodIcon = ['cash' => 'cash', 'mobile_money' => 'phone', 'card' => 'card', 'bank_transfer' => 'bank', 'credit_balance' => 'debt'];
         $reasonLabel = \App\Enums\ReturnReason::tryFrom($reason)?->label() ?? $reason;
-        $replChosen = collect($picks)->filter(fn ($p) => ! empty($p['replacement_product_id']))->count();
+        $replChosen = collect($picks)->filter(fn ($p) => ! empty($p[$isWrongItem ? 'actual_product_id' : 'replacement_product_id']))->count();
+        $typeLabel = $isShort ? 'Short box' : ($isWrongItem ? 'Wrong item' : ($isExchange ? 'Exchange' : 'Refund'));
 
         $steps = [
             1 => ['Sale', 'receipt', $linkedSale?->sale_number],
             2 => ['Products', 'box', $totals['rows'] ? $plural($totals['rows'], 'product', 'products') : null],
-            3 => ['Type', 'swap', $step > 3 ? ($isExchange ? 'Exchange' : 'Refund') : null],
+            3 => ['Type', 'swap', $step > 3 ? $typeLabel : null],
             4 => [$isExchange ? 'Replacement' : 'Refund method', $isExchange ? 'gift' : 'cash',
-                  $step > 4 ? ($isExchange ? $replChosen . ' chosen' : $methodLabel) : null],
+                  $step > 4 ? ($isShort && $isExchange ? 'Give pieces' : ($isExchange ? $replChosen . ' chosen' : $methodLabel)) : null],
             5 => ['Reason', 'user', $step > 5 ? $reasonLabel : null],
             6 => ['Review', 'check', null],
         ];
         $title = [
             1 => ['Which sale is it from?', 'Pick a day, or search by sale number, customer name or phone.'],
-            2 => ['What comes back?', 'Tap a product to set how much comes back and its condition.'],
-            3 => ['Refund or exchange?', 'Choose what the customer gets for the goods coming back.'],
-            4 => $isExchange
+            2 => ['What comes back?', 'Tap a product to set how much comes back and its condition. Wrong item or short box? Choose what they bought and how many pieces were wrong or missing.'],
+            3 => ['What happens next?', 'Choose what the customer gets for the goods coming back.'],
+            4 => $isShort
+                ? ['How is the short box put right?', 'Give the missing pieces, or pay them back.']
+                : ($isWrongItem
+                ? ['What was in the box instead?', 'The customer gets what they paid for, in the same quantity. No money moves.']
+                : ($isExchange
                 ? ['What does the customer take instead?', 'Same value as what comes back. Opened boxes are used first.']
-                : ['How does the money go back?', 'The way the customer paid is marked.'],
+                : ['How does the money go back?', 'The way the customer paid is marked.'])),
             5 => ['Why does it come back?', 'The reason is kept with the return. Contact details are optional.'],
             6 => ['Check and confirm', 'Nothing is saved until you confirm.'],
         ];
@@ -677,7 +682,7 @@
             {{-- ── 3 · Refund or exchange ── --}}
             @if($step === 3)
                 <div class="pr-choices">
-                    <button type="button" class="pr-choice big {{ !$isExchange ? 'on' : '' }}" wire:click="$set('isExchange', false)">
+                    <button type="button" class="pr-choice big {{ !$isExchange && !$isShort ? 'on' : '' }}" wire:click="chooseType('refund')">
                         <span class="pr-c-ico" style="background:var(--green-dim);color:var(--green)">{!! $svg('cash', 20) !!}</span>
                         <span class="pr-c-body">
                             <span class="pr-c-ttl">Refund</span>
@@ -685,7 +690,7 @@
                         </span>
                         <span class="pr-check">{!! $svg('tick', 12, 3) !!}</span>
                     </button>
-                    <button type="button" class="pr-choice big {{ $isExchange ? 'on' : '' }}" wire:click="$set('isExchange', true)">
+                    <button type="button" class="pr-choice big {{ $isExchange && !$isWrongItem && !$isShort ? 'on' : '' }}" wire:click="chooseType('exchange')">
                         <span class="pr-c-ico" style="background:var(--violet-dim);color:var(--violet)">{!! $svg('swap', 20) !!}</span>
                         <span class="pr-c-body">
                             <span class="pr-c-ttl">Exchange</span>
@@ -693,8 +698,37 @@
                         </span>
                         <span class="pr-check">{!! $svg('tick', 12, 3) !!}</span>
                     </button>
+                    <button type="button" class="pr-choice big {{ $isWrongItem ? 'on' : '' }}" wire:click="chooseType('wrong_item')">
+                        <span class="pr-c-ico" style="background:var(--amber-dim);color:var(--amber)">{!! $svg('box', 20) !!}</span>
+                        <span class="pr-c-body">
+                            <span class="pr-c-ttl">Wrong item in the box</span>
+                            <span class="pr-c-sub">What came back is not what they bought. Give them the right ones; no money moves.</span>
+                        </span>
+                        <span class="pr-check">{!! $svg('tick', 12, 3) !!}</span>
+                    </button>
+                    <button type="button" class="pr-choice big {{ $isShort ? 'on' : '' }}" wire:click="chooseType('short')">
+                        <span class="pr-c-ico" style="background:var(--red-dim);color:var(--red)">{!! $svg('warn', 20) !!}</span>
+                        <span class="pr-c-body">
+                            <span class="pr-c-ttl">Box was short</span>
+                            <span class="pr-c-sub">A box sold whole had fewer pieces. Nothing comes back; the pieces you chose are the missing ones.</span>
+                        </span>
+                        <span class="pr-check">{!! $svg('tick', 12, 3) !!}</span>
+                    </button>
                 </div>
                 <div class="pr-hint" style="margin-top:14px">Different price? Refund this return, then sell the new product at the till.</div>
+            @endif
+
+            @if($step === 4 && $isShort)
+                <div class="pr-choices" style="margin-bottom:20px">
+                    <button type="button" class="pr-choice sm {{ $isExchange ? 'on' : '' }}" wire:click="chooseShortRemedy('replace')">
+                        <span class="pr-c-body"><span class="pr-c-ttl">Give the missing pieces</span></span>
+                        <span class="pr-check">{!! $svg('tick', 12, 3) !!}</span>
+                    </button>
+                    <button type="button" class="pr-choice sm {{ !$isExchange ? 'on' : '' }}" wire:click="chooseShortRemedy('refund')">
+                        <span class="pr-c-body"><span class="pr-c-ttl">Refund them</span></span>
+                        <span class="pr-check">{!! $svg('tick', 12, 3) !!}</span>
+                    </button>
+                </div>
             @endif
 
             {{-- ── 4 · Refund method ── --}}
@@ -729,23 +763,73 @@
                 <div x-data="{ open: false, key: null, forName: '', q: '',
                         show(k, n) { this.key = k; this.forName = n; this.q = ''; this.open = true; $nextTick(() => this.$refs.q && this.$refs.q.focus()) },
                         hit(t) { return !this.q.trim() || t.includes(this.q.trim().toLowerCase()) } }">
-                    @if($this->shopWarehouse)
-                        <div class="pr-sec">Give it from</div>
+                    @if($this->shopWarehouse || $isWrongItem || $isShort)
+                        <div class="pr-sec">{{ $isWrongItem ? 'Where do the right ones come from?' : ($isShort ? 'Where do the pieces come from?' : 'Give it from') }}</div>
                         <div class="pr-choices" style="margin-bottom:20px">
                             <button type="button" class="pr-choice sm {{ $replacementSource === 'shop' ? 'on' : '' }}" wire:click="$set('replacementSource','shop')">
                                 <span class="pr-c-ico" style="background:var(--accent-dim);color:var(--accent)">{!! $svg('store', 16) !!}</span>
                                 <span class="pr-c-body"><span class="pr-c-ttl">This shop</span></span>
                                 <span class="pr-check">{!! $svg('tick', 12, 3) !!}</span>
                             </button>
-                            <button type="button" class="pr-choice sm {{ $replacementSource === 'warehouse' ? 'on' : '' }}" wire:click="$set('replacementSource','warehouse')">
-                                <span class="pr-c-ico" style="background:var(--violet-dim);color:var(--violet)">{!! $svg('box', 16) !!}</span>
-                                <span class="pr-c-body"><span class="pr-c-ttl">{{ $this->shopWarehouse->name }}</span></span>
-                                <span class="pr-check">{!! $svg('tick', 12, 3) !!}</span>
-                            </button>
+                            @if($this->shopWarehouse)
+                                <button type="button" class="pr-choice sm {{ $replacementSource === 'warehouse' ? 'on' : '' }}" wire:click="$set('replacementSource','warehouse')">
+                                    <span class="pr-c-ico" style="background:var(--violet-dim);color:var(--violet)">{!! $svg('box', 16) !!}</span>
+                                    <span class="pr-c-body"><span class="pr-c-ttl">{{ $this->shopWarehouse->name }}</span></span>
+                                    <span class="pr-check">{!! $svg('tick', 12, 3) !!}</span>
+                                </button>
+                            @endif
+                            @if($isWrongItem || $isShort)
+                                <button type="button" class="pr-choice sm {{ $replacementSource === 'mixed_box' ? 'on' : '' }}" wire:click="$set('replacementSource','mixed_box')">
+                                    <span class="pr-c-ico" style="background:var(--amber-dim);color:var(--amber)">{!! $svg('swap', 16) !!}</span>
+                                    <span class="pr-c-body"><span class="pr-c-ttl">{{ $isShort ? 'Found here' : 'Found in a mixed box' }}</span><span class="pr-c-sub">{{ $isShort ? 'The missing pieces turned up in another box or on a shelf. Stock stays the same.' : 'They were inside another box here: swap them over. Stock stays the same.' }}</span></span>
+                                    <span class="pr-check">{!! $svg('tick', 12, 3) !!}</span>
+                                </button>
+                            @endif
                         </div>
                     @endif
 
-                    <div class="pr-sec">Replacements</div>
+                    <div class="pr-sec">{{ $isShort ? 'Missing' : ($isWrongItem ? 'What came back' : 'Replacements') }}</div>
+                    @if($isShort)
+                        @foreach($picks as $pk => $pick)
+                            @php
+                                $pg    = $groups[$pk] ?? null;
+                                $right = $pg ? ($options[$pg['product_id']] ?? null) : null;
+                            @endphp
+                            @continue(!$pg)
+                            <div class="pr-repl" wire:key="short-{{ $pk }}">
+                                <span class="pr-repl-arrow">{!! $svg('box', 15) !!}</span>
+                                <div class="pr-repl-main">
+                                    <div class="pr-repl-name">{{ $pg['name'] }} · {{ $pickText($pick) }} missing</div>
+                                    @if($replacementSource !== 'mixed_box')
+                                        <div class="pr-hint">{{ $right ? number_format($right['pieces']) . ' pcs' : 'No stock' }} {{ $replacementSource === 'warehouse' ? 'at the warehouse' : 'at this shop' }}</div>
+                                    @endif
+                                </div>
+                            </div>
+                        @endforeach
+                    @elseif($isWrongItem)
+                        @foreach($picks as $pk => $pick)
+                            @php
+                                $pg    = $groups[$pk] ?? null;
+                                $right = $pg ? ($options[$pg['product_id']] ?? null) : null;
+                            @endphp
+                            @continue(!$pg)
+                            <div class="pr-repl {{ empty($pick['actual_product_id']) ? 'missing' : '' }}" wire:key="wrong-{{ $pk }}">
+                                <span class="pr-repl-arrow">{!! $svg('swap', 15) !!}</span>
+                                <div class="pr-repl-main">
+                                    <div class="pr-repl-for">Bought <b>{{ $pg['name'] }}</b> · {{ $pickText($pick) }} wrong</div>
+                                    @if(!empty($pick['actual_product_id']))
+                                        <div class="pr-repl-name">It was {{ $pick['actual_name'] }}</div>
+                                    @else
+                                        <div class="pr-repl-name" style="color:var(--amber);font-size:14px">Which product was it?</div>
+                                    @endif
+                                    @if($replacementSource !== 'mixed_box')
+                                        <div class="pr-hint">{{ $right ? number_format($right['pieces']) . ' pcs' : 'No stock' }} of {{ $pg['name'] }} {{ $replacementSource === 'warehouse' ? 'at the warehouse' : 'at this shop' }}</div>
+                                    @endif
+                                </div>
+                                <button type="button" class="pr-btn pr-btn-sm {{ empty($pick['actual_product_id']) ? 'pr-btn-pr' : 'pr-btn-gh' }}" x-on:click="show(@js($pk), @js($pg['name']))">{{ empty($pick['actual_product_id']) ? 'Choose' : 'Change' }}</button>
+                            </div>
+                        @endforeach
+                    @else
                     @foreach($picks as $pk => $pick)
                         @php
                             $pg  = $groups[$pk] ?? null;
@@ -772,6 +856,7 @@
                             <button type="button" class="pr-btn pr-btn-sm {{ $sel ? 'pr-btn-gh' : 'pr-btn-pr' }}" x-on:click="show(@js($pk), @js($pg['name']))">{{ $sel ? 'Change' : 'Choose' }}</button>
                         </div>
                     @endforeach
+                    @endif
 
                     @if($replacementSource === 'warehouse' && $this->shopWarehouse)
                         <div class="pr-sec" style="margin-top:20px">How the customer gets it</div>
@@ -811,12 +896,26 @@
                         <div class="m-sheet-handle"></div>
                         <div class="m-sheet-head">
                             <div style="min-width:0">
-                                <h2 class="m-sheet-title">Choose the replacement</h2>
-                                <div class="pr-hint" x-text="'In place of ' + forName"></div>
+                                <h2 class="m-sheet-title">{{ $isWrongItem ? 'What was in the box?' : 'Choose the replacement' }}</h2>
+                                <div class="pr-hint" x-text="'{{ $isWrongItem ? 'Instead of ' : 'In place of ' }}' + forName"></div>
                             </div>
                             <button type="button" class="pr-x m-tap" x-on:click="open = false" aria-label="Close">✕</button>
                         </div>
                         <div class="m-sheet-body" style="padding-top:0">
+                            @if($isWrongItem)
+                                <div class="pr-search" style="position:sticky;top:0;background:var(--surface);padding:10px 0;z-index:1">
+                                    {!! $svg('search', 16) !!}
+                                    <input type="text" x-ref="q" wire:model.live.debounce.300ms="actualSearch" class="pr-inp ico" placeholder="Search product, SKU or barcode…">
+                                </div>
+                                @forelse($this->actualResults as $a)
+                                    <button type="button" class="pr-opt" wire:key="actual-{{ $a->id }}" x-on:click="$wire.chooseActual(key, {{ $a->id }}); open = false">
+                                        <div class="pr-opt-name">{{ $a->name }}</div>
+                                        <div class="pr-hint">{{ $a->sku }}</div>
+                                    </button>
+                                @empty
+                                    <div class="pr-empty">No product matches.</div>
+                                @endforelse
+                            @else
                             <div class="pr-search" style="position:sticky;top:0;background:var(--surface);padding:10px 0;z-index:1">
                                 {!! $svg('search', 16) !!}
                                 <input type="text" x-ref="q" x-model="q" class="pr-inp ico" placeholder="Search product or SKU…">
@@ -840,6 +939,7 @@
                                     </button>
                                 @endforeach
                             @endif
+                            @endif
                         </div>
                     </div>
                 </div>
@@ -849,7 +949,7 @@
             @if($step === 5)
                 <div class="pr-sec">Reason</div>
                 <div class="pr-choices three reasons" style="margin-bottom:22px">
-                    @foreach($returnReasons as $reasonCase)
+                    @foreach(array_filter($returnReasons, fn ($c) => $isShort ? $c->value === 'short_box' : $c->value !== 'short_box') as $reasonCase)
                         <button type="button" class="pr-choice sm {{ $reason === $reasonCase->value ? 'on' : '' }}" wire:click="$set('reason', '{{ $reasonCase->value }}')">
                             <span class="pr-c-body"><span class="pr-c-ttl" style="font-size:13px">{{ $reasonCase->label() }}</span></span>
                             <span class="pr-check">{!! $svg('tick', 12, 3) !!}</span>
@@ -881,17 +981,17 @@
 
                 <div class="pr-hero {{ $isExchange ? 'exchange' : 'refund' }}">
                     <div>
-                        <div class="pr-hero-lbl" style="color:{{ $isExchange ? 'var(--violet)' : 'var(--green)' }}">{{ $isExchange ? 'Exchange' : 'Refund · ' . $methodLabel }}</div>
+                        <div class="pr-hero-lbl" style="color:{{ $isExchange ? 'var(--violet)' : 'var(--green)' }}">{{ $isExchange ? $typeLabel : 'Refund · ' . $methodLabel }}</div>
                         <div class="pr-hero-val" style="color:{{ $isExchange ? 'var(--violet)' : 'var(--green)' }}">
                             @if($isExchange){{ $plural($sumPieces, 'piece', 'pieces') }}@else{{ number_format($sumRefund) }} <span style="font-size:14px;font-weight:600">RWF</span>@endif
                         </div>
-                        <div class="pr-hero-sub">{{ $isExchange ? 'swapped for products of the same value' : 'estimate · the server confirms the exact amount' }}</div>
+                        <div class="pr-hero-sub">{{ $isShort ? ($isExchange ? 'missing pieces given · no money' : 'missing pieces refunded') : ($isWrongItem ? 'swapped for what was bought · no money' : ($isExchange ? 'swapped for products of the same value' : 'estimate · the server confirms the exact amount')) }}</div>
                     </div>
                     <span class="pr-c-ico" style="width:48px;height:48px;border-radius:14px;background:var(--surface);color:{{ $isExchange ? 'var(--violet)' : 'var(--green)' }}">{!! $svg($isExchange ? 'swap' : 'cash', 22) !!}</span>
                 </div>
 
                 <div class="pr-rv" style="border-top:none;padding-top:0">
-                    <div class="pr-rv-head"><span class="pr-rv-ttl">Coming back</span><button type="button" class="pr-link" wire:click="goToStep(2)">Edit</button></div>
+                    <div class="pr-rv-head"><span class="pr-rv-ttl">{{ $isShort ? 'Missing from the box' : 'Coming back' }}</span><button type="button" class="pr-link" wire:click="goToStep(2)">Edit</button></div>
                     @foreach($picks as $pk => $pick)
                         @php $pg = $groups[$pk] ?? null; $sel = $options[$pick['replacement_product_id'] ?? 0] ?? null; @endphp
                         @continue(!$pg)
@@ -899,19 +999,21 @@
                             <span class="pr-row-ico" style="width:34px;height:34px;border-radius:9px;font-size:11px">{{ $initials($pg['name']) }}</span>
                             <div style="flex:1;min-width:0">
                                 <div style="font-size:13px;font-weight:700;color:var(--text)">{{ $pg['name'] }}</div>
-                                <div class="pr-hint">{{ $pickText($pick) }}@if($pick['damaged'] > 0) · <span style="color:var(--red);font-weight:600">{{ $plural($pick['damaged'], 'piece', 'pieces') }} damaged</span>@else · <span style="color:var(--green);font-weight:600">good condition</span>@endif
-                                    @if($isExchange) · for <b style="color:var(--violet)">{{ $sel['name'] ?? '—' }}</b>@endif</div>
+                                <div class="pr-hint">{{ $pickText($pick) }}@if($isShort) · missing @elseif($pick['damaged'] > 0) · <span style="color:var(--red);font-weight:600">{{ $plural($pick['damaged'], 'piece', 'pieces') }} damaged</span>@else · <span style="color:var(--green);font-weight:600">good condition</span>@endif
+                                    @if($isShort)
+                                    @elseif($isWrongItem) · was <b style="color:var(--amber)">{{ $pick['actual_name'] ?? '—' }}</b>, gets {{ $pg['name'] }}
+                                    @elseif($isExchange) · for <b style="color:var(--violet)">{{ $sel['name'] ?? '—' }}</b>@endif</div>
                             </div>
                             @if(!$isExchange)<span class="pr-rv-val">{{ number_format($totals['by_row'][$pk] ?? 0) }}</span>@endif
                         </div>
                     @endforeach
-                    <div class="pr-hint" style="margin-top:8px">Returned pieces wait under Returned Items for a decision: back in stock, sell as is, send to the warehouse, or dismiss.</div>
+                    <div class="pr-hint" style="margin-top:8px">{{ $isShort ? 'Nothing comes back, so nothing waits under Returned Items.' : ($isWrongItem && $replacementSource === 'mixed_box' ? 'Put these into the box the right ones came from. Stock stays the same.' : 'Returned pieces wait under Returned Items for a decision: back in stock, sell as is, send to the warehouse, or dismiss.') }}</div>
                 </div>
 
                 <div class="pr-rv">
                     <div class="pr-rv-head"><span class="pr-rv-ttl">{{ $isExchange ? 'Hand-over' : 'Refund' }}</span><button type="button" class="pr-link" wire:click="goToStep(4)">Edit</button></div>
                     @if($isExchange)
-                        <div class="pr-rv-line"><span>Given from</span><b>{{ $replacementSource === 'warehouse' && $this->shopWarehouse ? $this->shopWarehouse->name : 'This shop' }}</b></div>
+                        <div class="pr-rv-line"><span>Given from</span><b>{{ $replacementSource === 'mixed_box' ? ($isShort ? 'Found here' : 'A mixed box here') : ($replacementSource === 'warehouse' && $this->shopWarehouse ? $this->shopWarehouse->name : 'This shop') }}</b></div>
                         @if($replacementSource === 'warehouse' && $this->shopWarehouse)
                             <div class="pr-rv-line"><span>Hand-over</span><b>{{ $fulfillmentMethod === 'transporter' ? 'Transporter' : 'Pickup at the warehouse' }}</b></div>
                         @endif
@@ -939,7 +1041,7 @@
         <div class="pr-side">
             <div class="pr-sc">
                 <div class="pr-sc-top">
-                    <div class="pr-sc-lbl">{{ $isExchange ? 'Exchange' : 'Refund (estimate)' }}</div>
+                    <div class="pr-sc-lbl">{{ $isExchange ? $typeLabel : 'Refund (estimate)' }}</div>
                     <div class="pr-sc-big" style="color:{{ $isExchange ? 'var(--violet)' : ($sumRefund > 0 ? 'var(--green)' : 'var(--text-dim)') }}">
                         @if($isExchange){{ number_format($sumPieces) }} <small>pieces</small>@else{{ number_format($sumRefund) }} <small>RWF</small>@endif
                     </div>
@@ -988,7 +1090,7 @@
                 <span class="pr-bar-ico" style="background:{{ $isExchange ? 'var(--violet-dim)' : 'var(--green-dim)' }};color:{{ $isExchange ? 'var(--violet)' : 'var(--green)' }}">{!! $svg($isExchange ? 'swap' : 'cash', 18) !!}</span>
                 <div style="min-width:0">
                     <div class="pr-bar-main" style="color:{{ $isExchange ? 'var(--violet)' : 'var(--green)' }}">{{ $isExchange ? $plural($sumPieces, 'piece', 'pieces') : number_format($sumRefund) . ' RWF' }}</div>
-                    <div class="pr-bar-sub">{{ $isExchange ? 'Exchange' : $plural($sumPieces, 'piece', 'pieces') . ' back' }}{{ $this->holdNotice ? ' · needs the owner' : '' }}</div>
+                    <div class="pr-bar-sub">{{ $isExchange ? $typeLabel : $plural($sumPieces, 'piece', 'pieces') . ' back' }}{{ $this->holdNotice ? ' · needs the owner' : '' }}</div>
                 </div>
             @else
                 <div class="pr-bar-sub">{{ $step === 1 ? 'Choose a sale to start' : 'Nothing chosen yet' }}</div>

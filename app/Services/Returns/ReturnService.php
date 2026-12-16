@@ -83,6 +83,8 @@ class ReturnService
             ->join('returns', 'returns.id', '=', 'return_items.return_id')
             ->whereIn('return_items.original_sale_item_id', $ids)
             ->whereNull('returns.deleted_at')          // a rejected return is soft-deleted
+            ->where('returns.is_wrong_item', false)    // the customer still holds what they bought
+            ->whereRaw('NOT (returns.is_short AND returns.is_exchange)')   // made up with pieces: likewise
             ->groupBy('return_items.original_sale_item_id')
             ->selectRaw('return_items.original_sale_item_id as id,
                          SUM(return_items.quantity_returned) as pieces,
@@ -98,6 +100,26 @@ class ReturnService
     }
 
     /**
+     * Pieces of each sale line already put right without using the line up: swapped
+     * because the wrong item was in the box, or given because the box was short.
+     * The customer still holds them, but they can't be claimed twice.
+     *
+     * @return array<int,int>  keyed by sale item id
+     */
+    public function alreadySwapped(iterable $saleItemIds): array
+    {
+        return DB::table('return_items')
+            ->join('returns', 'returns.id', '=', 'return_items.return_id')
+            ->whereIn('return_items.original_sale_item_id', collect($saleItemIds)->map(fn ($i) => (int) $i)->values()->all())
+            ->whereNull('returns.deleted_at')
+            ->where(fn ($q) => $q->where('returns.is_wrong_item', true)
+                ->orWhere(fn ($w) => $w->where('returns.is_short', true)->where('returns.is_exchange', true)))
+            ->groupBy('return_items.original_sale_item_id')
+            ->selectRaw('return_items.original_sale_item_id as id, SUM(return_items.quantity_returned) as pieces')
+            ->pluck('pieces', 'id')->map(fn ($p) => (int) $p)->all();
+    }
+
+    /**
      * Create a return.
      *
      * @param array $data
@@ -107,8 +129,17 @@ class ReturnService
      *     original_sale_item_id, mode ('box'|'item'), qty (boxes or pieces),
      *     pieces_damaged (always PIECES: a returned box can have a few broken),
      *     or the older qty_damaged (same unit as qty), condition_notes, photo_path,
-     *     replacement_product_id (exchanges)
+     *     replacement_product_id (exchanges),
+     *     actual_product_id (wrong item: what was really in the box)
      *   ]]
+     *   is_wrong_item: the customer brings back pieces that are not what they
+     *     bought and gets the bought product, same quantity, no money.
+     *     replacement_source may then also be 'mixed_box' (the right pieces were
+     *     found inside another box here: the two are just swapped over, so
+     *     stock does not change).
+     *   is_short: a box sold whole held fewer pieces. qty = missing pieces; nothing
+     *     comes back. is_exchange true = give the pieces (no money), false = refund
+     *     them. Held for the owner only under the same rules as any return.
      *
      * @throws \DomainException when a rule is broken (shown to the manager as-is)
      */
@@ -116,7 +147,10 @@ class ReturnService
     {
         return DB::transaction(function () use ($data, $processedBy) {
             $shopId     = (int) $data['shop_id'];
-            $isExchange = (bool) ($data['is_exchange'] ?? false);
+            $isWrongItem = (bool) ($data['is_wrong_item'] ?? false);
+            $isShort     = ! $isWrongItem && (bool) ($data['is_short'] ?? false);
+            $isExchange  = $isWrongItem || (bool) ($data['is_exchange'] ?? false);
+            $mixedBox    = ($isWrongItem || ($isShort && $isExchange)) && ($data['replacement_source'] ?? null) === 'mixed_box';
             $settings   = app(SettingsService::class);
             $privileged = $processedBy->isOwner() || $processedBy->isAdmin();
 
@@ -124,7 +158,11 @@ class ReturnService
                 throw new \DomainException('You can only process returns for your own shop.');
             }
 
-            $reason = $data['reason'];
+            $reason = match (true) {
+                $isWrongItem => ReturnReason::WRONG_ITEM,
+                $isShort     => ReturnReason::SHORT_BOX,
+                default      => $data['reason'],
+            };
             if (is_string($reason)) {
                 $reason = ReturnReason::tryFrom($reason) ?? throw new \DomainException('Choose a valid reason.');
             }
@@ -143,9 +181,13 @@ class ReturnService
                 throw new \DomainException("Returns cannot be processed for sales older than {$maxDays} days.");
             }
 
-            $handover = $isExchange ? $this->resolveHandover($data, $shopId) : null;
+            $handover = match (true) {
+                $mixedBox   => ['replacement_source' => 'mixed_box'],
+                $isExchange => $this->resolveHandover($data, $shopId),
+                default     => null,
+            };
 
-            $lines = $this->resolveLines($sale, $data['items'] ?? [], $isExchange);
+            $lines = $this->resolveLines($sale, $data['items'] ?? [], $isExchange, $isWrongItem, $mixedBox, $isShort);
             if ($lines === []) {
                 throw new \DomainException('Choose at least one item to return.');
             }
@@ -194,6 +236,8 @@ class ReturnService
                 'requested_refund' => $isExchange ? 0 : $value,
                 'refund_method'    => $method,
                 'is_exchange'      => $isExchange,
+                'is_wrong_item'    => $isWrongItem,
+                'is_short'         => $isShort,
                 'processed_by'     => $processedBy->id,
                 'processed_at'     => now(),
                 'requested_at'     => now(),
@@ -203,11 +247,12 @@ class ReturnService
 
             foreach ($lines as $l) {
                 $return->items()->create([
-                    'product_id'             => $l['product']->id,
+                    'product_id'             => $l['returned']->id,      // what physically came back
                     'quantity_returned'      => $l['pieces'],
                     'quantity_damaged'       => $l['damaged'],
-                    'quantity_good'          => $l['pieces'] - $l['damaged'],
-                    'unit_price'             => $l['pieces'] > 0 ? (int) round($l['refund'] / $l['pieces']) : 0,
+                    'quantity_good'          => $isShort ? 0 : $l['pieces'] - $l['damaged'],   // short: nothing came back
+                    'unit_price'             => $isWrongItem ? (int) $l['returned']->selling_price
+                        : ($l['pieces'] > 0 ? (int) round($l['refund'] / $l['pieces']) : 0),
                     'refund_amount'          => $l['refund'],
                     'original_sale_item_id'  => $l['sale_item']->id,
                     'is_replacement'         => $l['replacement'] !== null,
@@ -231,6 +276,8 @@ class ReturnService
                     'shop_id'       => $return->shop_id,
                     'reason'        => $return->reason->value,
                     'is_exchange'   => $return->is_exchange,
+                    'is_wrong_item' => $return->is_wrong_item,
+                    'is_short'      => $return->is_short,
                     'refund_amount' => $return->requested_refund,
                 ],
                 'details'           => [
@@ -241,10 +288,10 @@ class ReturnService
                     'refund_method'  => $return->refund_method,
                     'held_for_owner' => $held ? $holdReason : null,
                     'products'       => array_map(fn ($l) => [
-                        'product'  => $l['product']->name,
+                        'product'  => $l['returned']->name,
                         'returned' => $l['pieces'],
                         'damaged'  => $l['damaged'],
-                    ], $lines),
+                    ] + ($isWrongItem ? ['instead_of' => $l['product']->name] : []), $lines),
                     'notes'          => $return->notes,
                 ],
             ]);
@@ -479,7 +526,7 @@ class ReturnService
      *
      * @return array<int,array<string,mixed>>
      */
-    private function resolveLines(Sale $sale, array $items, bool $isExchange): array
+    private function resolveLines(Sale $sale, array $items, bool $isExchange, bool $isWrongItem = false, bool $mixedBox = false, bool $isShort = false): array
     {
         $ids = collect($items)->pluck('original_sale_item_id')->filter()->map(fn ($i) => (int) $i)->all();
         if (count($ids) !== count(array_unique($ids))) {
@@ -488,6 +535,7 @@ class ReturnService
 
         $saleItems = SaleItem::with('product')->where('sale_id', $sale->id)->whereIn('id', $ids)->get()->keyBy('id');
         $returned  = $this->alreadyReturned($ids);
+        $swapped   = $isWrongItem || $isShort ? $this->alreadySwapped($ids) : [];
         $shop      = Shop::find($sale->shop_id);
         $settings  = app(SettingsService::class);
 
@@ -504,14 +552,14 @@ class ReturnService
             $ipb     = max(1, (int) $product->items_per_box);
             $sold    = max(1, (int) $saleItem->quantity_sold);
             $done    = $returned[$saleItem->id] ?? ['pieces' => 0, 'refunded' => 0];
-            $left    = $sold - $done['pieces'];
+            $left    = $sold - $done['pieces'] - ($swapped[$saleItem->id] ?? 0);
 
             $mode = ($row['mode'] ?? 'item') === 'box' ? 'box' : 'item';
             $qty  = (int) ($row['qty'] ?? 0);
             $unit = $mode === 'box' ? $ipb : 1;
 
             if ($left <= 0) {
-                throw new \DomainException("{$product->name} on this sale has already been returned in full.");
+                throw new \DomainException("{$product->name} on this sale has already been " . ($isWrongItem ? 'returned or swapped' : 'returned') . ' in full.');
             }
             if ($qty < 1) {
                 throw new \DomainException("Enter how many of {$product->name} come back.");
@@ -525,13 +573,17 @@ class ReturnService
                 throw new \DomainException("Damaged pieces of {$product->name} can't be more than what is returned.");
             }
             if ($pieces > $left) {
-                throw new \DomainException("Only {$left} piece" . ($left === 1 ? '' : 's') . " of {$product->name} can still be returned from this sale"
-                    . ($done['pieces'] > 0 ? ' (the rest was returned before).' : '.'));
+                throw new \DomainException("Only {$left} piece" . ($left === 1 ? '' : 's') . " of {$product->name} can still be " . ($isWrongItem ? 'swapped' : 'returned') . ' from this sale'
+                    . ($left < $sold ? ' (the rest was dealt with before).' : '.'));
+            }
+
+            if ($isShort && (! $saleItem->is_full_box || $mode !== 'item' || $pieces >= $ipb || $dmg > 0)) {
+                throw new \DomainException("{$product->name}: a short box is a box sold whole with some pieces missing. Enter the missing pieces (fewer than {$ipb} per box).");
             }
 
             // What the line really cost, shared out by pieces; the last pieces take the remainder
             $lineTotal = (int) $saleItem->line_total;
-            $refund    = $pieces === $left
+            $refund    = $pieces === $sold - $done['pieces'] && ! $isWrongItem
                 ? max(0, $lineTotal - $done['refunded'])
                 : (int) round($lineTotal * $pieces / $sold);
             $refund    = min($refund, max(0, $lineTotal - $done['refunded']));
@@ -539,7 +591,28 @@ class ReturnService
             $replacement = null;
             $replacementPieces = null;
             $replacementBoxes  = null;
-            if ($isExchange) {
+            $returnedProduct   = $product;
+            if ($isWrongItem) {
+                $returnedProduct = Product::find((int) ($row['actual_product_id'] ?? 0));
+                if (! $returnedProduct) {
+                    throw new \DomainException("Choose the product that was in the box instead of {$product->name}.");
+                }
+                if ($returnedProduct->id === $product->id) {
+                    throw new \DomainException("{$product->name} is what the customer bought. Choose the product that came back instead of it.");
+                }
+                if ($mixedBox && $dmg > 0) {
+                    throw new \DomainException('Damaged pieces can\'t go straight into a box. Give the right ones from the shop or the warehouse instead.');
+                }
+                // The customer gets what they paid for, in the same quantity: no value check
+                $replacement       = $product;
+                $replacementBoxes  = $mode === 'box' ? $qty : null;
+                $replacementPieces = $pieces;
+            } elseif ($isShort) {
+                if ($isExchange) {                       // the missing pieces themselves
+                    $replacement       = $product;
+                    $replacementPieces = $pieces;
+                }
+            } elseif ($isExchange) {
                 $replacementId = (int) ($row['replacement_product_id'] ?? 0);
                 if ($replacementId < 1) {
                     throw new \DomainException("Choose the product the customer takes instead of {$product->name}.");
@@ -575,6 +648,7 @@ class ReturnService
             $lines[] = [
                 'sale_item'   => $saleItem,
                 'product'     => $product,
+                'returned'    => $returnedProduct,
                 'mode'        => $mode,
                 'pieces'      => $pieces,
                 'damaged'     => $dmg,
@@ -604,6 +678,12 @@ class ReturnService
     /** Put goods back, hand out replacements, record damaged ones. Runs once, when the return is approved. */
     private function applyEffects(ReturnModel $return, User $by): void
     {
+        // Right and wrong pieces were swapped between two boxes here: every box
+        // already holds what the system says, so there is nothing to move.
+        if ($return->replacement_source === 'mixed_box') {
+            return;
+        }
+
         $items = $return->items()->with(['product', 'originalSaleItem'])->get();
 
         foreach ($items as $item) {
@@ -758,13 +838,15 @@ class ReturnService
         $first = $items->first();
         $return = ReturnModel::withTrashed()->findOrFail($first?->return_id ?? $record->source_id);
 
-        $broken = $items->first(fn ($i) => $i->quantity_damaged > 0 && $i->originalSaleItem?->is_full_box);
+        // A wrong-item swap returns a different product from the line it was sold on: that line's box is not ours
+        $sameProduct = $items->filter(fn ($i) => (int) $i->originalSaleItem?->product_id === (int) $record->product_id);
+        $broken = $sameProduct->first(fn ($i) => $i->quantity_damaged > 0 && $i->originalSaleItem->is_full_box);
         $note = $broken
             ? "Came back in return {$return->return_number} with {$broken->quantity_damaged} damaged piece" . ($broken->quantity_damaged === 1 ? '' : 's')
             : null;
 
         $boxIds = $this->restock($record->product, (int) $record->location_id, $pieces, null, $return, $by, LocationType::SHOP, null,
-            $items->map(fn ($i) => $i->originalSaleItem?->box_id)->filter()->values()->all(), $note);
+            $sameProduct->map(fn ($i) => $i->originalSaleItem->box_id)->filter()->values()->all(), $note);
 
         return Box::findOrFail($boxIds[0]);
     }
@@ -1000,7 +1082,10 @@ class ReturnService
     private function alertOwners(ReturnModel $return, string $why): void
     {
         $owners = User::where('role', 'owner')->where('is_active', true)->get();
-        $amount = $return->is_exchange ? 'an exchange' : 'a refund of RWF ' . number_format((int) $return->requested_refund);
+        $amount = $return->is_short
+            ? ($return->is_exchange ? 'missing pieces from a short box' : 'a short-box refund of RWF ' . number_format((int) $return->requested_refund))
+            : ($return->is_wrong_item ? 'a wrong-item swap'
+            : ($return->is_exchange ? 'an exchange' : 'a refund of RWF ' . number_format((int) $return->requested_refund)));
 
         foreach ($owners as $owner) {
             Alert::create([

@@ -10,6 +10,7 @@ enum ReturnReason: string
     case EXPIRED = 'expired';
     case CUSTOMER_REQUEST = 'customer_request';
     case OTHER = 'other';
+    case SHORT_BOX = 'short_box';   // set by the Short box return, never picked by hand
 
     public function label(): string
     {
@@ -20,6 +21,7 @@ enum ReturnReason: string
             self::EXPIRED => 'Expired',
             self::CUSTOMER_REQUEST => 'Customer Request',
             self::OTHER => 'Other',
+            self::SHORT_BOX => 'Short box',
         };
     }
 }
