@@ -8,11 +8,11 @@ use App\Services\AuditLogger;
 class CustomerService
 {
     /**
-     * Find customer by phone. Returns null if not found.
+     * This shop's customer with that phone, or null.
      */
-    public function findByPhone(string $phone): ?Customer
+    public function findByPhone(string $phone, int $shopId): ?Customer
     {
-        return Customer::where('phone', $phone)->first();
+        return Customer::forShop($shopId)->where('phone', Customer::normalisePhone($phone))->first();
     }
 
     /**

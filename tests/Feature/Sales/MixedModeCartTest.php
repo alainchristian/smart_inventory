@@ -137,6 +137,7 @@ class MixedModeCartTest extends TestCase
     {
         $this->boxes('warehouse', 3);
         $customerId = DB::table('customers')->insertGetId([
+            'shop_id' => $this->shopId,
             'name' => 'Eric Niyonzima', 'phone' => '0788' . random_int(100000, 999999), 'registered_by' => $this->seller->id,
             'total_credit_given' => 0, 'total_repaid' => 0, 'outstanding_balance' => 0, 'created_at' => now(), 'updated_at' => now(),
         ]);

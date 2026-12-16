@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -64,14 +65,47 @@ class Customer extends Model
     }
 
     /**
-     * Search by phone (exact) or name (partial). Returns collection.
+     * One shape for every phone number: +250 788 123 456 → 0788123456.
+     * Anything too short to be a number is kept as typed.
      */
-    public static function search(string $query): \Illuminate\Database\Eloquent\Collection
+    public static function normalisePhone(?string $phone): string
     {
-        return static::where('phone', 'like', "%{$query}%")
-            ->orWhere('name', 'ilike', "%{$query}%")
+        return \App\Services\Sales\OpeningCreditService::normalisePhone($phone) ?? trim((string) $phone);
+    }
+
+    public function setPhoneAttribute(?string $value): void
+    {
+        $this->attributes['phone'] = self::normalisePhone($value);
+    }
+
+    /** Each shop has its own customers. A null shop matches nobody, not everybody. */
+    public function scopeForShop(Builder $query, ?int $shopId): Builder
+    {
+        return $query->where('customers.shop_id', $shopId ?? 0);
+    }
+
+    /** Name or phone (partial), within one shop. */
+    public function scopeMatching(Builder $query, string $term): Builder
+    {
+        $term = trim($term);
+        if ($term === '') {
+            return $query;
+        }
+        $like  = '%' . addcslashes($term, '%_\\') . '%';
+        $phone = \App\Services\Sales\OpeningCreditService::normalisePhone($term);
+
+        return $query->where(fn ($q) => $q
+            ->where('customers.name', 'ilike', $like)
+            ->orWhere('customers.phone', 'like', $like)
+            ->when($phone, fn ($q) => $q->orWhere('customers.phone', $phone)));
+    }
+
+    /** The checkout customer list: this shop's customers only. */
+    public static function search(string $query, ?int $shopId, int $limit = 10): \Illuminate\Database\Eloquent\Collection
+    {
+        return static::forShop($shopId)->matching($query)
             ->orderBy('name')
-            ->limit(10)
+            ->limit($limit)
             ->get(['id', 'name', 'phone', 'outstanding_balance']);
     }
 }

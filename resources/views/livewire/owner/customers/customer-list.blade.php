@@ -24,6 +24,8 @@
                   transition:border-color var(--tr) }
 .cu-search:focus { border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-dim) }
 
+.cu-shop { width:auto;max-width:100%;padding-left:11px;cursor:pointer }
+
 .cu-toggle-btn  { padding:9px 14px;border-radius:10px;font-size:12px;font-weight:600;
                   cursor:pointer;font-family:var(--font);border:1.5px solid var(--border);
                   background:var(--surface);color:var(--text-dim);transition:all var(--tr);
@@ -200,11 +202,20 @@
             </svg>
             <input type="text" wire:model.live.debounce.400ms="search" placeholder="Search by name or phone…" class="cu-search">
         </div>
+        <select wire:model.live="shopFilter" class="cu-search cu-shop" aria-label="Shop">
+            <option value="">All shops</option>
+            @foreach($this->shops as $shop)
+                <option value="{{ $shop->id }}">{{ $shop->name }}</option>
+            @endforeach
+            @if($unassigned > 0 || $shopFilter === 'none')
+                <option value="none">No shop yet ({{ $unassigned }})</option>
+            @endif
+        </select>
         <button type="button" wire:click="$set('outstandingOnly', {{ $outstandingOnly ? 'false' : 'true' }})"
                 class="cu-toggle-btn {{ $outstandingOnly ? 'active' : '' }}">
             Has outstanding balance
         </button>
-        @if($search || $outstandingOnly)
+        @if($search || $outstandingOnly || $shopFilter !== '')
             <button type="button" wire:click="clearFilters" class="cu-toggle-btn">Clear</button>
         @endif
     </div>
@@ -240,7 +251,7 @@
                                 </td>
                                 <td style="font-family:var(--mono)">{{ $customer->phone }}</td>
                                 <td class="cu-hide-mob" style="color:var(--text-dim)">{{ $customer->email ?: '—' }}</td>
-                                <td class="cu-hide-mob" style="color:var(--text-dim)">{{ $customer->shop?->name ?? 'Unassigned' }}</td>
+                                <td class="cu-hide-mob" style="color:var(--text-dim)">{{ $customer->shop?->name ?? 'No shop yet' }}</td>
                                 <td class="cu-hide-mob" style="color:var(--text-dim)">{{ $customer->registeredBy?->name ?? '—' }}</td>
                                 <td style="text-align:right" wire:click.stop>
                                     <button wire:click="openEdit({{ $customer->id }})" class="cu-action">Edit</button>
@@ -257,7 +268,7 @@
             <div class="cu-empty">
                 <div class="cu-empty-title">No customers found</div>
                 <div class="cu-empty-sub">
-                    @if($search || $outstandingOnly)
+                    @if($search || $outstandingOnly || $shopFilter !== '')
                         Try adjusting your search or filters.
                     @else
                         Register the first customer to get started.
@@ -288,7 +299,6 @@
     <div class="cu-drawer-body">
 
         @if($isEditing)
-            @php($editingCustomer = \App\Models\Customer::find($editingId))
             @if($editingCustomer)
             <div class="cu-credit-box">
                 <div class="cu-credit-row">
@@ -328,16 +338,28 @@
         </div>
 
         <div class="cu-field">
-            <label class="cu-label">Associated Shop</label>
+            <label class="cu-label">Shop <span>*</span></label>
             <select wire:model="form_shop_id" class="cu-input">
-                <option value="">— Not shop-specific —</option>
+                <option value="">Choose a shop…</option>
                 @foreach($this->shops as $shop)
                     <option value="{{ $shop->id }}">{{ $shop->name }}</option>
                 @endforeach
             </select>
-            <div class="cu-hint">Optional — leave unset if this customer isn't tied to one shop.</div>
+            <div class="cu-hint">Only this shop can see and sell to this customer.</div>
             @error('form_shop_id') <div class="cu-error">{{ $message }}</div> @enderror
         </div>
+
+        @if($isEditing && $otherAccounts->isNotEmpty())
+            <div class="cu-credit-box">
+                <div class="cu-hint" style="margin:0 0 6px">Same phone at other shops (only you see this)</div>
+                @foreach($otherAccounts as $other)
+                    <div class="cu-credit-row">
+                        <span class="cu-credit-label">{{ $other->shop?->name ?? 'No shop yet' }} · {{ $other->name }}</span>
+                        <span class="cu-credit-val">owes {{ number_format($other->outstanding_balance) }} RWF</span>
+                    </div>
+                @endforeach
+            </div>
+        @endif
 
         <div class="cu-field">
             <label class="cu-label">Notes</label>

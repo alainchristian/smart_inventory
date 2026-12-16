@@ -53,7 +53,7 @@ class OpeningCreditTest extends TestCase
         ]);
         $this->known = Customer::forceCreate([
             'name' => 'Innocent Mugenzi', 'phone' => $this->phone(),
-            'registered_by' => $this->owner->id, 'shop_id' => $this->shopB,
+            'registered_by' => $this->owner->id, 'shop_id' => $this->shopA,
             'total_credit_given' => 0, 'total_repaid' => 0, 'outstanding_balance' => 0,
         ]);
     }

@@ -354,6 +354,7 @@ class CreditRepayments extends Component
         }
 
         return CreditRepayment::where('customer_id', $this->selectedCustomerId)
+            ->when(auth()->user()->isShopManager(), fn ($q) => $q->where('shop_id', auth()->user()->location_id))
             ->orderBy('repayment_date', 'desc')
             ->limit(40)
             ->get()

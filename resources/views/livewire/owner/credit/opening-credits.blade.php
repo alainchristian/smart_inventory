@@ -375,7 +375,7 @@
                         @forelse($this->customerResults as $cust)
                             <button type="button" class="oc-drop-row" wire:key="cust-{{ $cust['id'] }}" wire:click="selectCustomer({{ $cust['id'] }})" @click="open = false">
                                 <span class="oc-drop-name">{{ $cust['name'] }}</span>
-                                <span class="oc-drop-meta">{{ $cust['phone'] }}@if($cust['outstanding_balance'] > 0) · <span style="color:var(--amber)">owes {{ number_format($cust['outstanding_balance']) }} RWF</span>@endif</span>
+                                <span class="oc-drop-meta">{{ $cust['shop'] }} · {{ $cust['phone'] }}@if($cust['outstanding_balance'] > 0) · <span style="color:var(--amber)">owes {{ number_format($cust['outstanding_balance']) }} RWF</span>@endif</span>
                             </button>
                         @empty
                             <div class="oc-drop-empty">No customer matches "{{ $customerSearch }}".</div>
@@ -391,7 +391,7 @@
 
         <div class="oc-field">
             <label class="oc-label">Shop that gave the credit <span>*</span></label>
-            <select wire:model="shopId" class="oc-input">
+            <select wire:model.live="shopId" class="oc-input">
                 <option value="">Choose a shop…</option>
                 @foreach($this->shops as $shop)
                     <option value="{{ $shop->id }}">{{ $shop->name }}</option>

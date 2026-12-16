@@ -339,7 +339,8 @@ class GenerateSystemAlerts extends Command
 
             Alert::create([
                 'title'        => 'Overdue Credit — ' . $customer->name,
-                'message'      => number_format($customer->outstanding_balance) . ' RWF outstanding.'
+                'message'      => number_format($customer->outstanding_balance) . ' RWF outstanding'
+                               . ($customer->shop ? ' at ' . $customer->shop->name : '') . '.'
                                . ' No repayment in ' . $daysSinceActivity . ' days.',
                 'severity'     => $customer->outstanding_balance >= 100000 ? AlertSeverity::CRITICAL : AlertSeverity::WARNING,
                 'entity_type'  => 'Customer',

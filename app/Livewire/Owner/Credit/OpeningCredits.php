@@ -7,6 +7,7 @@ use App\Models\OpeningCredit;
 use App\Models\Shop;
 use App\Services\Sales\CustomerCreditLedger;
 use App\Services\Sales\OpeningCreditService;
+use Illuminate\Support\Str;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Url;
 use Livewire\Component;
@@ -95,14 +96,24 @@ class OpeningCredits extends Component
         $norm = OpeningCreditService::normalisePhone($q);
 
         return Customer::query()
+            ->with('shop:id,name')
+            // With a shop chosen, only its customers (and those not yet given a shop)
+            ->when($this->shopId !== '', fn ($w) => $w->where(fn ($w) => $w->where('shop_id', (int) $this->shopId)->orWhereNull('shop_id')))
             ->when($q !== '', fn ($w) => $w->where(fn ($w) => $w
                 ->where('name', 'ilike', $like)
                 ->orWhere('phone', 'like', $like)
                 ->when($norm, fn ($w) => $w->orWhere('phone', $norm))))
             ->orderBy('name')
             ->limit(20)
-            ->get(['id', 'name', 'phone', 'outstanding_balance'])
-            ->toArray();
+            ->get(['id', 'name', 'phone', 'shop_id', 'outstanding_balance'])
+            ->map(fn (Customer $c) => [
+                'id'                  => $c->id,
+                'name'                => $c->name,
+                'phone'               => $c->phone,
+                'shop'                => $c->shop ? trim(Str::afterLast($c->shop->name, '—')) : 'No shop yet',
+                'outstanding_balance' => $c->outstanding_balance,
+            ])
+            ->all();
     }
 
     public function selectCustomer(int $id): void
@@ -116,7 +127,19 @@ class OpeningCredits extends Component
         $this->customerSearch = '';
         $this->phone          = $customer->phone;
         $this->name           = '';
+        // Their account belongs to one shop, so that is who gave the credit
+        if ($customer->shop_id) {
+            $this->shopId = (string) $customer->shop_id;
+        }
         $this->resetValidation(['phone', 'name']);
+    }
+
+    public function updatedShopId(): void
+    {
+        $owner = $this->customerId ? Customer::whereKey($this->customerId)->value('shop_id') : null;
+        if ($owner && (string) $owner !== $this->shopId) {
+            $this->clearCustomer(); // another shop's account
+        }
     }
 
     public function clearCustomer(): void
@@ -158,7 +181,9 @@ class OpeningCredits extends Component
     public function phoneMatch(): ?array
     {
         $phone = OpeningCreditService::normalisePhone($this->phone);
-        $customer = $phone ? Customer::where('phone', $phone)->first() : null;
+        $customer = $phone && $this->shopId !== ''
+            ? Customer::where('phone', $phone)->where('shop_id', (int) $this->shopId)->first()
+            : null;
 
         return $customer ? ['id' => $customer->id, 'name' => $customer->name] : null;
     }

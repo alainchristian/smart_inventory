@@ -63,12 +63,11 @@ class CustomerTransporterSeeder extends Seeder
             $shop = $shopKey ? $shops->get($shopKey) : null;
 
             $customer = Customer::firstOrCreate(
-                ['phone' => $phone],
+                ['phone' => $phone, 'shop_id' => $shop?->id],
                 [
                     'name'                => $name,
                     'email'               => $email,
                     'notes'               => $notes,
-                    'shop_id'             => $shop?->id,
                     'registered_by'       => $registrar($shop),
                     'total_credit_given'  => 0,
                     'total_repaid'        => 0,

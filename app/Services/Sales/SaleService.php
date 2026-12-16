@@ -69,6 +69,7 @@ class SaleService
         // createSale lines mark loose items with is_full_box = false
         $this->assertLooseItemsAllowed($data['items'] ?? [], fn ($i) => ! ($i['is_full_box'] ?? false));
         $this->assertShopSellsProducts((int) ($data['shop_id'] ?? 0), $data['items'] ?? []);
+        $this->assertCustomerOfShop($data);
 
         return DB::transaction(function () use ($data) {
 
@@ -297,6 +298,7 @@ class SaleService
     public function createWarehouseSale(array $data): Sale
     {
         $this->assertShopSellsProducts((int) ($data['shop_id'] ?? 0), $data['items'] ?? []);
+        $this->assertCustomerOfShop($data);
 
         return DB::transaction(function () use ($data) {
 
@@ -537,6 +539,7 @@ class SaleService
             fn ($i) => ($i['mode'] ?? 'box') === 'item'
         );
         $this->assertShopSellsProducts((int) ($data['shop_id'] ?? 0), $data['items'] ?? []);
+        $this->assertCustomerOfShop($data);
 
         return DB::transaction(function () use ($data) {
 
@@ -1034,6 +1037,17 @@ class SaleService
         }
 
         return ['name' => $unit->name, 'size' => (int) $unit->size, 'price' => (int) $unit->price];
+    }
+
+    /** A sale can only name one of the selling shop's own customers. */
+    private function assertCustomerOfShop(array $data): void
+    {
+        if (empty($data['customer_id'])) {
+            return;
+        }
+        if (! \App\Models\Customer::forShop((int) ($data['shop_id'] ?? 0))->whereKey($data['customer_id'])->exists()) {
+            throw new \DomainException('This customer belongs to another shop. Choose or register one of this shop\'s customers.');
+        }
     }
 
     /**

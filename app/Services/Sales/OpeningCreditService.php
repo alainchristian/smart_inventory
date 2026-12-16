@@ -140,9 +140,18 @@ class OpeningCreditService
             $errors[] = "Phone number \"{$rawPhone}\" isn't valid.";
         }
 
-        $customer = $phone ? Customer::withTrashed()->where('phone', $phone)->first() : null;
-        $name     = trim((string) ($input['name'] ?? ''));
+        $shop = $this->resolveShop($input['shop'] ?? null, $shops);
+        $name = trim((string) ($input['name'] ?? ''));
+
+        // The lending shop's account for this phone; failing that, one not yet given a shop
+        $customer = $phone && $shop
+            ? Customer::withTrashed()->where('phone', $phone)
+                ->where(fn ($q) => $q->where('shop_id', $shop->id)->orWhereNull('shop_id'))
+                ->orderByRaw('shop_id is null')->first()
+            : null;
         if (! $customer && $phone) {
+            // Known at another shop: this shop gets its own account, under the same name unless one was typed
+            $name = $name !== '' ? $name : (string) Customer::where('phone', $phone)->value('name');
             if ($name === '') {
                 $errors[] = 'New customer: the name is missing.';
             } elseif (mb_strlen($name) < 2 || mb_strlen($name) > 100) {
@@ -150,7 +159,6 @@ class OpeningCreditService
             }
         }
 
-        $shop = $this->resolveShop($input['shop'] ?? null, $shops);
         if (! $shop) {
             $raw = trim((string) ($input['shop'] ?? ''));
             $errors[] = $raw === '' ? 'Shop is missing.' : "Shop \"{$raw}\" not found.";
@@ -193,7 +201,7 @@ class OpeningCreditService
             'errors'          => $errors,
             'phone'           => $phone,
             'name'            => $customer?->name ?? $name,
-            'typed_name'      => $name,
+            'typed_name'      => trim((string) ($input['name'] ?? '')),
             'shop'            => $shop,
             'amount'          => $amount,
             'taken_on'        => $takenOn ?: business_today()->toDateString(),
@@ -238,6 +246,9 @@ class OpeningCreditService
             $customer = $c['customer'];
             if ($customer?->trashed()) {
                 $customer->restore();
+            }
+            if ($customer && ! $customer->shop_id) {
+                $customer->update(['shop_id' => $c['shop']->id]); // the owner has now placed them
             }
             if (! $customer) {
                 $customer = Customer::create([

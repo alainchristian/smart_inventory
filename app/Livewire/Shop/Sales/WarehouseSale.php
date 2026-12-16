@@ -323,30 +323,20 @@ class WarehouseSale extends Component
     {
         $this->showCustomerSearch = true;
         if (empty($this->customerResults)) {
-            $this->customerResults = \App\Models\Customer::orderBy('name')
-                ->limit(20)
-                ->get(['id', 'name', 'phone', 'outstanding_balance'])
-                ->toArray();
+            $this->customerResults = \App\Models\Customer::search('', $this->shopId, 20)->toArray();
         }
     }
 
     public function updatedCustomerSearch(): void
     {
         $q = trim($this->customerSearch);
-        if (strlen($q) < 1) {
-            $this->customerResults = \App\Models\Customer::orderBy('name')
-                ->limit(20)
-                ->get(['id', 'name', 'phone', 'outstanding_balance'])
-                ->toArray();
-        } else {
-            $this->customerResults = \App\Models\Customer::search($q)->toArray();
-        }
+        $this->customerResults = \App\Models\Customer::search($q, $this->shopId, $q === '' ? 20 : 10)->toArray();
         $this->showCustomerSearch = true;
     }
 
     public function selectCustomer(int $id): void
     {
-        $customer = \App\Models\Customer::find($id);
+        $customer = \App\Models\Customer::forShop($this->shopId)->find($id);
         if (!$customer) {
             return;
         }
@@ -400,9 +390,10 @@ class WarehouseSale extends Component
 
     public function saveNewCustomer(): void
     {
+        $this->newCustomerPhone = \App\Models\Customer::normalisePhone($this->newCustomerPhone);
         $this->validate([
             'newCustomerName'  => 'required|string|min:2|max:100',
-            'newCustomerPhone' => 'required|string|min:10|max:20|unique:customers,phone',
+            'newCustomerPhone' => ['required', 'string', 'min:10', 'max:20', \Illuminate\Validation\Rule::unique('customers', 'phone')->where('shop_id', $this->shopId)],
             'newCustomerEmail' => 'nullable|email|max:100',
         ]);
 
@@ -441,7 +432,7 @@ class WarehouseSale extends Component
         }
 
         if ($this->settingMaxCreditPerCustomer > 0 && $this->customerId) {
-            $customer = \App\Models\Customer::find($this->customerId);
+            $customer = \App\Models\Customer::forShop($this->shopId)->find($this->customerId);
             if ($customer) {
                 $projected = $customer->outstanding_balance + $this->payAmt_credit;
                 if ($projected > $this->settingMaxCreditPerCustomer) {

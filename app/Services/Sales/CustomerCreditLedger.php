@@ -148,22 +148,21 @@ class CustomerCreditLedger
     }
 
     /**
-     * POS warning text, e.g. "Owes this shop 20,000 RWF · Owes Kimironko 45,000 RWF".
-     * Empty string when nothing is owed anywhere.
+     * Warning text. At a shop's checkout it names only what is owed to that
+     * shop ("Owes this shop 20,000 RWF"); with no shop (owner screens) it
+     * names each shop owed. Empty string when nothing is owed.
      */
     public function describeOwed(Customer|int $customer, ?int $currentShopId): string
     {
-        $parts = [];
+        if ($currentShopId) {
+            $here = $this->balanceAt($customer, $currentShopId);
 
-        if ($currentShopId && ($here = $this->balanceAt($customer, $currentShopId)) > 0) {
-            $parts[] = 'Owes this shop ' . number_format($here) . ' RWF';
-        }
-        foreach ($this->balancesElsewhere($customer, $currentShopId) as $shopName => $amount) {
-            $short   = trim(\Illuminate\Support\Str::afterLast($shopName, '—')) ?: $shopName;
-            $parts[] = 'Owes ' . $short . ' ' . number_format($amount) . ' RWF';
+            return $here > 0 ? 'Owes this shop ' . number_format($here) . ' RWF' : '';
         }
 
-        return implode(' · ', $parts);
+        return $this->balancesElsewhere($customer, null)
+            ->map(fn ($amount, $shopName) => 'Owes ' . (trim(\Illuminate\Support\Str::afterLast($shopName, '—')) ?: $shopName) . ' ' . number_format($amount) . ' RWF')
+            ->implode(' · ');
     }
 
     private function lockRow(int $customerId, int $shopId, bool $create = false): ?CustomerShopBalance

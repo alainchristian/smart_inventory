@@ -225,15 +225,15 @@ class PerShopCreditTest extends TestCase
         $this->assertSame(28000, $this->customer->fresh()->outstanding_balance);
     }
 
-    public function test_pos_warning_names_each_shop(): void
+    public function test_pos_warning_names_only_this_shops_debt(): void
     {
         $this->ledger()->extend($this->customer, $this->shopA, 20000);
         $this->ledger()->extend($this->customer, $this->shopB, 45000);
 
         $msg = $this->ledger()->describeOwed($this->customer, $this->shopA);
         $this->assertStringContainsString('Owes this shop 20,000 RWF', $msg);
-        $this->assertStringContainsString('Kimironko', $msg);
-        $this->assertStringContainsString('45,000 RWF', $msg);
+        $this->assertStringNotContainsString('Kimironko', $msg);
+        $this->assertStringNotContainsString('45,000', $msg);
         $this->assertSame('', $this->ledger()->describeOwed(Customer::forceCreate([
             'name' => 'No Debt', 'phone' => '0799' . random_int(100000, 999999), 'registered_by' => $this->owner->id,
             'total_credit_given' => 0, 'total_repaid' => 0, 'outstanding_balance' => 0,
