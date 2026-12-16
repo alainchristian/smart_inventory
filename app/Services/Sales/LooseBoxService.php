@@ -47,7 +47,17 @@ class LooseBoxService
         return ! app(SettingsService::class)->categoryAllowsIndividualSales($product->category_id);
     }
 
-    /** An opened box at a shop or a warehouse, with pieces left, of a box-only product. */
+    /**
+     * Its opened boxes sell from the Loose boxes strip: single pieces can't be
+     * sold from the product's card (box-only category, or "Sell single pieces"
+     * off), so the strip is how an opened box gets used up.
+     */
+    public function sellsFromItsBox(Product $product): bool
+    {
+        return $this->isBoxOnly($product) || $product->sell_single_pieces === false;
+    }
+
+    /** An opened box at a shop or a warehouse, with pieces left, of such a product. */
     public function isLooseBox(Box $box): bool
     {
         $box->loadMissing('product');
@@ -56,7 +66,7 @@ class LooseBoxService
             && $box->status === BoxStatus::PARTIAL
             && (int) $box->items_remaining > 0
             && $box->product !== null
-            && $this->isBoxOnly($box->product);
+            && $this->sellsFromItsBox($box->product);
     }
 
     /** Loose boxes a shop can sell from right now (oldest first). */
@@ -71,7 +81,7 @@ class LooseBoxService
             ->orderBy('received_at')->orderBy('id')
             ->get()
             ->filter(fn (Box $b) => $b->product?->is_active
-                && $this->isBoxOnly($b->product)
+                && $this->sellsFromItsBox($b->product)
                 && (! $shop || $shop->sellsProduct($b->product)))
             ->values();
     }
@@ -89,7 +99,7 @@ class LooseBoxService
             ->orderBy('received_at')->orderBy('id')
             ->get()
             ->filter(fn (Box $b) => $b->product?->is_active
-                && $this->isBoxOnly($b->product)
+                && $this->sellsFromItsBox($b->product)
                 && (! $sellingShop || $sellingShop->sellsProduct($b->product)))
             ->values();
     }
@@ -121,7 +131,7 @@ class LooseBoxService
                 throw new \DomainException('You can only price loose boxes at your own shop.');
             }
             if (! $this->isLooseBox($box)) {
-                throw new \DomainException('This box is not an opened box of a product sold by full box only.');
+                throw new \DomainException('This box is not an opened box that is sold by the piece.');
             }
             if ($price !== null && $price < 1) {
                 throw new \DomainException('Enter the price of one piece.');

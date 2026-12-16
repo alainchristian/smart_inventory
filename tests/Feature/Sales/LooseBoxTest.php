@@ -81,6 +81,21 @@ class LooseBoxTest extends TestCase
         ]);
     }
 
+    public function test_an_opened_box_sells_by_the_piece_when_single_pieces_are_off(): void
+    {
+        $this->shoes->update(['category_id' => app(SettingsService::class)->individualSaleCategoryIds()[0]]);
+        $box = $this->box(10);
+        $service = app(\App\Services\Sales\LooseBoxService::class);
+        $this->assertFalse($service->isLooseBox($box->fresh()));   // single pieces on: sold from the product card
+
+        $this->shoes->update(['sell_single_pieces' => false]);     // packs only
+        $this->assertTrue($service->isLooseBox($box->fresh()));
+        $this->assertSame([$box->id], $service->forShop($this->shopId)->pluck('id')->all());
+
+        $this->sell($box, 3, 5000);
+        $this->assertSame(7, (int) $box->fresh()->items_remaining);
+    }
+
     public function test_only_opened_boxes_of_box_only_products_are_loose(): void
     {
         $svc = app(LooseBoxService::class);

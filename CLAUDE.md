@@ -3565,3 +3565,6 @@ the Damaged page opened no claim.
   shows the shop's own products only: categories it sells, in stock now; a
   search also finds ones it has sold out of (`shopProducts()`).
 Tests: `tests/Feature/Inventory/DamageStockAndLossTest.php`.
+- An opened box also lists under Loose boxes when the product's "Sell single
+  pieces" is off (`LooseBoxService::sellsFromItsBox`), not only when box-only:
+  otherwise its last pieces could only go out in packs.

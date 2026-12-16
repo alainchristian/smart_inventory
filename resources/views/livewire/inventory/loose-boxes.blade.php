@@ -55,7 +55,7 @@
     <div>
         <h1 class="lb-title">Loose boxes</h1>
         <p class="lb-sub">Opened boxes at {{ $this->isOwner ? 'the shops' : 'your shop' }}: after an exchange, damaged goods, a return…
-            If the product is normally sold by full box only, its pieces can still be sold one by one at the piece price below.
+            If the product is not sold by single piece (full box only, or single pieces off), its pieces can still be sold one by one at the piece price below.
             @if($this->isOwner) A box missing pieces can also be offered whole at one price. @else When you change a piece price, the owner is told. @endif</p>
     </div>
 </div>

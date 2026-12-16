@@ -540,7 +540,7 @@
             <span class="upos-sb-link" x-text="open ? @js(__('Hide')) : @js(__('Show loose boxes'))">{{ __('Show loose boxes') }}</span>
         </button>
         <div class="upos-sb-list" x-show="open" x-cloak style="margin-top:10px">
-            <div class="upos-sb-sub" style="margin-bottom:2px">{{ __('Opened boxes of products sold by full box. Sell the whole box or some of its pieces.') }}</div>
+            <div class="upos-sb-sub" style="margin-bottom:2px">{{ __('Opened boxes to use up first. Sell the whole box or some of its pieces.') }}</div>
             @foreach($looseToShow as $lb)
             @php
                 $lbLine = collect($cart)->first(fn ($i) => in_array($i['mode'] ?? '', ['loose_box', 'short_box'], true) && (int) ($i['box_id'] ?? 0) === $lb['id']);
