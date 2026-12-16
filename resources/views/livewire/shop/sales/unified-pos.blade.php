@@ -1028,10 +1028,12 @@
                             <div class="upos-field">
                                 <label class="upos-label">{{ __('Full Name') }}</label>
                                 <input class="upos-input" type="text" wire:model="newCustomerName" placeholder="{{ __('Customer name') }}">
+                                @error('newCustomerName') <div style="font-size:12px;color:var(--red);margin-top:4px">{{ $message }}</div> @enderror
                             </div>
                             <div class="upos-field">
                                 <label class="upos-label">{{ __('Phone') }}</label>
                                 <input class="upos-input" type="text" wire:model="newCustomerPhone" placeholder="07X XXX XXXX">
+                                @error('newCustomerPhone') <div style="font-size:12px;color:var(--red);margin-top:4px">{{ $message }}</div> @enderror
                             </div>
                             <div style="display:flex;gap:8px">
                                 <button class="upos-btn-ghost" style="flex:1;padding:8px" wire:click="cancelNewCustomer">{{ __('Cancel') }}</button>

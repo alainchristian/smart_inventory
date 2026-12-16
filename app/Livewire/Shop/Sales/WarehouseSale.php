@@ -17,6 +17,7 @@ use Livewire\Attributes\Locked;
 
 class WarehouseSale extends Component
 {
+    use Concerns\ChecksNewCustomer;
     use RequiresOpenSession;
     #[Locked]
     public int $shopId;
@@ -390,12 +391,7 @@ class WarehouseSale extends Component
 
     public function saveNewCustomer(): void
     {
-        $this->newCustomerPhone = \App\Models\Customer::normalisePhone($this->newCustomerPhone);
-        $this->validate([
-            'newCustomerName'  => 'required|string|min:2|max:100',
-            'newCustomerPhone' => ['required', 'string', 'min:10', 'max:20', \Illuminate\Validation\Rule::unique('customers', 'phone')->where('shop_id', $this->shopId)],
-            'newCustomerEmail' => 'nullable|email|max:100',
-        ]);
+        $this->checkNewCustomer();
 
         $customer = (new \App\Services\Sales\CustomerService())->create([
             'name'  => $this->newCustomerName,

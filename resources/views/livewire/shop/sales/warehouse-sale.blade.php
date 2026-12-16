@@ -759,8 +759,11 @@
         <div class="whs-new-cust-title">Register New Customer</div>
         <div style="display:grid;gap:9px">
           <input wire:model="newCustomerName"  type="text"  placeholder="Full name *"               class="whs-input">
+          @error('newCustomerName') <div style="font-size:12px;color:var(--red);margin-top:-5px">{{ $message }}</div> @enderror
           <input wire:model="newCustomerPhone" type="text"  placeholder="+250… (phone) *"           class="whs-input mono">
+          @error('newCustomerPhone') <div style="font-size:12px;color:var(--red);margin-top:-5px">{{ $message }}</div> @enderror
           <input wire:model="newCustomerEmail" type="email" placeholder="email@example.com (optional)" class="whs-input">
+          @error('newCustomerEmail') <div style="font-size:12px;color:var(--red);margin-top:-5px">{{ $message }}</div> @enderror
         </div>
         <div class="whs-new-cust-btns">
           <button wire:click="cancelNewCustomer" class="whs-btn-secondary">Cancel</button>
