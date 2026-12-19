@@ -73,10 +73,11 @@ class TransferNotificationTest extends TestCase
         return $t->fresh();
     }
 
-    private function bell(User $user): array
+    /** Every notice's label (or subtitle). Never key one by the other: two steps by the same person share a subtitle. */
+    private function bell(User $user, string $field = 'label'): array
     {
         return collect(Livewire::actingAs($user)->test(NotificationBell::class)->instance()->activityNotifications())
-            ->pluck('label', 'subtitle')->all();
+            ->pluck($field)->all();
     }
 
     public function test_the_shop_hears_its_transfer_is_on_its_way_with_the_expected_time(): void
@@ -91,7 +92,7 @@ class TransferNotificationTest extends TestCase
         $shop = $this->bell($this->shopMgr);
         $this->assertContains('Transfer On Its Way', $shop);
         $this->assertContains('Transfer Approved', $shop);       // by the owner
-        $this->assertArrayHasKey("{$t->transfer_number} · expected " . local_time($eta)->format('D H:i'), $shop);
+        $this->assertContains("{$t->transfer_number} · expected " . local_time($eta)->format('D H:i'), $this->bell($this->shopMgr, 'subtitle'));
 
         // The warehouse heard about the request and the owner's approval, not its own dispatch.
         $wh = $this->bell($this->whMgr);
