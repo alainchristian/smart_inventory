@@ -8,9 +8,12 @@ use App\Models\DailySession;
 use App\Models\Expense;
 use App\Models\ExpenseCategory;
 use App\Models\User;
+use App\Services\DayClose\Concerns\EditsCashEntries;
 
 class ExpenseService
 {
+    use EditsCashEntries;
+
     /**
      * Add an expense to an open session.
      */
@@ -133,14 +136,27 @@ class ExpenseService
             throw new \Exception('Invalid payment method.');
         }
 
-        $expense->update([
-            'expense_category_id' => $categoryId,
-            'amount'              => $amount,
-            'description'         => $description,
-            'payment_method'      => $paymentMethod,
-            'receipt_reference'   => $data['receipt_reference'] ?? $expense->receipt_reference,
-        ]);
+        return $this->changeLocked($expense, function ($session) use ($expense, $data, $user, $categoryId, $amount, $description, $paymentMethod) {
+            $old = (int) $expense->amount;
 
-        return $expense->fresh();
+            // Paid from a warehouse request: the money must stay what was asked for
+            if ($expense->expense_request_id && ($amount !== $old || $paymentMethod !== $expense->payment_method)) {
+                throw new \Exception('This expense pays a warehouse request, so its amount and payment method cannot change.');
+            }
+
+            $this->assertCovered($session, $paymentMethod, $amount, $expense->payment_method, $old);
+
+            $expense->update([
+                'expense_category_id' => $categoryId,
+                'amount'              => $amount,
+                'description'         => $description,
+                'payment_method'      => $paymentMethod,
+                'receipt_reference'   => array_key_exists('receipt_reference', $data) ? ($data['receipt_reference'] ?: null) : $expense->receipt_reference,
+            ]);
+
+            $this->tellOwnersAmountChanged($expense, 'Expense', $session, $old, $amount, $user);
+
+            return $expense->fresh();
+        });
     }
 }

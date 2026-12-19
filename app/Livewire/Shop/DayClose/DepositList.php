@@ -19,6 +19,9 @@ class DepositList extends Component
 
     #[On('deposit-added')]
     #[On('deposit-voided')]
+    #[On('deposit-updated')]
+    #[On('expense-updated')]
+    #[On('withdrawal-updated')]
     public function refresh(): void
     {
         // Re-render loads fresh data from render()

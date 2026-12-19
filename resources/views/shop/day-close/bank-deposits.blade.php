@@ -34,6 +34,7 @@
                     <div style="padding:14px 20px;border-bottom:1px solid var(--border);font-size:13px;font-weight:700;color:var(--text);">Today's deposits</div>
                     <livewire:shop.day-close.deposit-list :dailySessionId="$activeSession->id" />
                 </div>
+                <livewire:shop.day-close.edit-entry :dailySessionId="$activeSession->id" />
             @else
                 <div class="rounded-xl p-8 text-center" style="background:var(--surface2);border:1px solid var(--border);">
                     <div class="w-12 h-12 rounded-full mx-auto mb-4 flex items-center justify-center" style="background:var(--amber-dim);">

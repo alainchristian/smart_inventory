@@ -96,6 +96,7 @@ class Register extends Component
     #[On('withdrawal-updated')]
     #[On('deposit-added')]
     #[On('deposit-voided')]
+    #[On('deposit-updated')]
     public function refresh(): void
     {
         // Figures are recomputed in render()

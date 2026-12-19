@@ -53,7 +53,7 @@ class NotificationBell extends Component
         return [
             'sale_created', 'mixed_sale_created', 'warehouse_direct_sale', 'sale_voided', 'price_modified',
             ...array_merge(...array_values(self::TRANSFER_AUDIENCE)),
-            'daily_session_opened', 'daily_session_closed',
+            'daily_session_opened', 'daily_session_closed', 'cash_entry_amount_changed',
             'return', 'return_approved',
             'box_damaged', 'box_adjustment',
             'credit_writeoff',

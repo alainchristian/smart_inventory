@@ -120,6 +120,9 @@ class AddBankDeposit extends Component
     #[On('withdrawal-voided')]
     #[On('deposit-added')]
     #[On('deposit-voided')]
+    #[On('deposit-updated')]
+    #[On('expense-updated')]
+    #[On('withdrawal-updated')]
     #[On('sale-completed')]
     public function refreshBalances(): void
     {

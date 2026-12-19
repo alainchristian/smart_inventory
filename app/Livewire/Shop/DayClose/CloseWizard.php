@@ -253,6 +253,7 @@ class CloseWizard extends Component
     #[On('withdrawal-updated')]
     #[On('deposit-added')]
     #[On('deposit-voided')]
+    #[On('deposit-updated')]
     public function reloadSummary(): void
     {
         $session = DailySession::find($this->dailySessionId);

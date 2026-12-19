@@ -14,6 +14,7 @@
 .dl-action { padding:4px 10px;border-radius:7px;border:1.5px solid var(--border);background:transparent;font-size:12px;font-weight:600;cursor:pointer;
              font-family:var(--font);color:var(--text-sub);transition:all var(--tr);white-space:nowrap; }
 .dl-action:hover { border-color:var(--red);color:var(--red); }
+.dl-action.edit:hover { border-color:var(--accent);color:var(--accent); }
 .dl-action.yes { background:var(--red);border-color:var(--red);color:#fff; }
 .dl-empty { padding:40px 20px;text-align:center;font-size:13px;color:var(--text-dim); }
 @media (max-width:640px) {
@@ -56,6 +57,9 @@
                     <td class="dl-amt">{{ number_format($deposit->amount) }}</td>
                     <td class="dl-act">
                         @if ($session?->isEditable())
+                            @if (auth()->user()->isShopManager())
+                                <button type="button" class="dl-action edit" x-show="!c" @click="$dispatch('dc-edit', { type: 'deposit', id: {{ $deposit->id }} })">Edit</button>
+                            @endif
                             <button type="button" class="dl-action" x-show="!c" @click="c = true">Void</button>
                             <span x-show="c" x-cloak style="display:inline-flex;gap:4px">
                                 <button type="button" class="dl-action yes" wire:click="voidDeposit({{ $deposit->id }})">Void</button>

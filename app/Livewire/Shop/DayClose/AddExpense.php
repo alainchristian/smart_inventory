@@ -174,6 +174,7 @@ class AddExpense extends Component
     #[On('withdrawal-updated')]
     #[On('deposit-added')]
     #[On('deposit-voided')]
+    #[On('deposit-updated')]
     #[On('sale-completed')]
     public function refreshBalances(): void
     {

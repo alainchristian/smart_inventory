@@ -112,6 +112,9 @@ class SessionManager extends Component
     #[On('withdrawal-voided')]
     #[On('deposit-added')]
     #[On('deposit-voided')]
+    #[On('deposit-updated')]
+    #[On('expense-updated')]
+    #[On('withdrawal-updated')]
     public function refreshSummary(): void
     {
         $this->loadData();

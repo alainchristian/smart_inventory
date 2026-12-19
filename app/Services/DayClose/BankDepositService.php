@@ -5,10 +5,13 @@ namespace App\Services\DayClose;
 use App\Models\BankDeposit;
 use App\Models\DailySession;
 use App\Models\User;
+use App\Services\DayClose\Concerns\EditsCashEntries;
 use App\Services\DayClose\DailySessionService;
 
 class BankDepositService
 {
+    use EditsCashEntries;
+
     /**
      * Record a bank deposit mid-session.
      *
@@ -81,5 +84,42 @@ class BankDepositService
         }
 
         $deposit->delete();
+    }
+
+    /**
+     * @param  array{amount: int, source: string, bank_reference?: string|null, notes?: string|null}  $data
+     */
+    public function updateDeposit(BankDeposit $deposit, array $data, User $user): BankDeposit
+    {
+        if (! $user->isShopManager() || $user->location_id !== $deposit->shop_id) {
+            abort(403, 'You can only edit deposits for your own shop.');
+        }
+
+        $amount = (int) ($data['amount'] ?? 0);
+        $source = $data['source'] ?? '';
+
+        if ($amount <= 0) {
+            throw new \Exception('Deposit amount must be greater than zero.');
+        }
+
+        if (! in_array($source, ['cash', 'mobile_money'])) {
+            throw new \Exception('Invalid deposit source.');
+        }
+
+        return $this->changeLocked($deposit, function ($session) use ($deposit, $data, $user, $amount, $source) {
+            $old = (int) $deposit->amount;
+            $this->assertCovered($session, $source, $amount, $deposit->source ?? 'cash', $old);
+
+            $deposit->update([
+                'amount'         => $amount,
+                'source'         => $source,
+                'bank_reference' => ($data['bank_reference'] ?? null) ?: null,
+                'notes'          => ($data['notes'] ?? null) ?: null,
+            ]);
+
+            $this->tellOwnersAmountChanged($deposit, 'Bank deposit', $session, $old, $amount, $user);
+
+            return $deposit->fresh();
+        });
     }
 }

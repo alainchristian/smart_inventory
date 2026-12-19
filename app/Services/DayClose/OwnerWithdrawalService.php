@@ -5,9 +5,12 @@ namespace App\Services\DayClose;
 use App\Models\DailySession;
 use App\Models\OwnerWithdrawal;
 use App\Models\User;
+use App\Services\DayClose\Concerns\EditsCashEntries;
 
 class OwnerWithdrawalService
 {
+    use EditsCashEntries;
+
     /**
      * Record an owner withdrawal from the cash drawer.
      *
@@ -93,13 +96,20 @@ class OwnerWithdrawalService
             throw new \Exception('Invalid withdrawal method.');
         }
 
-        $withdrawal->update([
-            'amount'         => $amount,
-            'reason'         => $reason,
-            'method'         => $method,
-            'momo_reference' => $method === 'mobile_money' ? ($data['momo_reference'] ?? null) : null,
-        ]);
+        return $this->changeLocked($withdrawal, function ($session) use ($withdrawal, $data, $user, $amount, $reason, $method) {
+            $old = (int) $withdrawal->amount;
+            $this->assertCovered($session, $method, $amount, $withdrawal->method, $old);
 
-        return $withdrawal->fresh();
+            $withdrawal->update([
+                'amount'         => $amount,
+                'reason'         => $reason,
+                'method'         => $method,
+                'momo_reference' => $method === 'mobile_money' ? ($data['momo_reference'] ?? null) : null,
+            ]);
+
+            $this->tellOwnersAmountChanged($withdrawal, 'Withdrawal', $session, $old, $amount, $user);
+
+            return $withdrawal->fresh();
+        });
     }
 }

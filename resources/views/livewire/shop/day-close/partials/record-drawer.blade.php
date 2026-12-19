@@ -71,3 +71,5 @@
         </div>
     </aside>
 </div>
+
+<livewire:shop.day-close.edit-entry :dailySessionId="$dailySessionId" :key="'edit-entry-'.$dailySessionId" />

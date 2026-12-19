@@ -3588,3 +3588,13 @@ payments or items the shop hands out itself.
   A separate button in the POS receipt and Receipt reprint; Print there is
   always the customer receipt.
 - Returns from shops (warehouse receive sheet): "Box 1 of 2 · N items", no codes.
+
+## Editing expenses, withdrawals and bank deposits (2026-12-19, user)
+
+Edit sits beside Void (register activity table, deposit list; drawer
+`Shop\DayClose\EditEntry`, `$dispatch('dc-edit', {type, id})`). Rules live in
+the three services (`Concerns\EditsCashEntries`), so the older inline edits
+follow them too: open day only; only the extra money must be available; the
+auto shortage is not editable; an expense paying a warehouse request keeps its
+amount and method. **A shop manager changing an amount alerts every owner**
+(Alert "Amount Changed" + `cash_entry_amount_changed` in the bell).

@@ -179,6 +179,7 @@ class ActivityLog extends Model
             'warehouse_direct_sale'  => 'New Sale',
             'sale_voided'            => 'Sale Voided',
             'price_modified'         => 'Price Modified',
+            'cash_entry_amount_changed' => 'Amount Changed',
             'transfer_requested'     => 'Transfer Requested',
             'transfer_approved'      => 'Transfer Approved',
             'transfer_rejected'      => 'Transfer Rejected',
@@ -226,7 +227,7 @@ class ActivityLog extends Model
             'transfer_rejected', 'sale_voided', 'transfer_discrepancy', 'box_damaged', 'held_sale_rejected', 'transfer_cancelled' => 'red',
             'transfer_approved', 'transfer_received', 'daily_session_closed', 'held_sale_approved', 'price_override_approved', 'transfer_closed' => 'green',
             'transfer_dispatched', 'transfer_ready', 'transfer_arrived' => 'violet',
-            'transfer_requested', 'return', 'price_modified'                           => 'amber',
+            'transfer_requested', 'return', 'price_modified', 'cash_entry_amount_changed'                           => 'amber',
             default                                                                     => 'accent',
         };
     }

@@ -28,6 +28,7 @@
 .af-action { padding:4px 10px;border-radius:7px;border:1.5px solid var(--border);background:transparent;font-size:12px;font-weight:600;
              cursor:pointer;font-family:var(--font);color:var(--text-sub);transition:all var(--tr);white-space:nowrap; }
 .af-action:hover { border-color:var(--red);color:var(--red); }
+.af-action.edit:hover { border-color:var(--accent);color:var(--accent); }
 .af-action.yes   { background:var(--red);border-color:var(--red);color:#fff; }
 .af-action.yes:hover { opacity:.9;color:#fff; }
 
@@ -162,6 +163,11 @@
                         @if ($isOpen)
                             <td class="af-act">
                                 @if ($item['voidable'])
+                                    {{-- Deposits belong to the shop: only its manager may change them --}}
+                                    @if ($item['type'] !== 'bank_deposit' || auth()->user()->isShopManager())
+                                        <button type="button" class="af-action edit" x-show="!c"
+                                                @click="$dispatch('dc-edit', { type: '{{ $item['type'] === 'bank_deposit' ? 'deposit' : $item['type'] }}', id: {{ $item['id'] }} })">Edit</button>
+                                    @endif
                                     <button type="button" class="af-action" x-show="!c" @click="c = true">Void</button>
                                     <span x-show="c" x-cloak style="display:inline-flex;gap:4px">
                                         <button type="button" class="af-action yes" wire:click="{{ $voidMethod }}({{ $item['id'] }})">Void</button>
