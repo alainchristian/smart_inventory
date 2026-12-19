@@ -31,7 +31,7 @@ class TransferDocumentController extends Controller
         return view($this->doc('received-note'), compact('transfer'));
     }
 
-    /** What to pick: approved boxes per product, oldest boxes first (the order packing takes them). */
+    /** What to pick: products and box quantities only (no box codes). */
     public function pickingList(Transfer $transfer)
     {
         $role = app(TransferService::class)->roleFor(auth()->user(), $transfer);
@@ -43,14 +43,13 @@ class TransferDocumentController extends Controller
         $lines = $transfer->items->map(function ($item) use ($transfer, $packed) {
             $done = ($packed[$item->product_id] ?? collect())->count();
             $toPick = max(0, $item->boxesToSend() - $done);
-            // Same choice as TransferService::packBoxesByProductBarcode: available boxes, oldest first.
-            $suggested = $toPick === 0 ? collect() : Box::where('product_id', $item->product_id)
+            $inStock = Box::where('product_id', $item->product_id)
                 ->where('location_type', 'warehouse')->where('location_id', $transfer->from_warehouse_id)
                 ->whereIn('status', ['full', 'partial'])->where('items_remaining', '>', 0)
-                ->orderBy('id')->limit($toPick)->pluck('box_code');
+                ->count();
 
-            return ['item' => $item, 'product' => $item->product, 'approved' => $item->boxesToSend(),
-                'packed' => $done, 'to_pick' => $toPick, 'suggested' => $suggested];
+            return ['product' => $item->product, 'approved' => $item->boxesToSend(),
+                'packed' => $done, 'to_pick' => $toPick, 'short' => max(0, $toPick - $inStock), 'in_stock' => $inStock];
         });
 
         return view($this->doc('picking-list'), compact('transfer', 'lines'));

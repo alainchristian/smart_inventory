@@ -43,6 +43,10 @@
     </div>
 
     <div class="fq-c-act">
+        <a class="fq-icon-btn" href="{{ route('warehouse.sales.fulfillment.exchange-picking-slip', $ret->id) }}" target="_blank" rel="noopener"
+           title="Print pick note" aria-label="Print pick note for {{ $ret->return_number }}">
+            <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+        </a>
         <button type="button" class="fq-btn fq-btn-primary fq-btn-sm" wire:click="requestExchangeHandover({{ $ret->id }})">Hand over</button>
     </div>
 </div>

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{{ $hideAmounts ? 'Dispatch Slip' : 'Receipt' }} {{ $sale->sale_number }}</title>
+<title>Receipt {{ $sale->sale_number }}</title>
 <style>
 * { margin:0; padding:0; box-sizing:border-box; }
 {{-- Thermal printers are 1-bit. Thin regular-weight glyphs (Courier New at
@@ -99,24 +99,18 @@ hr.solid   { border:none; border-top:2px solid #000; margin:6px 0; }
         @endif
     </td>
     <td class="qty">{{ $item['quantity'] }}{{ $item['is_full_box'] ? 'bx' : (!empty($item['unit_name']) ? ' ' . $item['unit_name'] : 'pc') }}</td>
-    @if(!$hideAmounts)
     <td class="amt">{{ number_format($item['line_total']) }}</td>
-    @endif
 </tr>
-@if(!$hideAmounts || !empty($item['unit_size']))
 <tr>
     <td class="sub" colspan="3">
-        {{-- Pack lines also show the piece count, so the picker hands over the right amount --}}
+        {{-- Pack lines also show the piece count --}}
         {{ $item['qty_label'] ?? $item['quantity'] }}@if(!empty($item['unit_size'])) ({{ $item['quantity'] * $item['unit_size'] }} pcs)@endif
-        @if(!$hideAmounts)
-            × {{ number_format($item['unit_price']) }}
-            @if($item['price_modified'])
-                <span class="mod"> (orig {{ number_format($item['original_price']) }})</span>
-            @endif
+        × {{ number_format($item['unit_price']) }}
+        @if($item['price_modified'])
+            <span class="mod"> (orig {{ number_format($item['original_price']) }})</span>
         @endif
     </td>
 </tr>
-@endif
 @endforeach
 @if($hasWarehouseItems)
 <tr><td colspan="3" class="sub" style="padding-top:4px">† dispatched from warehouse</td></tr>
@@ -125,9 +119,6 @@ hr.solid   { border:none; border-top:2px solid #000; margin:6px 0; }
 
 <hr class="solid">
 
-{{-- Dispatch/picking slip ($hideAmounts): prices and payments are
-     withheld, silently — only the customer's own receipt shows them. --}}
-@unless($hideAmounts)
 {{-- Total --}}
 <div class="total-row">
     <span class="total-label">TOTAL</span>
@@ -165,7 +156,6 @@ hr.solid   { border:none; border-top:2px solid #000; margin:6px 0; }
     </div>
 </div>
 @endif
-@endunless
 
 {{-- Notes --}}
 @if($sale->notes)

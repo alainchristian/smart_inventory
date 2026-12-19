@@ -179,6 +179,49 @@ class FulfillmentQueueTest extends TestCase
             ->assertSee($sale->sale_number);
     }
 
+    public function test_pick_note_lists_only_warehouse_products_and_quantities(): void
+    {
+        $sale = $this->pendingSale(2, ['cash' => 60000]);
+
+        // A line the shop hands over itself, from a shop box
+        $now = now()->toDateTimeString();
+        $u = uniqid();
+        $shopProduct = DB::table('products')->insertGetId([
+            'sku' => "SH$u", 'name' => "Counter Socks $u", 'items_per_box' => 12,
+            'category_id' => DB::table('products')->where('id', $this->productId)->value('category_id'),
+            'purchase_price' => 100, 'selling_price' => 200, 'created_at' => $now, 'updated_at' => $now,
+        ]);
+        $shopBox = DB::table('boxes')->insertGetId([
+            'product_id' => $shopProduct, 'box_code' => "SB$u", 'items_total' => 12, 'items_remaining' => 0,
+            'location_type' => 'shop', 'location_id' => $this->shopId, 'received_by' => $this->manager->id,
+            'received_at' => $now, 'created_at' => $now, 'updated_at' => $now,
+        ]);
+        DB::table('sale_items')->insert([
+            'sale_id' => $sale->id, 'product_id' => $shopProduct, 'box_id' => $shopBox, 'quantity_sold' => 12, 'is_full_box' => true,
+            'original_unit_price' => 2400, 'actual_unit_price' => 2400, 'line_total' => 2400, 'created_at' => $now, 'updated_at' => $now,
+        ]);
+        $boxCode = DB::table('boxes')->where('product_id', $this->productId)->value('box_code');
+
+        $this->actingAs($this->manager)
+            ->get(route('warehouse.sales.fulfillment.picking-slip', $sale->id))
+            ->assertOk()
+            ->assertSee('Pick note')
+            ->assertSee('Air Max')
+            ->assertSee('2 boxes')
+            ->assertDontSee('Counter Socks')
+            ->assertDontSee($boxCode);
+
+        // The transporter's slip from the shop: same warehouse items, nothing else
+        DB::table('sales')->where('id', $sale->id)->update(['fulfillment_method' => 'transporter']);
+        $owner = User::forceCreate([
+            'name' => 'Owner', 'email' => 'ow' . uniqid() . '@example.test', 'password' => bcrypt('x'),
+            'role' => 'owner', 'must_change_password' => false, 'is_active' => true,
+        ]);
+        $this->actingAs($owner)->get(route('shop.receipt.transporter-slip', $sale->id))
+            ->assertOk()->assertSee('Air Max')->assertSee('2 boxes')
+            ->assertDontSee('Counter Socks')->assertDontSee($boxCode)->assertDontSee('60,000');
+    }
+
     public function test_shop_manager_cannot_dispatch(): void
     {
         $sale = $this->pendingSale(1, ['cash' => 30000]);

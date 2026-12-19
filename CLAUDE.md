@@ -3571,3 +3571,20 @@ Tests: `tests/Feature/Inventory/DamageStockAndLossTest.php`.
 - **The till shows one clearance line per product and price** (user rule);
   `ClearanceService::sellInSale` draws across those records, oldest first, one
   sale row each. Different prices stay separate lines.
+
+## Pick notes: products and quantities only (2026-12-19, user)
+
+What the warehouse prints for its operator never shows box codes, prices,
+payments or items the shop hands out itself.
+- Transfer pick note (80mm and A4): product and boxes to pick; only a stock
+  shortage warning besides.
+- Fulfillment: `warehouse.sales.fulfillment.picking-slip` and
+  `.exchange-picking-slip` render `warehouse/pick-note.blade.php` (warehouse
+  lines only, via `FulfillmentQueue::packList()`).
+- **Transporter slip** (`shop.receipt.transporter-slip`, transporter orders
+  only): printed at the shop for the transporter going to the warehouse —
+  customer and shop details, warehouse item names, quantities and the pickup
+  code; no prices or payments.
+  A separate button in the POS receipt and Receipt reprint; Print there is
+  always the customer receipt.
+- Returns from shops (warehouse receive sheet): "Box 1 of 2 · N items", no codes.

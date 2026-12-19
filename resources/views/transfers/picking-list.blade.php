@@ -56,11 +56,7 @@
             <tr>
                 <th style="width:28px"></th>
                 <th>Product</th>
-                <th>Barcode</th>
-                <th style="text-align:right">Approved</th>
-                <th style="text-align:right">Packed</th>
-                <th style="text-align:right">To pick</th>
-                <th style="text-align:left">Oldest boxes first</th>
+                <th style="text-align:right">To pick (boxes)</th>
             </tr>
         </thead>
         <tbody>
@@ -68,20 +64,12 @@
                 <tr>
                     <td><span class="check-box"></span></td>
                     <td style="min-width:150px"><strong>{{ $line['product']?->name }}</strong><div style="font-size:11px;color:#7a81a0">{{ $line['product']?->sku }} · {{ $line['product']?->items_per_box }}/box</div></td>
-                    <td style="font-family:Consolas, monospace">{{ $line['product']?->barcode ?: 'No barcode — use box labels' }}</td>
-                    <td style="text-align:right">{{ $line['approved'] }}</td>
-                    <td style="text-align:right">{{ $line['packed'] }}</td>
-                    <td style="text-align:right"><strong>{{ $line['to_pick'] }}</strong></td>
-                    <td style="text-align:left;min-width:220px">
+                    <td style="text-align:right">
+                        <strong style="font-size:18px">{{ $line['to_pick'] }}</strong>
                         @if($line['to_pick'] === 0)
-                            <span style="color:#0e9e86">Done</span>
-                        @elseif($line['suggested']->isEmpty())
-                            <span class="status-damaged">None in stock</span>
-                        @else
-                            <div class="codes">{{ $line['suggested']->implode(' · ') }}</div>
-                            @if($line['suggested']->count() < $line['to_pick'])
-                                <div class="status-damaged" style="font-size:11px">Only {{ $line['suggested']->count() }} in stock</div>
-                            @endif
+                            <div style="font-size:11px;color:#0e9e86">All packed</div>
+                        @elseif($line['short'] > 0)
+                            <div class="status-damaged" style="font-size:11px">{{ $line['in_stock'] ? 'Only ' . $line['in_stock'] . ' in stock' : 'None in stock' }}</div>
                         @endif
                     </td>
                 </tr>

@@ -75,8 +75,8 @@ class ReceiptAccessTest extends TestCase
     {
         $manager = $this->user('warehouse_manager', 'warehouse', $this->warehouseId);
 
-        $this->slip($manager)->assertOk()->assertViewHas('hideAmounts', true);
-        $this->slip($manager, '?full=1')->assertOk()->assertViewHas('hideAmounts', true);
+        $this->slip($manager)->assertOk()->assertViewIs('warehouse.pick-note')->assertDontSee('90,000');
+        $this->slip($manager, '?full=1')->assertOk()->assertViewIs('warehouse.pick-note')->assertDontSee('90,000');
     }
 
     public function test_shop_manager_of_the_sale_sees_the_full_receipt(): void
@@ -84,7 +84,19 @@ class ReceiptAccessTest extends TestCase
         $manager = $this->user('shop_manager', 'shop', $this->shopId);
 
         $this->actingAs($manager)->get(route('shop.receipt.print', $this->saleId))
-            ->assertOk()->assertViewHas('hideAmounts', false);
+            ->assertOk()->assertViewIs('receipt.print')->assertSee('90,000');
+    }
+
+    public function test_a_transporter_order_prints_the_normal_receipt(): void
+    {
+        DB::table('sales')->where('id', $this->saleId)->update(['fulfillment_method' => 'transporter', 'fulfillment_pickup_code' => strtoupper(substr(md5(uniqid()), 0, 12))]);
+
+        $this->actingAs($this->user('shop_manager', 'shop', $this->shopId))->get(route('shop.receipt.print', $this->saleId))
+            ->assertOk()->assertSee('TOTAL')->assertSee('90,000');
+
+        $this->get(route('shop.receipt.transporter-slip', $this->saleId))
+            ->assertOk()->assertSee('Transporter slip')->assertDontSee('90,000')
+            ->assertSee('Aline Uwase')->assertSee(DB::table('shops')->where('id', $this->shopId)->value('name'));
     }
 
     public function test_shop_manager_of_another_shop_is_refused(): void

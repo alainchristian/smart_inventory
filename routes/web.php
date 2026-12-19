@@ -263,11 +263,12 @@ Route::middleware(['auth', CheckRole::class . ':warehouse_manager,owner', CheckL
                 return view('warehouse.sales.fulfillment-queue');
             })->name('fulfillment');
 
-            // Picking slip — same stripped-down (no prices) print view as the
-            // transporter dispatch slip, reachable by the warehouse manager
-            // for any pending fulfillment regardless of fulfillment_method.
+            // Pick notes for the warehouse operator: warehouse products and
+            // quantities only.
             Route::get('/fulfillment/{sale}/picking-slip', [ReceiptController::class, 'print'])
                 ->name('fulfillment.picking-slip');
+            Route::get('/fulfillment/exchange/{return}/picking-slip', [ReceiptController::class, 'exchangePickNote'])
+                ->name('fulfillment.exchange-picking-slip');
         });
 
         // Returns from shops (Return to warehouse — receiving side)
@@ -297,6 +298,8 @@ Route::middleware(['auth', CheckRole::class . ':shop_manager,owner', CheckLocati
 
         // Receipts — print view (standalone, no layout)
         Route::get('/receipt/{sale}/print', [ReceiptController::class, 'print'])->name('receipt.print');
+        // What a transporter takes to the warehouse: items and quantities only
+        Route::get('/receipt/{sale}/transporter-slip', [ReceiptController::class, 'transporterSlip'])->name('receipt.transporter-slip');
 
         // Receipt search / reprint page
         Route::get('/receipts', function () { return view('shop.receipts'); })->name('receipts');

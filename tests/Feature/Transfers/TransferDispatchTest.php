@@ -164,7 +164,8 @@ class TransferDispatchTest extends TestCase
     {
         $t = $this->ready();
 
-        $this->actingAs($this->whMgr)->get(route('warehouse.transfers.picking-list', $t))->assertOk()->assertSee('Pick note')->assertSee('find these boxes')->assertSee($this->barcode);
+        $this->actingAs($this->whMgr)->get(route('warehouse.transfers.picking-list', $t))->assertOk()->assertSee('Pick note')->assertSee('pick these products')
+            ->assertDontSee($t->boxes()->with('box')->first()->box->box_code);
         $this->actingAs($this->shopMgr)->get(route('shop.transfers.delivery-note', $t))->assertOk();
         $this->actingAs($this->otherShopMgr)->get(route('shop.transfers.delivery-note', $t))->assertForbidden();
         // Nothing received yet: no goods received note.

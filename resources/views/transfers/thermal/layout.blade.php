@@ -55,7 +55,7 @@ hr.s { border:none; border-top:2px solid #000; margin:6px 0; }
 <div class="sub">@yield('route')</div>
 <hr class="d">
 <div class="doc">@yield('doc')</div>
-<div class="num">{{ $transfer->transfer_number }}</div>
+<div class="num">{{ $docNumber ?? $transfer->transfer_number }}</div>
 <hr class="d">
 
 @yield('content')
@@ -64,7 +64,7 @@ hr.s { border:none; border-top:2px solid #000; margin:6px 0; }
 
 <div class="mobile-print-btn">
     <button type="button" onclick="window.print()">Print</button>
-    <a href="{{ request()->fullUrlWithQuery(['paper' => 'a4']) }}">Open the A4 version instead</a>
+    @isset($transfer)<a href="{{ request()->fullUrlWithQuery(['paper' => 'a4']) }}">Open the A4 version instead</a>@endisset
 </div>
 <script>
     {{-- Auto-print on a desktop (the POS machine); phones use the button --}}

@@ -675,6 +675,8 @@ class ReturnFlowTest extends TestCase
         }
 
         $wm = $this->warehouseManager();
+        $this->actingAs($wm)->get(route('warehouse.sales.fulfillment.exchange-picking-slip', $r->id))
+            ->assertOk()->assertSee('Pick note')->assertSee($r->return_number)->assertSee('2 items');
         app(ReturnService::class)->handOverReplacement($r, $wm, 'Jean', 'data:image/png;base64,x');
         $r->refresh();
         $this->assertSame('fulfilled', $r->fulfillment_status);

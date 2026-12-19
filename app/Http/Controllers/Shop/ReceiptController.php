@@ -3,7 +3,10 @@
 namespace App\Http\Controllers\Shop;
 
 use App\Http\Controllers\Controller;
+use App\Livewire\Warehouse\Sales\FulfillmentQueue;
+use App\Models\ReturnModel;
 use App\Models\Sale;
+use App\Models\Warehouse;
 use Illuminate\Http\Request;
 
 class ReceiptController extends Controller
@@ -25,23 +28,58 @@ class ReceiptController extends Controller
 
         $sale->load(['items.product', 'items.box', 'payments', 'soldBy', 'shop', 'customer']);
 
-        $groupedItems = $sale->groupedItems();
-
-        // The picking slip (warehouse fulfillment queue) and the document that
-        // physically travels to the warehouse with a transporter must not
-        // disclose the sale amount — only the customer's own pickup receipt
-        // (or an explicit ?full=1 reprint, e.g. from Sales History / Reprint
-        // Search) shows pricing.
-        $isPickingSlip = $request->routeIs('warehouse.sales.fulfillment.picking-slip');
-        $hideAmounts = ($isPickingSlip
-                || ($sale->fulfillment_method === 'transporter' && $sale->fulfillment_pickup_code))
-            && ! $request->boolean('full');
-
-        // Warehouse staff never see prices or payments, whatever the URL says.
-        if ($user->isWarehouseManager()) {
-            $hideAmounts = true;
+        // The warehouse's print is a pick note for the operator, not a receipt
+        if ($request->routeIs('warehouse.sales.fulfillment.picking-slip')) {
+            return $this->pickNote($sale->sale_number, $sale->shop?->name, $sale->source_warehouse_id,
+                $sale->customer_name, $sale->fulfillment_method === 'transporter' ? $sale->fulfillmentTransporter : null,
+                $sale->fulfillment_notes, FulfillmentQueue::packList($sale)->map(fn ($p) => [
+                    'name' => $p['name'], 'sku' => $p['sku'], 'qty' => FulfillmentQueue::packLabel($p['boxes'], $p['items']),
+                ]), FulfillmentQueue::packLabel(...FulfillmentQueue::packTotals($sale)));
         }
 
-        return view('receipt.print', compact('sale', 'groupedItems', 'hideAmounts'));
+        $groupedItems = $sale->groupedItems();
+
+        return view('receipt.print', compact('sale', 'groupedItems'));
+    }
+
+    /** Printed at the shop for the transporter collecting from the warehouse. */
+    public function transporterSlip(Sale $sale)
+    {
+        $user = auth()->user();
+        abort_unless($user->isOwner() || ($user->isShopManager() && (int) $sale->shop_id === (int) $user->location_id), 403);
+        abort_unless($sale->fulfillment_method === 'transporter' && $sale->source_warehouse_id, 404);
+
+        $sale->load(['items.product', 'items.box', 'fulfillmentTransporter', 'shop']);
+
+        return view('warehouse.transporter-slip', [
+            'sale'      => $sale,
+            'docNumber' => $sale->sale_number,
+            'warehouse' => Warehouse::find($sale->source_warehouse_id)?->name,
+            'lines'     => FulfillmentQueue::packList($sale),
+        ]);
+    }
+
+    /** Pick note for an exchange replacement handed over by the warehouse. */
+    public function exchangePickNote(ReturnModel $return)
+    {
+        $user = auth()->user();
+
+        abort_unless($return->replacement_warehouse_id && ($user->isOwner()
+            || ($user->isWarehouseManager() && (int) $return->replacement_warehouse_id === (int) $user->location_id)), 403);
+        // Nothing to pick while the return is held, or once it is handed over
+        abort_unless($return->fulfillment_status === 'pending', 404);
+
+        $return->load(['items.replacementProduct', 'shop', 'fulfillmentTransporter']);
+
+        return $this->pickNote($return->return_number, $return->shop?->name, $return->replacement_warehouse_id,
+            $return->customer_name, $return->fulfillment_method === 'transporter' ? $return->fulfillmentTransporter : null,
+            $return->fulfillment_notes, FulfillmentQueue::exchangePackList($return), null);
+    }
+
+    /** What the operator fetches: products and quantities, nothing else from the sale. */
+    private function pickNote(string $docNumber, ?string $shop, int $warehouseId, ?string $customer, $transporter, ?string $note, $lines, ?string $total)
+    {
+        return view('warehouse.pick-note', compact('docNumber', 'shop', 'customer', 'transporter', 'note', 'lines', 'total')
+            + ['warehouse' => Warehouse::find($warehouseId)?->name]);
     }
 }

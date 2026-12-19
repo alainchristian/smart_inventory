@@ -596,7 +596,7 @@
                 @endforeach
             </div>
             <div class="fq-modal-foot">
-                <a class="fq-btn fq-btn-ghost" href="{{ route('warehouse.sales.fulfillment.picking-slip', $historySale->id) }}" target="_blank" rel="noopener">Print slip</a>
+                <a class="fq-btn fq-btn-ghost" href="{{ route('warehouse.sales.fulfillment.picking-slip', $historySale->id) }}" target="_blank" rel="noopener">Print pick note</a>
                 <button type="button" class="fq-btn fq-btn-ghost" wire:click="closeHistory">Done</button>
             </div>
         </aside>

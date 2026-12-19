@@ -133,15 +133,21 @@
                 <div style="overflow-x:auto;-webkit-overflow-scrolling:touch">
                 <table class="wr-table">
                     <tbody>
+                        @php $totals = $receiving->boxes->countBy(fn ($b) => $b->box?->product_id); $seen = []; @endphp
                         @foreach($receiving->boxes as $line)
-                            @php $o = $outcomes[$line->box_id] ?? 'received'; @endphp
+                            @php
+                                $o = $outcomes[$line->box_id] ?? 'received';
+                                $pid = $line->box?->product_id;
+                                $seen[$pid] = ($seen[$pid] ?? 0) + 1;
+                                $nth = ($totals[$pid] ?? 0) > 1 ? "Box {$seen[$pid]} of {$totals[$pid]}" : '1 box';
+                            @endphp
                             <tr wire:key="rb-{{ $line->id }}">
                                 <td>
                                     <div class="wr-main">{{ $line->box?->product?->name }}</div>
-                                    <div class="wr-meta"><span style="font-family:var(--mono)">{{ $line->box?->box_code }}</span> · {{ $line->items_sent }} items{{ $line->previous_status === 'partial' ? ' (opened)' : '' }}</div>
+                                    <div class="wr-meta">{{ $nth }} · {{ $line->items_sent }} items{{ $line->previous_status === 'partial' ? ' (opened)' : '' }}</div>
                                 </td>
                                 <td style="text-align:right">
-                                    <span class="wr-seg" role="radiogroup" aria-label="Outcome for box {{ $line->box?->box_code }}">
+                                    <span class="wr-seg" role="radiogroup" aria-label="Outcome for {{ $line->box?->product?->name }}, {{ $nth }}">
                                         @foreach(['received' => 'Received', 'damaged' => 'Damaged', 'missing' => 'Missing'] as $key => $label)
                                             <button type="button" class="{{ $o === $key ? 'on-' . $key : '' }}" wire:click="$set('outcomes.{{ $line->box_id }}', '{{ $key }}')">{{ $label }}</button>
                                         @endforeach
